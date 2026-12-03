@@ -1,19 +1,73 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import type { BillingPlanConfigDto } from "@skillsphere/shared-types";
 import { Check, Sparkles } from "lucide-react";
+import { CheckoutModal, type CheckoutTarget } from "@/components/billing/CheckoutModal";
 import { DemoNoticeBanner } from "@/components/common/DemoNoticeBanner";
 import { PageMeta } from "@/components/common/PageMeta";
 import { Badge } from "@/components/ui/Badge";
-import { LinkButton } from "@/components/ui/Button";
+import { Button, LinkButton } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
+import { Input, Textarea } from "@/components/ui/FormControls";
+import { Modal } from "@/components/ui/Modal";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { PRICING_COMPARISON_ROWS, PRICING_TIERS } from "@/data/pricing";
+import { ApiClientError } from "@/services/apiClient";
+import { getBillingPlans, submitInstitutionalInquiry } from "@/services/billingService";
+import { useAuthStore } from "@/store/authStore";
 import { cn } from "@/utils/cn";
 
 type BillingCycle = "monthly" | "annual";
 
 export function PricingPage() {
+  const navigate = useNavigate();
+  const user = useAuthStore((state) => state.user);
   const [billingCycle, setBillingCycle] = useState<BillingCycle>("annual");
+  const [liveConfig, setLiveConfig] = useState<BillingPlanConfigDto | null>(null);
+  const [checkoutTarget, setCheckoutTarget] = useState<CheckoutTarget | null>(null);
+  const [inquiryOpen, setInquiryOpen] = useState(false);
+  const [orgName, setOrgName] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
+  const [seatCount, setSeatCount] = useState("50");
+  const [inquiryNotes, setInquiryNotes] = useState("");
+  const [inquiryStatus, setInquiryStatus] = useState<string | null>(null);
+  const [inquiryError, setInquiryError] = useState<string | null>(null);
+  const [inquiryBusy, setInquiryBusy] = useState(false);
+
+  useEffect(() => {
+    getBillingPlans()
+      .then(setLiveConfig)
+      .catch(() => {});
+  }, []);
+
+  const proMonthlyPrice = liveConfig?.proMonthlyInr ?? 149;
+  const proAnnualMonthlyPrice = liveConfig ? Math.round(liveConfig.proAnnualInr / 12) : 99;
+
+  const handleInstitutionalSubmit = async () => {
+    setInquiryError(null);
+    setInquiryStatus(null);
+    setInquiryBusy(true);
+    try {
+      await submitInstitutionalInquiry({
+        organizationName: orgName.trim(),
+        contactName: user?.fullName ?? "Team Coordinator",
+        contactEmail: contactEmail.trim(),
+        seatCount: Number(seatCount) || 50,
+        notes: inquiryNotes.trim(),
+      });
+      setInquiryStatus(
+        "Inquiry received! Our team will respond with a tailored institutional quote.",
+      );
+      setOrgName("");
+      setContactEmail("");
+      setInquiryNotes("");
+    } catch (err) {
+      setInquiryError(err instanceof ApiClientError ? err.message : "Could not submit inquiry.");
+    } finally {
+      setInquiryBusy(false);
+    }
+  };
 
   return (
     <>
@@ -50,7 +104,7 @@ export function PricingPage() {
                     : "text-text-secondary hover:text-text-main",
                 )}
               >
-                Monthly (₹149)
+                Monthly (₹{proMonthlyPrice})
               </button>
               <button
                 type="button"
@@ -63,7 +117,7 @@ export function PricingPage() {
                     : "text-text-secondary hover:text-text-main",
                 )}
               >
-                Annual (₹99/mo)
+                Annual (₹{proAnnualMonthlyPrice}/mo)
                 <span
                   className={cn(
                     "rounded-full px-2 py-0.5 text-[11px]",
@@ -79,7 +133,7 @@ export function PricingPage() {
           </div>
 
           <div className="mt-8">
-            <DemoNoticeBanner message="Demo / Proposed Pricing (M1): All figures (including the proposed ₹99–149/month Learner Pro tier) illustrate our planned freemium model. No checkout, billing, or payment processing is active in M1." />
+            <DemoNoticeBanner message="Demo / Proposed Pricing (M1) — Live Sandbox Checkout (M8) is enabled below with zero real-money charges." />
           </div>
         </Container>
       </section>
@@ -89,7 +143,13 @@ export function PricingPage() {
           <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
             {PRICING_TIERS.map((tier) => {
               const activePrice =
-                billingCycle === "annual" ? tier.annualMonthlyPriceInr : tier.monthlyPriceInr;
+                tier.id === "learner-pro"
+                  ? billingCycle === "annual"
+                    ? proAnnualMonthlyPrice
+                    : proMonthlyPrice
+                  : billingCycle === "annual"
+                    ? tier.annualMonthlyPriceInr
+                    : tier.monthlyPriceInr;
 
               return (
                 <Card
@@ -153,13 +213,55 @@ export function PricingPage() {
                     </ul>
 
                     <div className="mt-6 pt-2">
-                      <LinkButton
-                        to={tier.ctaTo}
-                        variant={tier.highlighted ? "primary" : "outline"}
-                        className="w-full"
-                      >
-                        {tier.ctaLabel}
-                      </LinkButton>
+                      {tier.id === "learner-pro" ? (
+                        user ? (
+                          <Button
+                            type="button"
+                            variant="primary"
+                            className="w-full"
+                            onClick={() =>
+                              setCheckoutTarget({
+                                itemType: "subscription",
+                                title:
+                                  billingCycle === "annual"
+                                    ? `Learner Pro Annual (₹${liveConfig?.proAnnualInr ?? 1188}/yr)`
+                                    : `Learner Pro Monthly (₹${proMonthlyPrice}/mo)`,
+                                planCode: billingCycle === "annual" ? "pro_annual" : "pro_monthly",
+                                currency: "INR",
+                              })
+                            }
+                          >
+                            {user.subscriptionTier === "pro"
+                              ? "Pro Plan Active · Renew"
+                              : "Upgrade to Pro"}
+                          </Button>
+                        ) : (
+                          <LinkButton to="/login" variant="primary" className="w-full">
+                            Sign In to Upgrade Pro
+                          </LinkButton>
+                        )
+                      ) : tier.id === "institutional" ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="w-full"
+                          onClick={() => {
+                            setInquiryError(null);
+                            setInquiryStatus(null);
+                            setInquiryOpen(true);
+                          }}
+                        >
+                          Request Institutional Plan
+                        </Button>
+                      ) : (
+                        <LinkButton
+                          to={tier.ctaTo}
+                          variant={tier.highlighted ? "primary" : "outline"}
+                          className="w-full"
+                        >
+                          {tier.ctaLabel}
+                        </LinkButton>
+                      )}
                     </div>
                   </CardContent>
                 </Card>
@@ -217,6 +319,76 @@ export function PricingPage() {
           </div>
         </Container>
       </section>
+
+      <CheckoutModal
+        target={checkoutTarget}
+        onClose={() => setCheckoutTarget(null)}
+        onSuccess={() => {
+          setCheckoutTarget(null);
+          navigate("/billing");
+        }}
+      />
+
+      <Modal
+        open={inquiryOpen}
+        onClose={() => setInquiryOpen(false)}
+        title="Institutional Plan Inquiry"
+        description="Request bulk learner seats and dedicated cohort tracking."
+      >
+        <div className="space-y-3">
+          {inquiryStatus ? (
+            <p role="status" className="rounded-xl bg-teal-50 p-3 text-xs text-teal-900">
+              {inquiryStatus}
+            </p>
+          ) : null}
+          {inquiryError ? (
+            <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-700">
+              {inquiryError}
+            </p>
+          ) : null}
+          <Input
+            label="Organization Name"
+            placeholder="Deccan Engineering College"
+            value={orgName}
+            onChange={(e) => setOrgName(e.target.value)}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Contact Email"
+              type="email"
+              placeholder="dean@college.edu"
+              value={contactEmail}
+              onChange={(e) => setContactEmail(e.target.value)}
+            />
+            <Input
+              label="Seat Count"
+              type="number"
+              min={5}
+              value={seatCount}
+              onChange={(e) => setSeatCount(e.target.value)}
+            />
+          </div>
+          <Textarea
+            label="Notes (optional)"
+            rows={3}
+            value={inquiryNotes}
+            onChange={(e) => setInquiryNotes(e.target.value)}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" size="sm" onClick={() => setInquiryOpen(false)}>
+              Close
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={inquiryBusy}
+              onClick={() => void handleInstitutionalSubmit()}
+            >
+              {inquiryBusy ? "Submitting..." : "Submit Inquiry"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </>
   );
 }

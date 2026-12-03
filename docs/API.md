@@ -212,8 +212,26 @@ Internal service contract between `apps/api` (`HttpAiServiceClient`) and `apps/a
 
 Socket.IO real-time server events (`apps/api/src/sockets/realtime.ts`): authenticates `socket.handshake.auth.token` JWT against active `Session` records, auto-joins `user:<userId>`, verifies participant/registrant/enrollment authorization before `conversation:join`, `live:join`, and `course:join`, and emits `message:new`, `notification:new`, `live:status_changed`, `discussion:new`, and `discussion:reply`.
 
-## 5. Planned Route Modules (M8+)
+### `/api/v1/billing`, `/api/v1/payments`, `/api/v1/subscriptions`, `/api/v1/webhooks`, & Earnings (Implemented in M8)
 
-The following modules remain planned for M8 and are **not implemented in M7**:
+| Method  | Path                                       | Auth / RBAC               | Purpose                                                                                              |
+| ------- | ------------------------------------------ | ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `GET`   | `/api/v1/billing/plans`                    | Public                    | Returns backend-configured Free, Pro Monthly (₹149), Pro Annual (₹1188 = ₹99/mo), and Institutional. |
+| `POST`  | `/api/v1/billing/institutional-inquiries`  | Public                    | Captures institutional seat inquiries into `institutionalInquiries`.                                 |
+| `POST`  | `/api/v1/payments/checkout`                | Bearer JWT                | Computes authoritative server pricing & commission split (`20%` default) and creates gateway order.  |
+| `POST`  | `/api/v1/payments/verify`                  | Bearer JWT (Owner)        | Verifies HMAC-SHA256 callback signature, marks paid, unlocks course `Enrollment` or `pro` tier.      |
+| `GET`   | `/api/v1/payments/me`                      | Bearer JWT                | Lists learner's transaction ledger.                                                                  |
+| `GET`   | `/api/v1/payments/me/:paymentId/invoice`   | Bearer JWT (Owner/Admin)  | Returns structured invoice record for receipt display/printing.                                      |
+| `GET`   | `/api/v1/subscriptions/me`                 | Bearer JWT                | Returns active subscription metadata and current `tier`.                                             |
+| `POST`  | `/api/v1/subscriptions/me/cancel`          | Bearer JWT                | Toggles `cancelAtPeriodEnd` auto-renewal preference.                                                 |
+| `POST`  | `/api/v1/webhooks/payments`                | HMAC Webhook Signature    | Verifies webhook HMAC-SHA256 signature and idempotently applies events via `processedEventIds`.      |
+| `GET`   | `/api/v1/teacher/earnings`                 | Bearer JWT + `teacher`    | Aggregates gross sales, fees, net earnings, paid-out settlements, available balance, and courses.    |
+| `PATCH` | `/api/v1/admin/billing/settings`           | Bearer JWT + `admin` role | Updates Pro subscription pricing and platform commission % (audited in `auditLogs`).                 |
+| `GET`   | `/api/v1/admin/payments`                   | Bearer JWT + `admin` role | Lists platform transaction ledger.                                                                   |
+| `POST`  | `/api/v1/admin/payments/:paymentId/refund` | Bearer JWT + `admin` role | Issues refund, revokes course `Enrollment` / downgrades `pro` tier, and reverses teacher balance.    |
+| `GET`   | `/api/v1/admin/payouts`                    | Bearer JWT + `admin` role | Lists teacher payout settlements.                                                                    |
+| `POST`  | `/api/v1/admin/payouts`                    | Bearer JWT + `admin` role | Records paid teacher settlement while enforcing `amount <= availableBalance`.                        |
 
-- `/api/v1/payments` & `/api/v1/payouts` — Checkout, paid live tickets, subscriptions, and educator payouts (M8)
+## 5. Implementation Status Across Milestones
+
+All core backend API route modules (M0–M8) are implemented under `/api/v1/*`, running in sandbox mode by default for external providers until production deployment hardening in M9.

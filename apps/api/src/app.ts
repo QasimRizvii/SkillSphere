@@ -10,6 +10,10 @@ import {
   ConfigurableLiveRoomProvider,
   type LiveRoomProvider,
 } from "./integrations/liveVideo/liveRoomProvider.js";
+import {
+  ConfigurablePaymentGatewayProvider,
+  type PaymentGatewayProvider,
+} from "./integrations/payments/paymentGatewayProvider.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { notFoundHandler } from "./middleware/notFound.js";
 import { apiRateLimiter } from "./middleware/rateLimiter.js";
@@ -21,6 +25,10 @@ import {
   LoggingAuthNotificationSender,
 } from "./modules/auth/auth.mailer.js";
 import { type IAuthRepository, MongoAuthRepository } from "./modules/auth/auth.repository.js";
+import {
+  type IBillingRepository,
+  MongoBillingRepository,
+} from "./modules/billing/billing.repository.js";
 import {
   type ICommunityRepository,
   MongoCommunityRepository,
@@ -59,6 +67,8 @@ export interface CreateAppOptions {
   communityRepository?: ICommunityRepository;
   liveRoomProvider?: LiveRoomProvider;
   realtimeGateway?: MutableRealtimeGateway;
+  billingRepository?: IBillingRepository;
+  paymentGateway?: PaymentGatewayProvider;
   authLimiter?: RequestHandler;
   aiLimiter?: RequestHandler;
 }
@@ -78,7 +88,14 @@ export function createAppWithRealtime(options: CreateAppOptions = {}): {
   app.use(helmet());
   app.use(cors(corsOptions));
   app.use(cookieParser());
-  app.use(express.json({ limit: env.BODY_LIMIT }));
+  app.use(
+    express.json({
+      limit: env.BODY_LIMIT,
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: string }).rawBody = buf.toString("utf8");
+      },
+    }),
+  );
   app.use(express.urlencoded({ extended: true, limit: env.BODY_LIMIT }));
   app.use(API_V1_PREFIX, apiRateLimiter);
 
@@ -96,6 +113,9 @@ export function createAppWithRealtime(options: CreateAppOptions = {}): {
     options.communityRepository ?? new MongoCommunityRepository(authRepository, courseRepository);
   const liveRoomProvider = options.liveRoomProvider ?? new ConfigurableLiveRoomProvider();
   const realtimeGateway = options.realtimeGateway ?? new MutableRealtimeGateway();
+  const billingRepository =
+    options.billingRepository ?? new MongoBillingRepository(authRepository, courseRepository);
+  const paymentGateway = options.paymentGateway ?? new ConfigurablePaymentGatewayProvider();
   let communityServiceRef: CommunityService | null = null;
 
   app.use(
@@ -113,6 +133,8 @@ export function createAppWithRealtime(options: CreateAppOptions = {}): {
       communityRepository,
       liveRoomProvider,
       realtimeGateway,
+      billingRepository,
+      paymentGateway,
       onCommunityServiceReady: (service) => {
         communityServiceRef = service;
       },

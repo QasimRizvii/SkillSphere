@@ -1,5 +1,6 @@
 import { Router, type RequestHandler, type Router as ExpressRouter } from "express";
 import type { LiveRoomProvider } from "../integrations/liveVideo/liveRoomProvider.js";
+import type { PaymentGatewayProvider } from "../integrations/payments/paymentGatewayProvider.js";
 import {
   createAuthMiddleware,
   createOptionalAuthMiddleware,
@@ -10,6 +11,19 @@ import type { AuthNotificationSender } from "./auth/auth.mailer.js";
 import type { IAuthRepository } from "./auth/auth.repository.js";
 import { createAuthRouter } from "./auth/auth.routes.js";
 import { AuthService } from "./auth/auth.service.js";
+import { BillingController } from "./billing/billing.controller.js";
+import type { IBillingRepository } from "./billing/billing.repository.js";
+import {
+  createAdminBillingRouter,
+  createAdminPaymentsRouter,
+  createAdminPayoutsRouter,
+  createBillingRouter,
+  createPaymentsRouter,
+  createSubscriptionsRouter,
+  createTeacherEarningsRouter,
+  createWebhooksRouter,
+} from "./billing/billing.routes.js";
+import { BillingService } from "./billing/billing.service.js";
 import { CommunityController } from "./community/community.controller.js";
 import type { ICommunityRepository } from "./community/community.repository.js";
 import {
@@ -73,6 +87,8 @@ export interface ApiV1Dependencies {
   communityRepository: ICommunityRepository;
   liveRoomProvider: LiveRoomProvider;
   realtimeGateway: RealtimeEmitter;
+  billingRepository: IBillingRepository;
+  paymentGateway: PaymentGatewayProvider;
   onCommunityServiceReady?: (service: CommunityService) => void;
   authLimiter?: RequestHandler;
   aiLimiter?: RequestHandler;
@@ -120,6 +136,14 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
   );
   deps.onCommunityServiceReady?.(communityService);
   const communityController = new CommunityController(communityService);
+  const billingService = new BillingService(
+    deps.billingRepository,
+    deps.authRepository,
+    deps.courseRepository,
+    deps.learningRepository,
+    deps.paymentGateway,
+  );
+  const billingController = new BillingController(billingService);
   const requireAuth = createAuthMiddleware(deps.authRepository);
   const optionalAuth = createOptionalAuthMiddleware(deps.authRepository);
 
@@ -309,6 +333,29 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
       controller: communityController,
       requireAuth,
     }),
+  );
+  router.use("/billing", createBillingRouter({ controller: billingController }));
+  router.use("/payments", createPaymentsRouter({ controller: billingController, requireAuth }));
+  router.use(
+    "/subscriptions",
+    createSubscriptionsRouter({ controller: billingController, requireAuth }),
+  );
+  router.use("/webhooks", createWebhooksRouter({ controller: billingController }));
+  router.use(
+    "/teacher/earnings",
+    createTeacherEarningsRouter({ controller: billingController, requireAuth }),
+  );
+  router.use(
+    "/admin/billing",
+    createAdminBillingRouter({ controller: billingController, requireAuth }),
+  );
+  router.use(
+    "/admin/payments",
+    createAdminPaymentsRouter({ controller: billingController, requireAuth }),
+  );
+  router.use(
+    "/admin/payouts",
+    createAdminPayoutsRouter({ controller: billingController, requireAuth }),
   );
 
   return router;

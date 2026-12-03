@@ -120,6 +120,7 @@ export interface IAuthRepository {
   markEmailVerified(userId: string, verifiedAt: Date): Promise<StoredUserRecord | null>;
   updatePasswordHash(userId: string, passwordHash: string): Promise<void>;
   updateUserProfile(userId: string, patch: UpdateProfileInput): Promise<StoredUserRecord | null>;
+  updateUserSubscriptionTier(userId: string, tier: AiPlanTier): Promise<void>;
 
   allocateSessionId(): string;
   createSession(input: {
@@ -345,6 +346,11 @@ export class MongoAuthRepository implements IAuthRepository {
       { new: true, runValidators: true },
     ).lean();
     return updated ? mapMongoUser(updated) : null;
+  }
+
+  public async updateUserSubscriptionTier(userId: string, tier: AiPlanTier): Promise<void> {
+    if (!mongoose.Types.ObjectId.isValid(userId)) return;
+    await UserModel.updateOne({ _id: userId }, { $set: { subscriptionTier: tier } });
   }
 
   public allocateSessionId(): string {
@@ -635,6 +641,13 @@ export class InMemoryAuthRepository implements IAuthRepository {
     }
     user.updatedAt = new Date();
     return { ...user, capabilities: { ...user.capabilities } };
+  }
+
+  public async updateUserSubscriptionTier(userId: string, tier: AiPlanTier): Promise<void> {
+    const user = this.users.get(userId);
+    if (!user) return;
+    user.subscriptionTier = tier;
+    user.updatedAt = new Date();
   }
 
   public allocateSessionId(): string {

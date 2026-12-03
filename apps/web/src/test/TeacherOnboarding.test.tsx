@@ -108,7 +108,7 @@ describe("SkillSphere AI M3 Teacher Onboarding & Admin Review UI", () => {
     renderAt("/teach/apply");
 
     expect(await screen.findByText(/Email Verification Required/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Professional Headline/i)).toBeDisabled();
+    expect(await screen.findByLabelText(/Professional Headline/i)).toBeDisabled();
   });
 
   it("allows verified learner to save draft teacher application", async () => {

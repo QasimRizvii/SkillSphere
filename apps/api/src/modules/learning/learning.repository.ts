@@ -222,6 +222,7 @@ export interface ILearningRepository {
     courseId: string;
     totalLessonsSnapshot: number;
   }): Promise<StoredEnrollmentRecord>;
+  revokeEnrollment(userId: string, courseId: string): Promise<void>;
   listUserEnrollments(userId: string): Promise<StoredEnrollmentRecord[]>;
   listCourseEnrollments(courseId: string): Promise<StoredEnrollmentRecord[]>;
   updateEnrollmentProgress(input: {
@@ -364,6 +365,30 @@ export class MongoLearningRepository implements ILearningRepository {
     totalLessonsSnapshot: number;
   }): Promise<StoredEnrollmentRecord> {
     const now = new Date();
+    const existing = await EnrollmentModel.findOne({
+      userId: input.userId,
+      courseId: input.courseId,
+    }).lean();
+    if (existing) {
+      if (existing.status === "revoked") {
+        const reactivated = await EnrollmentModel.findByIdAndUpdate(
+          existing._id,
+          {
+            $set: {
+              status: "active",
+              enrolledAt: now,
+              lastAccessedAt: now,
+              totalLessonsSnapshot: input.totalLessonsSnapshot,
+            },
+          },
+          { new: true },
+        ).lean();
+        await CourseModel.updateOne({ _id: input.courseId }, { $inc: { enrollmentCount: 1 } });
+        return this.enrichEnrollment(reactivated!);
+      }
+      return this.enrichEnrollment(existing);
+    }
+
     const created = await EnrollmentModel.create({
       userId: input.userId,
       courseId: input.courseId,
@@ -374,6 +399,20 @@ export class MongoLearningRepository implements ILearningRepository {
     });
     await CourseModel.updateOne({ _id: input.courseId }, { $inc: { enrollmentCount: 1 } });
     return this.enrichEnrollment(created.toObject());
+  }
+
+  public async revokeEnrollment(userId: string, courseId: string): Promise<void> {
+    if (!isObjectIdString(userId) || !isObjectIdString(courseId)) return;
+    const res = await EnrollmentModel.findOneAndUpdate(
+      { userId, courseId, status: { $ne: "revoked" } },
+      { $set: { status: "revoked" } },
+    ).lean();
+    if (res) {
+      await CourseModel.updateOne(
+        { _id: courseId, enrollmentCount: { $gt: 0 } },
+        { $inc: { enrollmentCount: -1 } },
+      );
+    }
   }
 
   public async listUserEnrollments(userId: string): Promise<StoredEnrollmentRecord[]> {
@@ -804,6 +843,22 @@ export class InMemoryLearningRepository implements ILearningRepository {
     totalLessonsSnapshot: number;
   }): Promise<StoredEnrollmentRecord> {
     const now = new Date();
+    for (const existing of this.enrollments.values()) {
+      if (existing.userId === input.userId && existing.courseId === input.courseId) {
+        if (existing.status === "revoked") {
+          existing.status = "active";
+          existing.enrolledAt = now;
+          existing.lastAccessedAt = now;
+          existing.totalLessonsSnapshot = input.totalLessonsSnapshot;
+          if (this.courseRepo instanceof InMemoryCourseRepository) {
+            const c = this.courseRepo.courses.get(input.courseId);
+            if (c) c.enrollmentCount += 1;
+          }
+        }
+        return this.enrichEnrollment(existing);
+      }
+    }
+
     const record: StoredEnrollmentRecord = {
       id: new mongoose.Types.ObjectId().toString(),
       userId: input.userId,
@@ -826,6 +881,18 @@ export class InMemoryLearningRepository implements ILearningRepository {
     }
 
     return this.enrichEnrollment(record);
+  }
+
+  public async revokeEnrollment(userId: string, courseId: string): Promise<void> {
+    for (const enr of this.enrollments.values()) {
+      if (enr.userId === userId && enr.courseId === courseId && enr.status !== "revoked") {
+        enr.status = "revoked";
+        if (this.courseRepo instanceof InMemoryCourseRepository) {
+          const c = this.courseRepo.courses.get(courseId);
+          if (c && c.enrollmentCount > 0) c.enrollmentCount -= 1;
+        }
+      }
+    }
   }
 
   public async listUserEnrollments(userId: string): Promise<StoredEnrollmentRecord[]> {

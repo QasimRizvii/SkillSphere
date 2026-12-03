@@ -20,6 +20,7 @@ import {
   MessageSquare,
   Star,
 } from "lucide-react";
+import { CheckoutModal, type CheckoutTarget } from "@/components/billing/CheckoutModal";
 import { PageMeta } from "@/components/common/PageMeta";
 import { ErrorState } from "@/components/common/StateFeedback";
 import { formatCoursePrice, formatDuration, resolveThumbnailSrc } from "@/utils/courseFormat";
@@ -69,6 +70,7 @@ export function CourseDetailPage() {
   const [reviewNotice, setReviewNotice] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [isSavingReview, setIsSavingReview] = useState(false);
+  const [checkoutTarget, setCheckoutTarget] = useState<CheckoutTarget | null>(null);
 
   const loadCourse = useCallback(async () => {
     if (!slug) return;
@@ -596,10 +598,26 @@ export function CourseDetailPage() {
                       Sign In to Enroll Free
                     </LinkButton>
                   )
-                ) : (
-                  <Button type="button" variant="primary" className="w-full" disabled>
-                    Paid Enrollment Opens in M8
+                ) : user ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    className="w-full"
+                    onClick={() =>
+                      setCheckoutTarget({
+                        itemType: "course",
+                        title: course.title,
+                        courseId: course.id,
+                        currency: course.pricing.currency,
+                      })
+                    }
+                  >
+                    Buy Course &amp; Enroll ({formatCoursePrice(course)})
                   </Button>
+                ) : (
+                  <LinkButton to="/login" variant="primary" className="w-full">
+                    Sign In to Purchase
+                  </LinkButton>
                 )}
 
                 {enrollError ? (
@@ -611,7 +629,7 @@ export function CourseDetailPage() {
                 <p className="text-xs leading-relaxed text-text-secondary">
                   {course.pricing.isFree
                     ? "Free published courses unlock immediate lesson playback, quizzes, and a verifiable completion certificate."
-                    : "Paid course checkout and educator payouts launch in milestone M8."}
+                    : "Checkout is backed by server-verified pricing, sandbox payment verification, and instant enrollment."}
                 </p>
 
                 {user && user.id !== course.teacherId ? (
@@ -710,6 +728,14 @@ export function CourseDetailPage() {
           </div>
         </div>
       </Modal>
+      <CheckoutModal
+        target={checkoutTarget}
+        onClose={() => setCheckoutTarget(null)}
+        onSuccess={() => {
+          setCheckoutTarget(null);
+          navigate(`/learn/${course.slug}`);
+        }}
+      />
     </div>
   );
 }

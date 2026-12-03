@@ -55,6 +55,18 @@ const envSchema = z.object({
     .trim()
     .min(16)
     .default("dev_only_live_video_room_signing_secret_32"),
+  PAYMENT_PROVIDER: z.enum(["sandbox", "razorpay", "stripe"]).default("sandbox"),
+  PAYMENT_KEY_ID: z.string().trim().default("sandbox_key_id"),
+  PAYMENT_KEY_SECRET: z
+    .string()
+    .trim()
+    .min(16)
+    .default("dev_only_payment_gateway_secret_min_32_chars"),
+  PAYMENT_WEBHOOK_SECRET: z
+    .string()
+    .trim()
+    .min(16)
+    .default("dev_only_payment_webhook_secret_min_32_chars"),
   JWT_ACCESS_SECRET: secretSchema("JWT_ACCESS_SECRET"),
   JWT_REFRESH_SECRET: secretSchema("JWT_REFRESH_SECRET"),
   SESSION_SECRET: secretSchema("SESSION_SECRET"),
@@ -81,6 +93,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     effectiveEnv.SESSION_SECRET ||= `${TEST_ONLY_SECRET_FALLBACK}_session`;
     effectiveEnv.AI_SERVICE_INTERNAL_SECRET ||= `${TEST_ONLY_SECRET_FALLBACK}_ai_internal`;
     effectiveEnv.LIVE_VIDEO_ROOM_SECRET ||= `${TEST_ONLY_SECRET_FALLBACK}_live_video`;
+    effectiveEnv.PAYMENT_KEY_SECRET ||= `${TEST_ONLY_SECRET_FALLBACK}_pay_key`;
+    effectiveEnv.PAYMENT_WEBHOOK_SECRET ||= `${TEST_ONLY_SECRET_FALLBACK}_pay_webhook`;
   }
 
   const parsed = envSchema.safeParse(effectiveEnv);

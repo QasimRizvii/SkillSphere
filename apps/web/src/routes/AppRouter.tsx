@@ -64,6 +64,12 @@ const LiveClassesPage = lazy(() =>
 const MessagesPage = lazy(() =>
   import("@/pages/community/MessagesPage").then((m) => ({ default: m.MessagesPage })),
 );
+const BillingPage = lazy(() =>
+  import("@/pages/learner/BillingPage").then((m) => ({ default: m.BillingPage })),
+);
+const AdminBillingPage = lazy(() =>
+  import("@/pages/admin/AdminBillingPage").then((m) => ({ default: m.AdminBillingPage })),
+);
 const ProfilePage = lazy(() =>
   import("@/pages/learner/ProfilePage").then((m) => ({ default: m.ProfilePage })),
 );
@@ -219,6 +225,22 @@ export function AppRoutes() {
             element={
               <ProtectedRoute requireAdmin>
                 <AdminCoursesPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/billing"
+            element={
+              <ProtectedRoute>
+                <BillingPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/billing"
+            element={
+              <ProtectedRoute requireAdmin>
+                <AdminBillingPage />
               </ProtectedRoute>
             }
           />

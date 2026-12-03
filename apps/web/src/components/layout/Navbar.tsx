@@ -4,6 +4,7 @@ import type { NotificationDto } from "@skillsphere/shared-types";
 import {
   Award,
   Bell,
+  CreditCard,
   GraduationCap,
   LayoutDashboard,
   LogOut,
@@ -146,6 +147,10 @@ export function Navbar() {
                 <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
                 Messages
               </LinkButton>
+              <LinkButton to="/billing" variant="ghost" size="sm">
+                <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
+                Billing
+              </LinkButton>
               <div className="relative">
                 <button
                   type="button"
@@ -249,6 +254,9 @@ export function Navbar() {
                   <LinkButton to="/admin/courses" variant="ghost" size="sm">
                     Course Moderation
                   </LinkButton>
+                  <LinkButton to="/admin/billing" variant="ghost" size="sm">
+                    Billing &amp; Payouts
+                  </LinkButton>
                 </>
               ) : null}
               <LinkButton to="/profile" variant="outline" size="sm">
@@ -344,6 +352,14 @@ export function Navbar() {
                   onClick={() => setMobileNavOpen(false)}
                 >
                   Messages
+                </LinkButton>
+                <LinkButton
+                  to="/billing"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setMobileNavOpen(false)}
+                >
+                  Billing
                 </LinkButton>
                 <LinkButton
                   to={user.capabilities.teacher ? "/teacher/dashboard" : "/teach/apply"}

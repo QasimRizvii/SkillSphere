@@ -6,10 +6,12 @@ import type {
   LiveSessionAccessMode,
   LiveSessionDto,
   TeacherCourseEngagementDto,
+  TeacherEarningsSummaryDto,
   TeacherProfileDto,
 } from "@skillsphere/shared-types";
 import {
   Award,
+  Banknote,
   BarChart3,
   BookOpen,
   CalendarClock,
@@ -18,7 +20,6 @@ import {
   ExternalLink,
   FileText,
   Plus,
-  Sparkles,
   Users,
   Video,
 } from "lucide-react";
@@ -32,6 +33,7 @@ import { Input, Select, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { ApiClientError } from "@/services/apiClient";
+import { getTeacherEarnings } from "@/services/billingService";
 import {
   createTeacherLiveSession,
   getTeacherLiveAttendance,
@@ -67,13 +69,19 @@ export function TeacherDashboardPage() {
   const [liveError, setLiveError] = useState<string | null>(null);
   const [attendanceModalTitle, setAttendanceModalTitle] = useState<string | null>(null);
   const [attendanceRoster, setAttendanceRoster] = useState<LiveAttendanceDto[]>([]);
+  const [earnings, setEarnings] = useState<TeacherEarningsSummaryDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    Promise.allSettled([getMyTeacherProfile(), listTeacherCourses(), listTeacherLiveSessions()])
-      .then(([profileRes, coursesRes, liveRes]) => {
+    Promise.allSettled([
+      getMyTeacherProfile(),
+      listTeacherCourses(),
+      listTeacherLiveSessions(),
+      getTeacherEarnings(),
+    ])
+      .then(([profileRes, coursesRes, liveRes, earningsRes]) => {
         if (!active) return;
         if (profileRes.status === "fulfilled") {
           setProfile(profileRes.value);
@@ -90,6 +98,9 @@ export function TeacherDashboardPage() {
         }
         if (liveRes.status === "fulfilled") {
           setLiveSessions(liveRes.value);
+        }
+        if (earningsRes.status === "fulfilled") {
+          setEarnings(earningsRes.value);
         }
       })
       .finally(() => {
@@ -461,18 +472,70 @@ export function TeacherDashboardPage() {
           </Card>
 
           <Card>
-            <CardContent>
-              <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-accent/15 text-teal-700">
-                <Sparkles className="h-5 w-5" aria-hidden="true" />
+            <CardContent className="space-y-4">
+              <div className="flex items-center gap-2.5">
+                <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-accent/15 text-teal-700">
+                  <Banknote className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-text-main">Earnings &amp; Payouts</h3>
+                  <p className="text-xs text-text-secondary">
+                    80% educator share after {earnings?.commissionPercent ?? 20}% platform fee.
+                  </p>
+                </div>
               </div>
-              <h3 className="mt-4 text-base font-bold text-text-main">Dual Account Active</h3>
-              <p className="mt-2 text-xs leading-relaxed text-text-secondary">
-                Learner capability remains enabled ({user.capabilities.learner ? "Active" : "Off"})
-                alongside Teacher capability ({user.capabilities.teacher ? "Active" : "Off"}).
-              </p>
-              <div className="mt-3">
-                <Badge tone="teal">Learner + Teacher</Badge>
-              </div>
+
+              {earnings ? (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 gap-3 text-center sm:grid-cols-4">
+                    <div className="rounded-xl border border-border-subtle bg-surface-bg p-3">
+                      <p className="text-base font-bold text-text-main">
+                        ₹{earnings.totalGrossRevenue}
+                      </p>
+                      <p className="text-[11px] text-text-secondary">Gross Sales</p>
+                    </div>
+                    <div className="rounded-xl border border-border-subtle bg-surface-bg p-3">
+                      <p className="text-base font-bold text-text-main">
+                        ₹{earnings.totalNetEarnings}
+                      </p>
+                      <p className="text-[11px] text-text-secondary">Net Earnings</p>
+                    </div>
+                    <div className="rounded-xl border border-border-subtle bg-surface-bg p-3">
+                      <p className="text-base font-bold text-teal-700">
+                        ₹{earnings.availableBalance}
+                      </p>
+                      <p className="text-[11px] text-text-secondary">Available</p>
+                    </div>
+                    <div className="rounded-xl border border-border-subtle bg-surface-bg p-3">
+                      <p className="text-base font-bold text-text-main">₹{earnings.totalPaidOut}</p>
+                      <p className="text-[11px] text-text-secondary">Paid Out</p>
+                    </div>
+                  </div>
+
+                  {earnings.courseBreakdown.length > 0 ? (
+                    <div className="space-y-1.5 text-xs">
+                      <p className="font-semibold text-text-main">Course Revenue Breakdown</p>
+                      {earnings.courseBreakdown.map((item) => (
+                        <div
+                          key={item.courseId}
+                          className="flex items-center justify-between rounded-lg border border-border-subtle px-3 py-2"
+                        >
+                          <span className="truncate font-medium text-text-main">
+                            {item.courseTitle} ({item.paidOrdersCount} paid)
+                          </span>
+                          <strong className="text-teal-700">
+                            {item.currency} {item.netEarnings} net
+                          </strong>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="text-xs text-text-secondary">
+                  Verified course sales and educator payout settlements appear here automatically.
+                </p>
+              )}
             </CardContent>
           </Card>
         </div>

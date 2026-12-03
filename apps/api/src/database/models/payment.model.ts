@@ -1,0 +1,75 @@
+import type { CourseCurrency, PaymentStatus } from "@skillsphere/shared-types";
+import mongoose, { type HydratedDocument, type Model, Schema, type Types } from "mongoose";
+
+export interface PaymentDocument {
+  invoiceNumber: string;
+  userId: Types.ObjectId;
+  itemType: "course_purchase" | "subscription";
+  courseId: Types.ObjectId | null;
+  planCode: "pro_monthly" | "pro_annual" | null;
+  teacherId: Types.ObjectId | null;
+  grossAmount: number;
+  platformFeeAmount: number;
+  teacherNetAmount: number;
+  currency: CourseCurrency;
+  provider: string;
+  providerOrderId: string;
+  providerPaymentId: string | null;
+  status: PaymentStatus;
+  failureReason: string | null;
+  refundedAt: Date | null;
+  refundReason: string | null;
+  processedEventIds: string[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type HydratedPaymentDocument = HydratedDocument<PaymentDocument>;
+
+const paymentSchema = new Schema<PaymentDocument>(
+  {
+    invoiceNumber: { type: String, required: true, unique: true, trim: true, maxlength: 48 },
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    itemType: {
+      type: String,
+      enum: ["course_purchase", "subscription"],
+      required: true,
+    },
+    courseId: { type: Schema.Types.ObjectId, ref: "Course", default: null },
+    planCode: {
+      type: String,
+      enum: ["pro_monthly", "pro_annual", null],
+      default: null,
+    },
+    teacherId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    grossAmount: { type: Number, required: true, min: 0 },
+    platformFeeAmount: { type: Number, required: true, min: 0 },
+    teacherNetAmount: { type: Number, required: true, min: 0 },
+    currency: { type: String, enum: ["INR", "USD"], required: true, default: "INR" },
+    provider: { type: String, required: true, trim: true, maxlength: 40 },
+    providerOrderId: { type: String, required: true, unique: true, sparse: true },
+    providerPaymentId: { type: String, default: null, unique: true, sparse: true },
+    status: {
+      type: String,
+      enum: ["created", "pending", "paid", "failed", "refunded"],
+      required: true,
+      default: "created",
+    },
+    failureReason: { type: String, default: null },
+    refundedAt: { type: Date, default: null },
+    refundReason: { type: String, default: null },
+    processedEventIds: { type: [String], default: [] },
+  },
+  {
+    collection: "payments",
+    timestamps: true,
+  },
+);
+
+paymentSchema.index({ userId: 1, createdAt: -1 });
+paymentSchema.index({ teacherId: 1, status: 1, createdAt: -1 });
+paymentSchema.index({ status: 1, createdAt: -1 });
+
+export const PaymentModel: Model<PaymentDocument> =
+  (mongoose.models.Payment as Model<PaymentDocument> | undefined) ??
+  mongoose.model<PaymentDocument>("Payment", paymentSchema);

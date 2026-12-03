@@ -293,6 +293,7 @@ export interface ICourseRepository {
     ratingAverage: number,
     ratingCount: number,
   ): Promise<void>;
+  incrementCourseEnrollmentCount(courseId: string, delta: number): Promise<void>;
 
   getCourseReviewSummary(
     courseId: string,
@@ -724,6 +725,11 @@ export class MongoCourseRepository implements ICourseRepository {
         ratingCount,
       },
     });
+  }
+
+  public async incrementCourseEnrollmentCount(courseId: string, delta: number): Promise<void> {
+    if (!isObjectIdString(courseId)) return;
+    await CourseModel.updateOne({ _id: courseId }, { $inc: { enrollmentCount: delta } });
   }
 
   public async getCourseReviewSummary(
@@ -1260,6 +1266,13 @@ export class InMemoryCourseRepository implements ICourseRepository {
     if (!existing) return;
     existing.ratingAverage = ratingAverage;
     existing.ratingCount = ratingCount;
+    existing.updatedAt = new Date();
+  }
+
+  public async incrementCourseEnrollmentCount(courseId: string, delta: number): Promise<void> {
+    const existing = this.courses.get(courseId);
+    if (!existing) return;
+    existing.enrollmentCount = Math.max(0, existing.enrollmentCount + delta);
     existing.updatedAt = new Date();
   }
 

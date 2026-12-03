@@ -1,0 +1,973 @@
+import crypto from "node:crypto";
+import type {
+  CourseCurrency,
+  InstitutionalInquiryDto,
+  PaymentRecordDto,
+  PaymentStatus,
+  SubscriptionDto,
+  SubscriptionStatus,
+  TeacherPayoutDto,
+} from "@skillsphere/shared-types";
+import type { UpdateBillingSettingsInput } from "@skillsphere/validation";
+import mongoose from "mongoose";
+import {
+  BillingSettingsModel,
+  InstitutionalInquiryModel,
+  PaymentModel,
+  PayoutModel,
+  SubscriptionModel,
+} from "../../database/models/index.js";
+import type { IAuthRepository } from "../auth/auth.repository.js";
+import type { ICourseRepository } from "../courses/course.repository.js";
+
+export interface StoredBillingSettingsRecord {
+  proMonthlyInr: number;
+  proAnnualInr: number;
+  proMonthlyUsd: number;
+  proAnnualUsd: number;
+  platformCommissionPercent: number;
+  updatedAt: Date;
+}
+
+export interface StoredPaymentRecord {
+  id: string;
+  invoiceNumber: string;
+  userId: string;
+  itemType: "course_purchase" | "subscription";
+  courseId: string | null;
+  planCode: "pro_monthly" | "pro_annual" | null;
+  teacherId: string | null;
+  grossAmount: number;
+  platformFeeAmount: number;
+  teacherNetAmount: number;
+  currency: CourseCurrency;
+  provider: string;
+  providerOrderId: string;
+  providerPaymentId: string | null;
+  status: PaymentStatus;
+  failureReason: string | null;
+  refundedAt: Date | null;
+  refundReason: string | null;
+  processedEventIds: string[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface StoredSubscriptionRecord {
+  id: string;
+  userId: string;
+  planCode: "pro_monthly" | "pro_annual";
+  status: SubscriptionStatus;
+  currency: CourseCurrency;
+  amountPaid: number;
+  currentPeriodStart: Date;
+  currentPeriodEnd: Date;
+  cancelAtPeriodEnd: boolean;
+  latestPaymentId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface IBillingRepository {
+  getBillingSettings(): Promise<StoredBillingSettingsRecord>;
+  updateBillingSettings(
+    input: UpdateBillingSettingsInput,
+    adminId: string,
+  ): Promise<StoredBillingSettingsRecord>;
+
+  allocatePaymentId(): string;
+  createPayment(input: {
+    id: string;
+    invoiceNumber: string;
+    userId: string;
+    itemType: "course_purchase" | "subscription";
+    courseId: string | null;
+    planCode: "pro_monthly" | "pro_annual" | null;
+    teacherId: string | null;
+    grossAmount: number;
+    platformFeeAmount: number;
+    teacherNetAmount: number;
+    currency: CourseCurrency;
+    provider: string;
+    providerOrderId: string;
+  }): Promise<StoredPaymentRecord>;
+  findPaymentById(paymentId: string): Promise<StoredPaymentRecord | null>;
+  findPaymentByProviderOrderId(providerOrderId: string): Promise<StoredPaymentRecord | null>;
+  findPaymentByProviderPaymentId(providerPaymentId: string): Promise<StoredPaymentRecord | null>;
+  listUserPayments(userId: string): Promise<StoredPaymentRecord[]>;
+  listTeacherPayments(teacherId: string): Promise<StoredPaymentRecord[]>;
+  listAllPayments(): Promise<StoredPaymentRecord[]>;
+  hasProcessedEventId(eventId: string): Promise<boolean>;
+  markPaymentPaid(input: {
+    paymentId: string;
+    providerPaymentId: string;
+    eventId?: string;
+  }): Promise<StoredPaymentRecord | null>;
+  markPaymentFailed(input: {
+    paymentId: string;
+    failureReason: string;
+    eventId?: string;
+  }): Promise<StoredPaymentRecord | null>;
+  markPaymentRefunded(input: {
+    paymentId: string;
+    reason: string;
+    eventId?: string;
+  }): Promise<StoredPaymentRecord | null>;
+  enrichPayment(record: StoredPaymentRecord): Promise<PaymentRecordDto>;
+
+  upsertSubscription(input: {
+    userId: string;
+    planCode: "pro_monthly" | "pro_annual";
+    status: SubscriptionStatus;
+    currency: CourseCurrency;
+    amountPaid: number;
+    currentPeriodStart: Date;
+    currentPeriodEnd: Date;
+    cancelAtPeriodEnd: boolean;
+    latestPaymentId: string | null;
+  }): Promise<SubscriptionDto>;
+  findSubscriptionByUserId(userId: string): Promise<SubscriptionDto | null>;
+  updateSubscriptionCancelFlag(
+    userId: string,
+    cancelAtPeriodEnd: boolean,
+  ): Promise<SubscriptionDto | null>;
+  updateSubscriptionStatus(userId: string, status: SubscriptionStatus): Promise<void>;
+
+  createPayout(input: {
+    teacherId: string;
+    amount: number;
+    currency: CourseCurrency;
+    payoutMethodSummary: string;
+    payoutReference: string;
+    processedBy: string;
+    notes: string;
+  }): Promise<TeacherPayoutDto>;
+  listTeacherPayouts(teacherId: string): Promise<TeacherPayoutDto[]>;
+  listAllPayouts(): Promise<TeacherPayoutDto[]>;
+
+  createInstitutionalInquiry(input: {
+    organizationName: string;
+    contactName: string;
+    contactEmail: string;
+    seatCount: number;
+    notes: string;
+  }): Promise<InstitutionalInquiryDto>;
+}
+
+const DEFAULT_SETTINGS: StoredBillingSettingsRecord = {
+  proMonthlyInr: 149,
+  proAnnualInr: 1188,
+  proMonthlyUsd: 5,
+  proAnnualUsd: 48,
+  platformCommissionPercent: 20,
+  updatedAt: new Date(),
+};
+
+function isObjectIdString(value: string): boolean {
+  return mongoose.Types.ObjectId.isValid(value) && /^[a-fA-F0-9]{24}$/.test(value);
+}
+
+export class MongoBillingRepository implements IBillingRepository {
+  constructor(
+    private readonly authRepo: IAuthRepository,
+    private readonly courseRepo: ICourseRepository,
+  ) {}
+
+  public async getBillingSettings(): Promise<StoredBillingSettingsRecord> {
+    const existing = await BillingSettingsModel.findOne({ key: "singleton" }).lean();
+    if (!existing) {
+      const created = await BillingSettingsModel.create({
+        key: "singleton",
+        proMonthlyInr: DEFAULT_SETTINGS.proMonthlyInr,
+        proAnnualInr: DEFAULT_SETTINGS.proAnnualInr,
+        proMonthlyUsd: DEFAULT_SETTINGS.proMonthlyUsd,
+        proAnnualUsd: DEFAULT_SETTINGS.proAnnualUsd,
+        platformCommissionPercent: DEFAULT_SETTINGS.platformCommissionPercent,
+      });
+      return {
+        proMonthlyInr: created.proMonthlyInr,
+        proAnnualInr: created.proAnnualInr,
+        proMonthlyUsd: created.proMonthlyUsd,
+        proAnnualUsd: created.proAnnualUsd,
+        platformCommissionPercent: created.platformCommissionPercent,
+        updatedAt: created.updatedAt,
+      };
+    }
+    return {
+      proMonthlyInr: existing.proMonthlyInr,
+      proAnnualInr: existing.proAnnualInr,
+      proMonthlyUsd: existing.proMonthlyUsd,
+      proAnnualUsd: existing.proAnnualUsd,
+      platformCommissionPercent: existing.platformCommissionPercent,
+      updatedAt: existing.updatedAt,
+    };
+  }
+
+  public async updateBillingSettings(
+    input: UpdateBillingSettingsInput,
+    adminId: string,
+  ): Promise<StoredBillingSettingsRecord> {
+    const updated = await BillingSettingsModel.findOneAndUpdate(
+      { key: "singleton" },
+      {
+        $set: {
+          proMonthlyInr: input.proMonthlyInr,
+          proAnnualInr: input.proAnnualInr,
+          proMonthlyUsd: input.proMonthlyUsd,
+          proAnnualUsd: input.proAnnualUsd,
+          platformCommissionPercent: input.platformCommissionPercent,
+          updatedBy: isObjectIdString(adminId) ? new mongoose.Types.ObjectId(adminId) : null,
+        },
+      },
+      { upsert: true, new: true },
+    ).lean();
+    return {
+      proMonthlyInr: updated.proMonthlyInr,
+      proAnnualInr: updated.proAnnualInr,
+      proMonthlyUsd: updated.proMonthlyUsd,
+      proAnnualUsd: updated.proAnnualUsd,
+      platformCommissionPercent: updated.platformCommissionPercent,
+      updatedAt: updated.updatedAt,
+    };
+  }
+
+  public allocatePaymentId(): string {
+    return new mongoose.Types.ObjectId().toString();
+  }
+
+  private mapPayment(doc: {
+    _id: mongoose.Types.ObjectId;
+    invoiceNumber: string;
+    userId: mongoose.Types.ObjectId;
+    itemType: "course_purchase" | "subscription";
+    courseId: mongoose.Types.ObjectId | null;
+    planCode: "pro_monthly" | "pro_annual" | null;
+    teacherId: mongoose.Types.ObjectId | null;
+    grossAmount: number;
+    platformFeeAmount: number;
+    teacherNetAmount: number;
+    currency: CourseCurrency;
+    provider: string;
+    providerOrderId: string;
+    providerPaymentId: string | null;
+    status: PaymentStatus;
+    failureReason: string | null;
+    refundedAt: Date | null;
+    refundReason: string | null;
+    processedEventIds: string[];
+    createdAt: Date;
+    updatedAt: Date;
+  }): StoredPaymentRecord {
+    return {
+      id: doc._id.toString(),
+      invoiceNumber: doc.invoiceNumber,
+      userId: doc.userId.toString(),
+      itemType: doc.itemType,
+      courseId: doc.courseId ? doc.courseId.toString() : null,
+      planCode: doc.planCode,
+      teacherId: doc.teacherId ? doc.teacherId.toString() : null,
+      grossAmount: doc.grossAmount,
+      platformFeeAmount: doc.platformFeeAmount,
+      teacherNetAmount: doc.teacherNetAmount,
+      currency: doc.currency,
+      provider: doc.provider,
+      providerOrderId: doc.providerOrderId,
+      providerPaymentId: doc.providerPaymentId,
+      status: doc.status,
+      failureReason: doc.failureReason,
+      refundedAt: doc.refundedAt,
+      refundReason: doc.refundReason,
+      processedEventIds: [...doc.processedEventIds],
+      createdAt: doc.createdAt,
+      updatedAt: doc.updatedAt,
+    };
+  }
+
+  public async createPayment(input: {
+    id: string;
+    invoiceNumber: string;
+    userId: string;
+    itemType: "course_purchase" | "subscription";
+    courseId: string | null;
+    planCode: "pro_monthly" | "pro_annual" | null;
+    teacherId: string | null;
+    grossAmount: number;
+    platformFeeAmount: number;
+    teacherNetAmount: number;
+    currency: CourseCurrency;
+    provider: string;
+    providerOrderId: string;
+  }): Promise<StoredPaymentRecord> {
+    const doc = await PaymentModel.create({
+      _id: isObjectIdString(input.id) ? new mongoose.Types.ObjectId(input.id) : undefined,
+      invoiceNumber: input.invoiceNumber,
+      userId: new mongoose.Types.ObjectId(input.userId),
+      itemType: input.itemType,
+      courseId:
+        input.courseId && isObjectIdString(input.courseId)
+          ? new mongoose.Types.ObjectId(input.courseId)
+          : null,
+      planCode: input.planCode,
+      teacherId:
+        input.teacherId && isObjectIdString(input.teacherId)
+          ? new mongoose.Types.ObjectId(input.teacherId)
+          : null,
+      grossAmount: input.grossAmount,
+      platformFeeAmount: input.platformFeeAmount,
+      teacherNetAmount: input.teacherNetAmount,
+      currency: input.currency,
+      provider: input.provider,
+      providerOrderId: input.providerOrderId,
+      status: "created",
+    });
+    return this.mapPayment(doc);
+  }
+
+  public async findPaymentById(paymentId: string): Promise<StoredPaymentRecord | null> {
+    if (!isObjectIdString(paymentId)) return null;
+    const doc = await PaymentModel.findById(paymentId).lean();
+    return doc ? this.mapPayment(doc) : null;
+  }
+
+  public async findPaymentByProviderOrderId(
+    providerOrderId: string,
+  ): Promise<StoredPaymentRecord | null> {
+    const doc = await PaymentModel.findOne({ providerOrderId }).lean();
+    return doc ? this.mapPayment(doc) : null;
+  }
+
+  public async findPaymentByProviderPaymentId(
+    providerPaymentId: string,
+  ): Promise<StoredPaymentRecord | null> {
+    const doc = await PaymentModel.findOne({ providerPaymentId }).lean();
+    return doc ? this.mapPayment(doc) : null;
+  }
+
+  public async listUserPayments(userId: string): Promise<StoredPaymentRecord[]> {
+    if (!isObjectIdString(userId)) return [];
+    const docs = await PaymentModel.find({ userId: new mongoose.Types.ObjectId(userId) })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    return docs.map((d) => this.mapPayment(d));
+  }
+
+  public async listTeacherPayments(teacherId: string): Promise<StoredPaymentRecord[]> {
+    if (!isObjectIdString(teacherId)) return [];
+    const docs = await PaymentModel.find({ teacherId: new mongoose.Types.ObjectId(teacherId) })
+      .sort({ createdAt: -1 })
+      .limit(250)
+      .lean();
+    return docs.map((d) => this.mapPayment(d));
+  }
+
+  public async listAllPayments(): Promise<StoredPaymentRecord[]> {
+    const docs = await PaymentModel.find().sort({ createdAt: -1 }).limit(200).lean();
+    return docs.map((d) => this.mapPayment(d));
+  }
+
+  public async hasProcessedEventId(eventId: string): Promise<boolean> {
+    const exists = await PaymentModel.exists({ processedEventIds: eventId });
+    return Boolean(exists);
+  }
+
+  public async markPaymentPaid(input: {
+    paymentId: string;
+    providerPaymentId: string;
+    eventId?: string;
+  }): Promise<StoredPaymentRecord | null> {
+    if (!isObjectIdString(input.paymentId)) return null;
+    const doc = await PaymentModel.findByIdAndUpdate(
+      input.paymentId,
+      {
+        $set: {
+          status: "paid",
+          providerPaymentId: input.providerPaymentId,
+          failureReason: null,
+        },
+        ...(input.eventId ? { $addToSet: { processedEventIds: input.eventId } } : {}),
+      },
+      { new: true },
+    ).lean();
+    return doc ? this.mapPayment(doc) : null;
+  }
+
+  public async markPaymentFailed(input: {
+    paymentId: string;
+    failureReason: string;
+    eventId?: string;
+  }): Promise<StoredPaymentRecord | null> {
+    if (!isObjectIdString(input.paymentId)) return null;
+    const doc = await PaymentModel.findByIdAndUpdate(
+      input.paymentId,
+      {
+        $set: {
+          status: "failed",
+          failureReason: input.failureReason,
+        },
+        ...(input.eventId ? { $addToSet: { processedEventIds: input.eventId } } : {}),
+      },
+      { new: true },
+    ).lean();
+    return doc ? this.mapPayment(doc) : null;
+  }
+
+  public async markPaymentRefunded(input: {
+    paymentId: string;
+    reason: string;
+    eventId?: string;
+  }): Promise<StoredPaymentRecord | null> {
+    if (!isObjectIdString(input.paymentId)) return null;
+    const doc = await PaymentModel.findByIdAndUpdate(
+      input.paymentId,
+      {
+        $set: {
+          status: "refunded",
+          refundedAt: new Date(),
+          refundReason: input.reason,
+        },
+        ...(input.eventId ? { $addToSet: { processedEventIds: input.eventId } } : {}),
+      },
+      { new: true },
+    ).lean();
+    return doc ? this.mapPayment(doc) : null;
+  }
+
+  public async enrichPayment(record: StoredPaymentRecord): Promise<PaymentRecordDto> {
+    const course = record.courseId ? await this.courseRepo.findCourseById(record.courseId) : null;
+    return {
+      id: record.id,
+      invoiceNumber: record.invoiceNumber,
+      userId: record.userId,
+      itemType: record.itemType,
+      courseId: record.courseId,
+      ...(course ? { courseTitle: course.title, courseSlug: course.slug } : {}),
+      planCode: record.planCode,
+      teacherId: record.teacherId,
+      grossAmount: record.grossAmount,
+      platformFeeAmount: record.platformFeeAmount,
+      teacherNetAmount: record.teacherNetAmount,
+      currency: record.currency,
+      provider: record.provider,
+      providerOrderId: record.providerOrderId,
+      providerPaymentId: record.providerPaymentId,
+      status: record.status,
+      failureReason: record.failureReason,
+      refundedAt: record.refundedAt ? record.refundedAt.toISOString() : null,
+      refundReason: record.refundReason,
+      createdAt: record.createdAt.toISOString(),
+      updatedAt: record.updatedAt.toISOString(),
+    };
+  }
+
+  private mapSubscription(doc: {
+    _id: mongoose.Types.ObjectId;
+    userId: mongoose.Types.ObjectId;
+    planCode: "pro_monthly" | "pro_annual";
+    status: SubscriptionStatus;
+    currency: CourseCurrency;
+    amountPaid: number;
+    currentPeriodStart: Date;
+    currentPeriodEnd: Date;
+    cancelAtPeriodEnd: boolean;
+    latestPaymentId: mongoose.Types.ObjectId | null;
+    createdAt: Date;
+    updatedAt: Date;
+  }): SubscriptionDto {
+    return {
+      id: doc._id.toString(),
+      userId: doc.userId.toString(),
+      planCode: doc.planCode,
+      status: doc.status,
+      currency: doc.currency,
+      amountPaid: doc.amountPaid,
+      currentPeriodStart: doc.currentPeriodStart.toISOString(),
+      currentPeriodEnd: doc.currentPeriodEnd.toISOString(),
+      cancelAtPeriodEnd: doc.cancelAtPeriodEnd,
+      latestPaymentId: doc.latestPaymentId ? doc.latestPaymentId.toString() : null,
+      createdAt: doc.createdAt.toISOString(),
+      updatedAt: doc.updatedAt.toISOString(),
+    };
+  }
+
+  public async upsertSubscription(input: {
+    userId: string;
+    planCode: "pro_monthly" | "pro_annual";
+    status: SubscriptionStatus;
+    currency: CourseCurrency;
+    amountPaid: number;
+    currentPeriodStart: Date;
+    currentPeriodEnd: Date;
+    cancelAtPeriodEnd: boolean;
+    latestPaymentId: string | null;
+  }): Promise<SubscriptionDto> {
+    const doc = await SubscriptionModel.findOneAndUpdate(
+      { userId: new mongoose.Types.ObjectId(input.userId) },
+      {
+        $set: {
+          planCode: input.planCode,
+          status: input.status,
+          currency: input.currency,
+          amountPaid: input.amountPaid,
+          currentPeriodStart: input.currentPeriodStart,
+          currentPeriodEnd: input.currentPeriodEnd,
+          cancelAtPeriodEnd: input.cancelAtPeriodEnd,
+          latestPaymentId:
+            input.latestPaymentId && isObjectIdString(input.latestPaymentId)
+              ? new mongoose.Types.ObjectId(input.latestPaymentId)
+              : null,
+        },
+      },
+      { upsert: true, new: true },
+    ).lean();
+    return this.mapSubscription(doc);
+  }
+
+  public async findSubscriptionByUserId(userId: string): Promise<SubscriptionDto | null> {
+    if (!isObjectIdString(userId)) return null;
+    const doc = await SubscriptionModel.findOne({
+      userId: new mongoose.Types.ObjectId(userId),
+    }).lean();
+    return doc ? this.mapSubscription(doc) : null;
+  }
+
+  public async updateSubscriptionCancelFlag(
+    userId: string,
+    cancelAtPeriodEnd: boolean,
+  ): Promise<SubscriptionDto | null> {
+    if (!isObjectIdString(userId)) return null;
+    const doc = await SubscriptionModel.findOneAndUpdate(
+      { userId: new mongoose.Types.ObjectId(userId) },
+      { $set: { cancelAtPeriodEnd } },
+      { new: true },
+    ).lean();
+    return doc ? this.mapSubscription(doc) : null;
+  }
+
+  public async updateSubscriptionStatus(userId: string, status: SubscriptionStatus): Promise<void> {
+    if (!isObjectIdString(userId)) return;
+    await SubscriptionModel.updateOne(
+      { userId: new mongoose.Types.ObjectId(userId) },
+      { $set: { status } },
+    );
+  }
+
+  public async createPayout(input: {
+    teacherId: string;
+    amount: number;
+    currency: CourseCurrency;
+    payoutMethodSummary: string;
+    payoutReference: string;
+    processedBy: string;
+    notes: string;
+  }): Promise<TeacherPayoutDto> {
+    const now = new Date();
+    const doc = await PayoutModel.create({
+      teacherId: new mongoose.Types.ObjectId(input.teacherId),
+      amount: input.amount,
+      currency: input.currency,
+      status: "paid",
+      payoutMethodSummary: input.payoutMethodSummary,
+      payoutReference: input.payoutReference,
+      processedBy: new mongoose.Types.ObjectId(input.processedBy),
+      notes: input.notes,
+      paidAt: now,
+    });
+    const teacher = await this.authRepo.findUserById(input.teacherId);
+    return {
+      id: doc._id.toString(),
+      teacherId: input.teacherId,
+      ...(teacher ? { teacherName: teacher.fullName } : {}),
+      amount: doc.amount,
+      currency: doc.currency,
+      status: doc.status,
+      payoutMethodSummary: doc.payoutMethodSummary,
+      payoutReference: doc.payoutReference,
+      processedBy: doc.processedBy.toString(),
+      notes: doc.notes,
+      paidAt: doc.paidAt ? doc.paidAt.toISOString() : null,
+      createdAt: doc.createdAt.toISOString(),
+    };
+  }
+
+  public async listTeacherPayouts(teacherId: string): Promise<TeacherPayoutDto[]> {
+    if (!isObjectIdString(teacherId)) return [];
+    const docs = await PayoutModel.find({ teacherId: new mongoose.Types.ObjectId(teacherId) })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    const teacher = await this.authRepo.findUserById(teacherId);
+    return docs.map((doc) => ({
+      id: doc._id.toString(),
+      teacherId,
+      ...(teacher ? { teacherName: teacher.fullName } : {}),
+      amount: doc.amount,
+      currency: doc.currency,
+      status: doc.status,
+      payoutMethodSummary: doc.payoutMethodSummary,
+      payoutReference: doc.payoutReference,
+      processedBy: doc.processedBy.toString(),
+      notes: doc.notes,
+      paidAt: doc.paidAt ? doc.paidAt.toISOString() : null,
+      createdAt: doc.createdAt.toISOString(),
+    }));
+  }
+
+  public async listAllPayouts(): Promise<TeacherPayoutDto[]> {
+    const docs = await PayoutModel.find().sort({ createdAt: -1 }).limit(150).lean();
+    return Promise.all(
+      docs.map(async (doc) => {
+        const teacher = await this.authRepo.findUserById(doc.teacherId.toString());
+        return {
+          id: doc._id.toString(),
+          teacherId: doc.teacherId.toString(),
+          ...(teacher ? { teacherName: teacher.fullName } : {}),
+          amount: doc.amount,
+          currency: doc.currency,
+          status: doc.status,
+          payoutMethodSummary: doc.payoutMethodSummary,
+          payoutReference: doc.payoutReference,
+          processedBy: doc.processedBy.toString(),
+          notes: doc.notes,
+          paidAt: doc.paidAt ? doc.paidAt.toISOString() : null,
+          createdAt: doc.createdAt.toISOString(),
+        };
+      }),
+    );
+  }
+
+  public async createInstitutionalInquiry(input: {
+    organizationName: string;
+    contactName: string;
+    contactEmail: string;
+    seatCount: number;
+    notes: string;
+  }): Promise<InstitutionalInquiryDto> {
+    const doc = await InstitutionalInquiryModel.create({
+      ...input,
+      status: "new",
+    });
+    return {
+      id: doc._id.toString(),
+      organizationName: doc.organizationName,
+      contactName: doc.contactName,
+      contactEmail: doc.contactEmail,
+      seatCount: doc.seatCount,
+      notes: doc.notes,
+      status: doc.status,
+      createdAt: doc.createdAt.toISOString(),
+    };
+  }
+}
+
+export class InMemoryBillingRepository implements IBillingRepository {
+  private settings: StoredBillingSettingsRecord = { ...DEFAULT_SETTINGS, updatedAt: new Date() };
+  private readonly payments = new Map<string, StoredPaymentRecord>();
+  private readonly subscriptions = new Map<string, SubscriptionDto>();
+  private readonly payouts: TeacherPayoutDto[] = [];
+  private readonly inquiries: InstitutionalInquiryDto[] = [];
+
+  constructor(
+    private readonly authRepo: IAuthRepository,
+    private readonly courseRepo: ICourseRepository,
+  ) {}
+
+  public async getBillingSettings(): Promise<StoredBillingSettingsRecord> {
+    return { ...this.settings };
+  }
+
+  public async updateBillingSettings(
+    input: UpdateBillingSettingsInput,
+    _adminId: string,
+  ): Promise<StoredBillingSettingsRecord> {
+    this.settings = {
+      ...input,
+      updatedAt: new Date(),
+    };
+    return { ...this.settings };
+  }
+
+  public allocatePaymentId(): string {
+    return new mongoose.Types.ObjectId().toString();
+  }
+
+  public async createPayment(input: {
+    id: string;
+    invoiceNumber: string;
+    userId: string;
+    itemType: "course_purchase" | "subscription";
+    courseId: string | null;
+    planCode: "pro_monthly" | "pro_annual" | null;
+    teacherId: string | null;
+    grossAmount: number;
+    platformFeeAmount: number;
+    teacherNetAmount: number;
+    currency: CourseCurrency;
+    provider: string;
+    providerOrderId: string;
+  }): Promise<StoredPaymentRecord> {
+    const now = new Date();
+    const record: StoredPaymentRecord = {
+      id: input.id,
+      invoiceNumber: input.invoiceNumber,
+      userId: input.userId,
+      itemType: input.itemType,
+      courseId: input.courseId,
+      planCode: input.planCode,
+      teacherId: input.teacherId,
+      grossAmount: input.grossAmount,
+      platformFeeAmount: input.platformFeeAmount,
+      teacherNetAmount: input.teacherNetAmount,
+      currency: input.currency,
+      provider: input.provider,
+      providerOrderId: input.providerOrderId,
+      providerPaymentId: null,
+      status: "created",
+      failureReason: null,
+      refundedAt: null,
+      refundReason: null,
+      processedEventIds: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.payments.set(record.id, record);
+    return { ...record, processedEventIds: [] };
+  }
+
+  public async findPaymentById(paymentId: string): Promise<StoredPaymentRecord | null> {
+    const p = this.payments.get(paymentId);
+    return p ? { ...p, processedEventIds: [...p.processedEventIds] } : null;
+  }
+
+  public async findPaymentByProviderOrderId(
+    providerOrderId: string,
+  ): Promise<StoredPaymentRecord | null> {
+    for (const p of this.payments.values()) {
+      if (p.providerOrderId === providerOrderId) {
+        return { ...p, processedEventIds: [...p.processedEventIds] };
+      }
+    }
+    return null;
+  }
+
+  public async findPaymentByProviderPaymentId(
+    providerPaymentId: string,
+  ): Promise<StoredPaymentRecord | null> {
+    for (const p of this.payments.values()) {
+      if (p.providerPaymentId === providerPaymentId) {
+        return { ...p, processedEventIds: [...p.processedEventIds] };
+      }
+    }
+    return null;
+  }
+
+  public async listUserPayments(userId: string): Promise<StoredPaymentRecord[]> {
+    return [...this.payments.values()]
+      .filter((p) => p.userId === userId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  public async listTeacherPayments(teacherId: string): Promise<StoredPaymentRecord[]> {
+    return [...this.payments.values()]
+      .filter((p) => p.teacherId === teacherId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  public async listAllPayments(): Promise<StoredPaymentRecord[]> {
+    return [...this.payments.values()].sort(
+      (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
+    );
+  }
+
+  public async hasProcessedEventId(eventId: string): Promise<boolean> {
+    for (const p of this.payments.values()) {
+      if (p.processedEventIds.includes(eventId)) return true;
+    }
+    return false;
+  }
+
+  public async markPaymentPaid(input: {
+    paymentId: string;
+    providerPaymentId: string;
+    eventId?: string;
+  }): Promise<StoredPaymentRecord | null> {
+    const existing = this.payments.get(input.paymentId);
+    if (!existing) return null;
+    existing.status = "paid";
+    existing.providerPaymentId = input.providerPaymentId;
+    existing.failureReason = null;
+    existing.updatedAt = new Date();
+    if (input.eventId && !existing.processedEventIds.includes(input.eventId)) {
+      existing.processedEventIds.push(input.eventId);
+    }
+    return { ...existing, processedEventIds: [...existing.processedEventIds] };
+  }
+
+  public async markPaymentFailed(input: {
+    paymentId: string;
+    failureReason: string;
+    eventId?: string;
+  }): Promise<StoredPaymentRecord | null> {
+    const existing = this.payments.get(input.paymentId);
+    if (!existing) return null;
+    existing.status = "failed";
+    existing.failureReason = input.failureReason;
+    existing.updatedAt = new Date();
+    if (input.eventId && !existing.processedEventIds.includes(input.eventId)) {
+      existing.processedEventIds.push(input.eventId);
+    }
+    return { ...existing, processedEventIds: [...existing.processedEventIds] };
+  }
+
+  public async markPaymentRefunded(input: {
+    paymentId: string;
+    reason: string;
+    eventId?: string;
+  }): Promise<StoredPaymentRecord | null> {
+    const existing = this.payments.get(input.paymentId);
+    if (!existing) return null;
+    existing.status = "refunded";
+    existing.refundedAt = new Date();
+    existing.refundReason = input.reason;
+    existing.updatedAt = new Date();
+    if (input.eventId && !existing.processedEventIds.includes(input.eventId)) {
+      existing.processedEventIds.push(input.eventId);
+    }
+    return { ...existing, processedEventIds: [...existing.processedEventIds] };
+  }
+
+  public async enrichPayment(record: StoredPaymentRecord): Promise<PaymentRecordDto> {
+    const course = record.courseId ? await this.courseRepo.findCourseById(record.courseId) : null;
+    return {
+      id: record.id,
+      invoiceNumber: record.invoiceNumber,
+      userId: record.userId,
+      itemType: record.itemType,
+      courseId: record.courseId,
+      ...(course ? { courseTitle: course.title, courseSlug: course.slug } : {}),
+      planCode: record.planCode,
+      teacherId: record.teacherId,
+      grossAmount: record.grossAmount,
+      platformFeeAmount: record.platformFeeAmount,
+      teacherNetAmount: record.teacherNetAmount,
+      currency: record.currency,
+      provider: record.provider,
+      providerOrderId: record.providerOrderId,
+      providerPaymentId: record.providerPaymentId,
+      status: record.status,
+      failureReason: record.failureReason,
+      refundedAt: record.refundedAt ? record.refundedAt.toISOString() : null,
+      refundReason: record.refundReason,
+      createdAt: record.createdAt.toISOString(),
+      updatedAt: record.updatedAt.toISOString(),
+    };
+  }
+
+  public async upsertSubscription(input: {
+    userId: string;
+    planCode: "pro_monthly" | "pro_annual";
+    status: SubscriptionStatus;
+    currency: CourseCurrency;
+    amountPaid: number;
+    currentPeriodStart: Date;
+    currentPeriodEnd: Date;
+    cancelAtPeriodEnd: boolean;
+    latestPaymentId: string | null;
+  }): Promise<SubscriptionDto> {
+    const now = new Date().toISOString();
+    const existing = this.subscriptions.get(input.userId);
+    const dto: SubscriptionDto = {
+      id: existing?.id ?? crypto.randomUUID(),
+      userId: input.userId,
+      planCode: input.planCode,
+      status: input.status,
+      currency: input.currency,
+      amountPaid: input.amountPaid,
+      currentPeriodStart: input.currentPeriodStart.toISOString(),
+      currentPeriodEnd: input.currentPeriodEnd.toISOString(),
+      cancelAtPeriodEnd: input.cancelAtPeriodEnd,
+      latestPaymentId: input.latestPaymentId,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+    this.subscriptions.set(input.userId, dto);
+    return { ...dto };
+  }
+
+  public async findSubscriptionByUserId(userId: string): Promise<SubscriptionDto | null> {
+    const found = this.subscriptions.get(userId);
+    return found ? { ...found } : null;
+  }
+
+  public async updateSubscriptionCancelFlag(
+    userId: string,
+    cancelAtPeriodEnd: boolean,
+  ): Promise<SubscriptionDto | null> {
+    const found = this.subscriptions.get(userId);
+    if (!found) return null;
+    found.cancelAtPeriodEnd = cancelAtPeriodEnd;
+    found.updatedAt = new Date().toISOString();
+    return { ...found };
+  }
+
+  public async updateSubscriptionStatus(userId: string, status: SubscriptionStatus): Promise<void> {
+    const found = this.subscriptions.get(userId);
+    if (!found) return;
+    found.status = status;
+    found.updatedAt = new Date().toISOString();
+  }
+
+  public async createPayout(input: {
+    teacherId: string;
+    amount: number;
+    currency: CourseCurrency;
+    payoutMethodSummary: string;
+    payoutReference: string;
+    processedBy: string;
+    notes: string;
+  }): Promise<TeacherPayoutDto> {
+    const teacher = await this.authRepo.findUserById(input.teacherId);
+    const now = new Date().toISOString();
+    const dto: TeacherPayoutDto = {
+      id: crypto.randomUUID(),
+      teacherId: input.teacherId,
+      ...(teacher ? { teacherName: teacher.fullName } : {}),
+      amount: input.amount,
+      currency: input.currency,
+      status: "paid",
+      payoutMethodSummary: input.payoutMethodSummary,
+      payoutReference: input.payoutReference,
+      processedBy: input.processedBy,
+      notes: input.notes,
+      paidAt: now,
+      createdAt: now,
+    };
+    this.payouts.unshift(dto);
+    return { ...dto };
+  }
+
+  public async listTeacherPayouts(teacherId: string): Promise<TeacherPayoutDto[]> {
+    return this.payouts.filter((p) => p.teacherId === teacherId);
+  }
+
+  public async listAllPayouts(): Promise<TeacherPayoutDto[]> {
+    return [...this.payouts];
+  }
+
+  public async createInstitutionalInquiry(input: {
+    organizationName: string;
+    contactName: string;
+    contactEmail: string;
+    seatCount: number;
+    notes: string;
+  }): Promise<InstitutionalInquiryDto> {
+    const dto: InstitutionalInquiryDto = {
+      id: crypto.randomUUID(),
+      ...input,
+      status: "new",
+      createdAt: new Date().toISOString(),
+    };
+    this.inquiries.unshift(dto);
+    return { ...dto };
+  }
+}

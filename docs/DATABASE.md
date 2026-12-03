@@ -148,15 +148,20 @@ Note: `users` also stores `subscriptionTier: "free" | "pro"` (default `"free"`) 
 - **Fields (`notifications`):** `userId`, `type`, `title`, `body`, `link`, `isRead`, timestamps. Index: `{ userId: 1, isRead: 1, createdAt: -1 }`.
 - **Fields (`communityReports`):** `reporterId`, `targetType` (`message | discussion | review`), `targetId`, `reason`, `details`, `status` (`open | resolved | dismissed`), `resolvedBy`, `resolutionNotes`, timestamps. Index: `{ status: 1, createdAt: -1 }`.
 
-## 4. Planned Collection Architecture (M8+)
+### `billingSettings`, `payments`, `subscriptions`, `payouts`, & `institutionalInquiries` (Implemented in M8)
 
-| Collection | Purpose                                                                     | Main Relationships                                  |
-| ---------- | --------------------------------------------------------------------------- | --------------------------------------------------- |
-| `payments` | Payment gateway transactions, currency, gross/net amounts, idempotency keys | Links `users` (`payerId`), `enrollments`/`bookings` |
-| `payouts`  | Teacher earnings settlements, platform fees, payout status                  | Many-to-one with `users` (`teacherId`), `payments`  |
+- **`billingSettings` (`apps/api/src/database/models/billingSettings.model.ts`):** Singleton configuration (`proMonthlyInr`: `149`, `proAnnualInr`: `1188`, `proMonthlyUsd`: `5`, `proAnnualUsd`: `48`, `platformCommissionPercent`: `20`, `updatedBy`).
+- **`payments` (`apps/api/src/database/models/payment.model.ts`):** `invoiceNumber` (`unique: true`), `userId`, `itemType`, `courseId`, `planCode`, `teacherId`, `grossAmount`, `platformFeeAmount`, `teacherNetAmount`, `currency`, `provider`, `providerOrderId` (`unique, sparse`), `providerPaymentId` (`unique, sparse`), `status`, `failureReason`, `refundedAt`, `refundReason`, `processedEventIds`. Indexes: `{ userId: 1, createdAt: -1 }`, `{ teacherId: 1, status: 1, createdAt: -1 }`, `{ status: 1, createdAt: -1 }`.
+- **`subscriptions` (`apps/api/src/database/models/subscription.model.ts`):** `userId` (`unique: true`), `planCode`, `status`, `currency`, `amountPaid`, `currentPeriodStart`, `currentPeriodEnd`, `cancelAtPeriodEnd`, `latestPaymentId`.
+- **`payouts` (`apps/api/src/database/models/payout.model.ts`):** `teacherId`, `amount`, `currency`, `status`, `payoutMethodSummary`, `payoutReference`, `processedBy`, `notes`, `paidAt`. Index: `{ teacherId: 1, createdAt: -1 }`.
+- **`institutionalInquiries` (`apps/api/src/database/models/institutionalInquiry.model.ts`):** `organizationName`, `contactName`, `contactEmail`, `seatCount`, `notes`, `status`.
+
+## 4. Planned Collection Architecture (M9+)
+
+All M0–M8 operational collections are implemented. Production migration, backup, and observability configuration is scoped to M9.
 
 ## 5. Indexing & Consistency Strategy
 
-- **Unique Indexes:** `users.email`, `sessions.refreshTokenHash`, `authTokens.tokenHash`, plus planned `courses.slug`, `certificates.verificationCode`, `payments.idempotencyKey`, and compound unique `(learnerId, courseId)` on `enrollments`.
+- **Unique Indexes:** `users.email`, `sessions.refreshTokenHash`, `authTokens.tokenHash`, `courses.slug`, `certificates.certificateNumber`, `payments.invoiceNumber`, `payments.providerOrderId`, `payments.providerPaymentId`, `subscriptions.userId`, compound unique `(courseId, userId)` on `reviews`, and compound unique `(userId, courseId)` on `enrollments`.
 - **TTL Indexes:** `sessions.expiresAt` and `authTokens.expiresAt` automatically expire stale session and verification/reset documents.
-- **Consistency:** Critical multi-document state transitions in M3+ (e.g., payment confirmation + enrollment creation) will use MongoDB replica-set transactions alongside idempotency keys.
+- **Consistency & Idempotency:** Payment verification and webhook handlers track `processedEventIds` and verify payment state transitions before mutating `enrollments`, `users.subscriptionTier`, and teacher earnings balances.
