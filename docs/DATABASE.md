@@ -88,11 +88,35 @@ Implemented in `apps/api/src/database/mongo.ts`:
   - `{ status: 1, createdAt: -1 }`
   - `{ courseId: 1, reporterId: 1 }`
 
-## 4. Planned Collection Architecture (M5+)
+### `enrollments` (`apps/api/src/database/models/enrollment.model.ts`, M5)
+
+- **Fields:** `userId` (`ObjectId` ref `User`), `courseId` (`ObjectId` ref `Course`), `status` (`active | completed | revoked`), `enrolledAt`, `lastAccessedAt`, `lastLessonId`, `progressPercent`, `completedLessonsCount`, `totalLessonsSnapshot`, `completedAt`, `certificateId`, timestamps.
+- **Indexes:**
+  - `{ userId: 1, courseId: 1 }` (`unique: true`)
+  - `{ userId: 1, status: 1, lastAccessedAt: -1 }`
+  - `{ courseId: 1, status: 1 }`
+
+### `learningProgress` (`apps/api/src/database/models/learningProgress.model.ts`, M5)
+
+- **Fields:** `userId`, `courseId`, `enrollmentId`, `lessonId`, `isCompleted`, `lastPositionSeconds`, `totalWatchedSeconds`, `completedAt`, timestamps.
+- **Indexes:**
+  - `{ userId: 1, courseId: 1, lessonId: 1 }` (`unique: true`)
+
+### `assessments` & `assessmentAttempts` (`apps/api/src/database/models/assessment.model.ts`, `assessmentAttempt.model.ts`, M5)
+
+- **Fields (`assessments`):** `courseId`, `sectionId`, `lessonId` (`unique: true`), `title`, `description`, `passingScorePercent`, `maxAttempts`, embedded `questions` (`questionId`, `prompt`, `options`, `correctOptionIndex`, `explanation`), timestamps.
+- **Fields (`assessmentAttempts`):** `userId`, `courseId`, `assessmentId`, `attemptNumber`, `answers`, `scorePercent`, `passed`, `submittedAt`, timestamps.
+- **Indexes:** `{ courseId: 1, lessonId: 1 }` (`unique: true`), `{ userId: 1, assessmentId: 1, attemptNumber: 1 }` (`unique: true`).
+
+### `certificates` (`apps/api/src/database/models/certificate.model.ts`, M5)
+
+- **Fields:** `certificateNumber` (`unique: true`), `userId`, `courseId`, `enrollmentId` (`unique: true`), `learnerNameSnapshot`, `courseTitleSnapshot`, `instructorNameSnapshot`, `issuedAt`, `isValid`, timestamps.
+- **Indexes:** `{ certificateNumber: 1 }` (`unique: true`), `{ enrollmentId: 1 }` (`unique: true`), `{ userId: 1, issuedAt: -1 }`.
+
+## 4. Planned Collection Architecture (M6+)
 
 | Collection           | Purpose                                                                      | Main Relationships                                                            |
 | -------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `enrollments`        | Learner access records to courses, status, enrollment source                 | Links `users` (`learnerId`) and `courses` (`courseId`), optional `paymentId`  |
 | `bookings`           | Scheduled 1:1 or group live class reservations and session links             | Links `users` (`learnerId`, `teacherId`), optional `courseId` and `paymentId` |
 | `payments`           | Payment gateway transactions, currency, gross/net amounts, idempotency keys  | Links `users` (`payerId`), `enrollments`/`bookings`                           |
 | `payouts`            | Teacher earnings settlements, platform fees, payout status                   | Many-to-one with `users` (`teacherId`), aggregates `payments`                 |

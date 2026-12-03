@@ -7,11 +7,16 @@ import type {
   CourseLevel,
   LessonType,
 } from "@skillsphere/shared-types";
-import { createCourseSchema, updateCourseCurriculumSchema } from "@skillsphere/validation";
+import {
+  createCourseSchema,
+  updateCourseCurriculumSchema,
+  upsertAssessmentSchema,
+} from "@skillsphere/validation";
 import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  HelpCircle,
   ImagePlus,
   Plus,
   Save,
@@ -24,6 +29,7 @@ import { Button, LinkButton } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
 import { Input, Select, Textarea } from "@/components/ui/FormControls";
+import { Modal } from "@/components/ui/Modal";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { ApiClientError } from "@/services/apiClient";
 import {
@@ -35,6 +41,7 @@ import {
   updateTeacherCurriculum,
   uploadTeacherThumbnail,
 } from "@/services/courseService";
+import { getTeacherAssessment, upsertTeacherAssessment } from "@/services/learningService";
 
 type EditorTab = "basic" | "pricing" | "thumbnail" | "curriculum";
 
@@ -108,6 +115,99 @@ export function CourseEditorPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+
+  const [quizLessonId, setQuizLessonId] = useState<string | null>(null);
+  const [quizTitle, setQuizTitle] = useState("Lesson Quiz");
+  const [quizPassingScore, setQuizPassingScore] = useState("70");
+  const [quizMaxAttempts, setQuizMaxAttempts] = useState("");
+  const [quizQuestions, setQuizQuestions] = useState<
+    Array<{
+      questionId?: string;
+      prompt: string;
+      optionsText: string;
+      correctOptionIndex: number;
+      explanation: string;
+    }>
+  >([
+    {
+      prompt: "",
+      optionsText: "Option A\nOption B",
+      correctOptionIndex: 0,
+      explanation: "",
+    },
+  ]);
+
+  const openQuizModal = async (lessonId: string, lessonTitle: string) => {
+    if (!course) return;
+    setQuizLessonId(lessonId);
+    setQuizTitle(`${lessonTitle} Assessment`);
+    setQuizPassingScore("70");
+    setQuizMaxAttempts("");
+    setQuizQuestions([
+      {
+        prompt: "",
+        optionsText: "Option A\nOption B",
+        correctOptionIndex: 0,
+        explanation: "",
+      },
+    ]);
+    try {
+      const existing = await getTeacherAssessment(course.id, lessonId);
+      setQuizTitle(existing.title);
+      setQuizPassingScore(String(existing.passingScorePercent));
+      setQuizMaxAttempts(existing.maxAttempts ? String(existing.maxAttempts) : "");
+      setQuizQuestions(
+        existing.questions.map((q) => ({
+          questionId: q.questionId,
+          prompt: q.prompt,
+          optionsText: q.options.join("\n"),
+          correctOptionIndex: q.correctOptionIndex,
+          explanation: q.explanation ?? "",
+        })),
+      );
+    } catch {
+      // No existing quiz yet; start with blank template.
+    }
+  };
+
+  const handleSaveQuiz = async () => {
+    if (!course || !quizLessonId) return;
+    setError(null);
+    setNotice(null);
+
+    const parsed = upsertAssessmentSchema.safeParse({
+      title: quizTitle.trim(),
+      description: "",
+      passingScorePercent: Number(quizPassingScore),
+      maxAttempts: quizMaxAttempts.trim() ? Number(quizMaxAttempts) : null,
+      questions: quizQuestions.map((q) => ({
+        ...(q.questionId ? { questionId: q.questionId } : {}),
+        prompt: q.prompt.trim(),
+        options: q.optionsText
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean),
+        correctOptionIndex: Number(q.correctOptionIndex),
+        explanation: q.explanation.trim(),
+      })),
+    });
+
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? "Review your quiz fields.");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      await upsertTeacherAssessment(course.id, quizLessonId, parsed.data);
+      setQuizLessonId(null);
+      setNotice("Lesson quiz assessment saved.");
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Could not save quiz.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   const hydrateCourse = useCallback((loaded: CourseDetailDto) => {
     setCourse(loaded);
@@ -782,7 +882,7 @@ export function CourseEditorPage() {
                                   }
                                 />
                               </div>
-                              <div className="sm:col-span-3">
+                              <div className="sm:col-span-3 flex flex-wrap items-center gap-2">
                                 <label className="flex items-center gap-2 text-xs font-medium text-text-main">
                                   <input
                                     type="checkbox"
@@ -807,6 +907,19 @@ export function CourseEditorPage() {
                                   />
                                   Free Preview
                                 </label>
+                                {lesson.type === "quiz" && lesson.lessonId && course ? (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() =>
+                                      void openQuizModal(lesson.lessonId!, lesson.title)
+                                    }
+                                  >
+                                    <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Edit Quiz
+                                  </Button>
+                                ) : null}
                               </div>
                               <div className="sm:col-span-1">
                                 {isEditable ? (
@@ -909,6 +1022,133 @@ export function CourseEditorPage() {
           </>
         )}
       </Container>
+
+      <Modal
+        open={Boolean(quizLessonId)}
+        onClose={() => setQuizLessonId(null)}
+        title="Quiz Assessment Builder"
+        description="Configure questions, passing score, and max attempts for this quiz lesson."
+      >
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-1">
+              <Input
+                label="Quiz Title"
+                value={quizTitle}
+                onChange={(e) => setQuizTitle(e.target.value)}
+              />
+            </div>
+            <Input
+              label="Pass Score (%)"
+              type="number"
+              min={1}
+              max={100}
+              value={quizPassingScore}
+              onChange={(e) => setQuizPassingScore(e.target.value)}
+            />
+            <Input
+              label="Max Attempts (optional)"
+              type="number"
+              min={1}
+              value={quizMaxAttempts}
+              onChange={(e) => setQuizMaxAttempts(e.target.value)}
+            />
+          </div>
+
+          {quizQuestions.map((q, qIdx) => (
+            <div
+              key={`qq-${qIdx}`}
+              className="space-y-2 rounded-xl border border-border-subtle bg-surface-bg p-3"
+            >
+              <Input
+                label={`Question ${qIdx + 1}`}
+                value={q.prompt}
+                onChange={(e) =>
+                  setQuizQuestions((prev) =>
+                    prev.map((item, idx) =>
+                      idx === qIdx ? { ...item, prompt: e.target.value } : item,
+                    ),
+                  )
+                }
+              />
+              <Textarea
+                label="Options (one per line, 2-6 lines)"
+                rows={3}
+                value={q.optionsText}
+                onChange={(e) =>
+                  setQuizQuestions((prev) =>
+                    prev.map((item, idx) =>
+                      idx === qIdx ? { ...item, optionsText: e.target.value } : item,
+                    ),
+                  )
+                }
+              />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Input
+                  label="Correct Option Index (0-based)"
+                  type="number"
+                  min={0}
+                  value={q.correctOptionIndex}
+                  onChange={(e) =>
+                    setQuizQuestions((prev) =>
+                      prev.map((item, idx) =>
+                        idx === qIdx
+                          ? { ...item, correctOptionIndex: Number(e.target.value) }
+                          : item,
+                      ),
+                    )
+                  }
+                />
+                <Input
+                  label="Explanation (optional)"
+                  value={q.explanation}
+                  onChange={(e) =>
+                    setQuizQuestions((prev) =>
+                      prev.map((item, idx) =>
+                        idx === qIdx ? { ...item, explanation: e.target.value } : item,
+                      ),
+                    )
+                  }
+                />
+              </div>
+            </div>
+          ))}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                setQuizQuestions((prev) => [
+                  ...prev,
+                  {
+                    prompt: "",
+                    optionsText: "Option A\nOption B",
+                    correctOptionIndex: 0,
+                    explanation: "",
+                  },
+                ])
+              }
+            >
+              Add Question
+            </Button>
+            <div className="flex gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setQuizLessonId(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={isSaving}
+                onClick={() => void handleSaveQuiz()}
+              >
+                Save Quiz
+              </Button>
+            </div>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
-import type { CourseStatus, CourseSummaryDto, TeacherProfileDto } from "@skillsphere/shared-types";
+import type {
+  CourseStatus,
+  CourseSummaryDto,
+  TeacherCourseEngagementDto,
+  TeacherProfileDto,
+} from "@skillsphere/shared-types";
 import {
   Award,
+  BarChart3,
   BookOpen,
   CalendarClock,
   CheckCircle2,
@@ -14,11 +20,13 @@ import {
 import { PageMeta } from "@/components/common/PageMeta";
 import { formatCoursePrice, formatDuration } from "@/utils/courseFormat";
 import { Badge } from "@/components/ui/Badge";
-import { LinkButton } from "@/components/ui/Button";
+import { Button, LinkButton } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
+import { Modal } from "@/components/ui/Modal";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { listTeacherCourses } from "@/services/courseService";
+import { getTeacherCourseEngagement } from "@/services/learningService";
 import { getMyTeacherProfile } from "@/services/teacherService";
 import { useAuthStore } from "@/store/authStore";
 
@@ -34,6 +42,8 @@ export function TeacherDashboardPage() {
   const user = useAuthStore((state) => state.user);
   const [profile, setProfile] = useState<TeacherProfileDto | null>(null);
   const [courses, setCourses] = useState<CourseSummaryDto[]>([]);
+  const [engagement, setEngagement] = useState<TeacherCourseEngagementDto | null>(null);
+  const [engagementError, setEngagementError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -200,6 +210,24 @@ export function TeacherDashboardPage() {
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setEngagementError(null);
+                          getTeacherCourseEngagement(course.id)
+                            .then(setEngagement)
+                            .catch((err) =>
+                              setEngagementError(
+                                err instanceof Error ? err.message : "Could not load analytics.",
+                              ),
+                            );
+                        }}
+                      >
+                        <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Engagement
+                      </Button>
                       {course.status === "published" ? (
                         <LinkButton to={`/courses/${course.slug}`} variant="ghost" size="sm">
                           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -258,6 +286,57 @@ export function TeacherDashboardPage() {
           </Card>
         </div>
       </Container>
+
+      <Modal
+        open={Boolean(engagement || engagementError)}
+        onClose={() => {
+          setEngagement(null);
+          setEngagementError(null);
+        }}
+        title={engagement ? `Engagement · ${engagement.courseTitle}` : "Course Engagement"}
+      >
+        {engagementError ? (
+          <p className="text-sm text-red-600">{engagementError}</p>
+        ) : engagement ? (
+          <div className="space-y-4 text-sm">
+            <div className="grid grid-cols-3 gap-3 text-center">
+              <div className="rounded-xl bg-surface-bg p-3">
+                <p className="text-xl font-bold text-text-main">{engagement.enrolledCount}</p>
+                <p className="text-xs text-text-secondary">Enrolled</p>
+              </div>
+              <div className="rounded-xl bg-surface-bg p-3">
+                <p className="text-xl font-bold text-text-main">{engagement.completedCount}</p>
+                <p className="text-xs text-text-secondary">Completed</p>
+              </div>
+              <div className="rounded-xl bg-surface-bg p-3">
+                <p className="text-xl font-bold text-text-main">
+                  {engagement.averageCompletionPercent}%
+                </p>
+                <p className="text-xs text-text-secondary">Avg Progress</p>
+              </div>
+            </div>
+
+            {engagement.quizPassRates.length > 0 ? (
+              <div>
+                <h3 className="text-xs font-bold uppercase text-text-secondary">Quiz Pass Rates</h3>
+                <ul className="mt-2 space-y-1.5 text-xs">
+                  {engagement.quizPassRates.map((q) => (
+                    <li
+                      key={q.lessonId}
+                      className="flex justify-between rounded-lg bg-surface-bg px-3 py-2"
+                    >
+                      <span>{q.title}</span>
+                      <strong>
+                        {q.passRatePercent}% ({q.passedAttempts}/{q.totalAttempts})
+                      </strong>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </Modal>
     </div>
   );
 }

@@ -1,0 +1,57 @@
+import mongoose, { type HydratedDocument, type Model, Schema, type Types } from "mongoose";
+
+export interface StoredAttemptAnswer {
+  questionId: string;
+  selectedOptionIndex: number;
+}
+
+export interface AssessmentAttemptDocument {
+  userId: Types.ObjectId;
+  courseId: Types.ObjectId;
+  assessmentId: Types.ObjectId;
+  attemptNumber: number;
+  answers: StoredAttemptAnswer[];
+  scorePercent: number;
+  passed: boolean;
+  submittedAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type HydratedAssessmentAttemptDocument = HydratedDocument<AssessmentAttemptDocument>;
+
+const attemptAnswerSchema = new Schema<StoredAttemptAnswer>(
+  {
+    questionId: { type: String, required: true },
+    selectedOptionIndex: { type: Number, required: true, min: 0 },
+  },
+  { _id: false },
+);
+
+const assessmentAttemptSchema = new Schema<AssessmentAttemptDocument>(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    courseId: { type: Schema.Types.ObjectId, ref: "Course", required: true, index: true },
+    assessmentId: {
+      type: Schema.Types.ObjectId,
+      ref: "Assessment",
+      required: true,
+      index: true,
+    },
+    attemptNumber: { type: Number, required: true, min: 1 },
+    answers: { type: [attemptAnswerSchema], default: [] },
+    scorePercent: { type: Number, required: true, min: 0, max: 100 },
+    passed: { type: Boolean, required: true },
+    submittedAt: { type: Date, required: true, default: Date.now },
+  },
+  {
+    collection: "assessmentAttempts",
+    timestamps: true,
+  },
+);
+
+assessmentAttemptSchema.index({ userId: 1, assessmentId: 1, attemptNumber: 1 }, { unique: true });
+
+export const AssessmentAttemptModel: Model<AssessmentAttemptDocument> =
+  (mongoose.models.AssessmentAttempt as Model<AssessmentAttemptDocument> | undefined) ??
+  mongoose.model<AssessmentAttemptDocument>("AssessmentAttempt", assessmentAttemptSchema);

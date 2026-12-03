@@ -1,0 +1,1081 @@
+import crypto from "node:crypto";
+import { COURSE_ENDPOINTS } from "@skillsphere/api-contracts";
+import type {
+  AssessmentDto,
+  CertificateDto,
+  CertificateVerificationDto,
+  EnrollmentDto,
+  EnrollmentStatus,
+  LessonProgressDto,
+  TeacherAssessmentDto,
+} from "@skillsphere/shared-types";
+import type { UpsertAssessmentInput } from "@skillsphere/validation";
+import mongoose from "mongoose";
+import {
+  AssessmentAttemptModel,
+  AssessmentModel,
+  CertificateModel,
+  CourseModel,
+  EnrollmentModel,
+  LearningProgressModel,
+  type StoredAssessmentQuestion,
+  type StoredAttemptAnswer,
+} from "../../database/models/index.js";
+import { type ICourseRepository, InMemoryCourseRepository } from "../courses/course.repository.js";
+
+export interface StoredEnrollmentRecord {
+  id: string;
+  userId: string;
+  courseId: string;
+  courseTitle?: string;
+  courseSlug?: string;
+  categoryName?: string;
+  instructorName?: string;
+  thumbnailUrl?: string | null;
+  status: EnrollmentStatus;
+  enrolledAt: Date;
+  lastAccessedAt: Date;
+  lastLessonId: string | null;
+  progressPercent: number;
+  completedLessonsCount: number;
+  totalLessonsSnapshot: number;
+  completedAt: Date | null;
+  certificateId: string | null;
+  certificateNumber?: string | null;
+}
+
+export interface StoredLessonProgressRecord {
+  id: string;
+  userId: string;
+  courseId: string;
+  enrollmentId: string;
+  lessonId: string;
+  isCompleted: boolean;
+  lastPositionSeconds: number;
+  totalWatchedSeconds: number;
+  completedAt: Date | null;
+  updatedAt: Date;
+}
+
+export interface StoredAssessmentRecord {
+  id: string;
+  courseId: string;
+  sectionId: string;
+  lessonId: string;
+  title: string;
+  description: string;
+  passingScorePercent: number;
+  maxAttempts: number | null;
+  questions: StoredAssessmentQuestion[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface StoredAssessmentAttemptRecord {
+  id: string;
+  userId: string;
+  courseId: string;
+  assessmentId: string;
+  attemptNumber: number;
+  answers: StoredAttemptAnswer[];
+  scorePercent: number;
+  passed: boolean;
+  submittedAt: Date;
+}
+
+export interface StoredCertificateRecord {
+  id: string;
+  certificateNumber: string;
+  userId: string;
+  courseId: string;
+  courseSlug?: string;
+  enrollmentId: string;
+  learnerNameSnapshot: string;
+  courseTitleSnapshot: string;
+  instructorNameSnapshot: string;
+  issuedAt: Date;
+  isValid: boolean;
+}
+
+export function toEnrollmentDto(record: StoredEnrollmentRecord): EnrollmentDto {
+  return {
+    id: record.id,
+    userId: record.userId,
+    courseId: record.courseId,
+    ...(record.courseTitle ? { courseTitle: record.courseTitle } : {}),
+    ...(record.courseSlug ? { courseSlug: record.courseSlug } : {}),
+    ...(record.categoryName ? { categoryName: record.categoryName } : {}),
+    ...(record.instructorName ? { instructorName: record.instructorName } : {}),
+    ...(record.thumbnailUrl !== undefined ? { thumbnailUrl: record.thumbnailUrl } : {}),
+    status: record.status,
+    enrolledAt: record.enrolledAt.toISOString(),
+    lastAccessedAt: record.lastAccessedAt.toISOString(),
+    lastLessonId: record.lastLessonId,
+    progressPercent: record.progressPercent,
+    completedLessonsCount: record.completedLessonsCount,
+    totalLessonsSnapshot: record.totalLessonsSnapshot,
+    completedAt: record.completedAt ? record.completedAt.toISOString() : null,
+    certificateId: record.certificateId,
+    ...(record.certificateNumber !== undefined
+      ? { certificateNumber: record.certificateNumber }
+      : {}),
+  };
+}
+
+export function toLessonProgressDto(record: StoredLessonProgressRecord): LessonProgressDto {
+  return {
+    id: record.id,
+    userId: record.userId,
+    courseId: record.courseId,
+    enrollmentId: record.enrollmentId,
+    lessonId: record.lessonId,
+    isCompleted: record.isCompleted,
+    lastPositionSeconds: record.lastPositionSeconds,
+    totalWatchedSeconds: record.totalWatchedSeconds,
+    completedAt: record.completedAt ? record.completedAt.toISOString() : null,
+    updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+export function toLearnerAssessmentDto(
+  record: StoredAssessmentRecord,
+  attempts: StoredAssessmentAttemptRecord[],
+): AssessmentDto {
+  const bestScore = attempts.length > 0 ? Math.max(...attempts.map((a) => a.scorePercent)) : null;
+  const passed = attempts.some((a) => a.passed);
+
+  return {
+    id: record.id,
+    courseId: record.courseId,
+    sectionId: record.sectionId,
+    lessonId: record.lessonId,
+    title: record.title,
+    description: record.description,
+    passingScorePercent: record.passingScorePercent,
+    maxAttempts: record.maxAttempts,
+    questions: record.questions.map((q) => ({
+      questionId: q.questionId,
+      prompt: q.prompt,
+      options: [...q.options],
+    })),
+    attemptsUsed: attempts.length,
+    passed,
+    bestScorePercent: bestScore,
+  };
+}
+
+export function toTeacherAssessmentDto(record: StoredAssessmentRecord): TeacherAssessmentDto {
+  return {
+    id: record.id,
+    courseId: record.courseId,
+    sectionId: record.sectionId,
+    lessonId: record.lessonId,
+    title: record.title,
+    description: record.description,
+    passingScorePercent: record.passingScorePercent,
+    maxAttempts: record.maxAttempts,
+    questions: record.questions.map((q) => ({
+      questionId: q.questionId,
+      prompt: q.prompt,
+      options: [...q.options],
+      correctOptionIndex: q.correctOptionIndex,
+      explanation: q.explanation,
+    })),
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+export function toCertificateDto(record: StoredCertificateRecord): CertificateDto {
+  return {
+    id: record.id,
+    certificateNumber: record.certificateNumber,
+    userId: record.userId,
+    courseId: record.courseId,
+    ...(record.courseSlug ? { courseSlug: record.courseSlug } : {}),
+    enrollmentId: record.enrollmentId,
+    learnerNameSnapshot: record.learnerNameSnapshot,
+    courseTitleSnapshot: record.courseTitleSnapshot,
+    instructorNameSnapshot: record.instructorNameSnapshot,
+    issuedAt: record.issuedAt.toISOString(),
+    isValid: record.isValid,
+  };
+}
+
+export function toCertificateVerificationDto(
+  record: StoredCertificateRecord,
+): CertificateVerificationDto {
+  return {
+    certificateNumber: record.certificateNumber,
+    learnerNameSnapshot: record.learnerNameSnapshot,
+    courseTitleSnapshot: record.courseTitleSnapshot,
+    instructorNameSnapshot: record.instructorNameSnapshot,
+    issuedAt: record.issuedAt.toISOString(),
+    isValid: record.isValid,
+  };
+}
+
+export interface ILearningRepository {
+  findEnrollment(userId: string, courseId: string): Promise<StoredEnrollmentRecord | null>;
+  createEnrollment(input: {
+    userId: string;
+    courseId: string;
+    totalLessonsSnapshot: number;
+  }): Promise<StoredEnrollmentRecord>;
+  listUserEnrollments(userId: string): Promise<StoredEnrollmentRecord[]>;
+  listCourseEnrollments(courseId: string): Promise<StoredEnrollmentRecord[]>;
+  updateEnrollmentProgress(input: {
+    enrollmentId: string;
+    lastLessonId: string | null;
+    completedLessonsCount: number;
+    totalLessonsSnapshot: number;
+    progressPercent: number;
+    status: EnrollmentStatus;
+    completedAt: Date | null;
+    certificateId: string | null;
+  }): Promise<StoredEnrollmentRecord | null>;
+
+  listCourseProgressForUser(
+    userId: string,
+    courseId: string,
+  ): Promise<StoredLessonProgressRecord[]>;
+  listAllCourseProgressForCourse(courseId: string): Promise<StoredLessonProgressRecord[]>;
+  upsertLessonProgress(input: {
+    userId: string;
+    courseId: string;
+    enrollmentId: string;
+    lessonId: string;
+    lastPositionSeconds?: number;
+    watchedSecondsDelta?: number;
+    markCompleted?: boolean;
+  }): Promise<StoredLessonProgressRecord>;
+
+  findAssessmentByLessonId(
+    courseId: string,
+    lessonId: string,
+  ): Promise<StoredAssessmentRecord | null>;
+  listCourseAssessments(courseId: string): Promise<StoredAssessmentRecord[]>;
+  upsertAssessment(input: {
+    courseId: string;
+    sectionId: string;
+    lessonId: string;
+    data: UpsertAssessmentInput;
+  }): Promise<StoredAssessmentRecord>;
+
+  listUserAttempts(userId: string, assessmentId: string): Promise<StoredAssessmentAttemptRecord[]>;
+  listCourseAttempts(courseId: string): Promise<StoredAssessmentAttemptRecord[]>;
+  createAttempt(input: {
+    userId: string;
+    courseId: string;
+    assessmentId: string;
+    attemptNumber: number;
+    answers: StoredAttemptAnswer[];
+    scorePercent: number;
+    passed: boolean;
+    submittedAt: Date;
+  }): Promise<StoredAssessmentAttemptRecord>;
+
+  findCertificateByEnrollmentId(enrollmentId: string): Promise<StoredCertificateRecord | null>;
+  findCertificateByNumber(certificateNumber: string): Promise<StoredCertificateRecord | null>;
+  listUserCertificates(userId: string): Promise<StoredCertificateRecord[]>;
+  createCertificate(input: {
+    certificateNumber: string;
+    userId: string;
+    courseId: string;
+    enrollmentId: string;
+    learnerNameSnapshot: string;
+    courseTitleSnapshot: string;
+    instructorNameSnapshot: string;
+    issuedAt: Date;
+  }): Promise<StoredCertificateRecord>;
+}
+
+function isObjectIdString(value: string): boolean {
+  return mongoose.Types.ObjectId.isValid(value) && /^[a-fA-F0-9]{24}$/.test(value);
+}
+
+export class MongoLearningRepository implements ILearningRepository {
+  constructor(private readonly courseRepo: ICourseRepository) {}
+
+  private async enrichEnrollment(doc: {
+    _id: mongoose.Types.ObjectId;
+    userId: mongoose.Types.ObjectId;
+    courseId: mongoose.Types.ObjectId;
+    status: EnrollmentStatus;
+    enrolledAt: Date;
+    lastAccessedAt: Date;
+    lastLessonId: string | null;
+    progressPercent: number;
+    completedLessonsCount: number;
+    totalLessonsSnapshot: number;
+    completedAt: Date | null;
+    certificateId: mongoose.Types.ObjectId | null;
+  }): Promise<StoredEnrollmentRecord> {
+    const [course, cert] = await Promise.all([
+      this.courseRepo.findCourseById(doc.courseId.toString()),
+      doc.certificateId
+        ? CertificateModel.findById(doc.certificateId).lean()
+        : Promise.resolve(null),
+    ]);
+
+    return {
+      id: doc._id.toString(),
+      userId: doc.userId.toString(),
+      courseId: doc.courseId.toString(),
+      ...(course
+        ? {
+            courseTitle: course.title,
+            courseSlug: course.slug,
+            ...(course.categoryName ? { categoryName: course.categoryName } : {}),
+            ...(course.instructor?.displayName
+              ? { instructorName: course.instructor.displayName }
+              : {}),
+            thumbnailUrl:
+              course.status === "published" && course.thumbnailStorageKey
+                ? COURSE_ENDPOINTS.thumbnail(course.thumbnailStorageKey)
+                : null,
+          }
+        : {}),
+      status: doc.status,
+      enrolledAt: doc.enrolledAt,
+      lastAccessedAt: doc.lastAccessedAt,
+      lastLessonId: doc.lastLessonId,
+      progressPercent: doc.progressPercent,
+      completedLessonsCount: doc.completedLessonsCount,
+      totalLessonsSnapshot: doc.totalLessonsSnapshot,
+      completedAt: doc.completedAt,
+      certificateId: doc.certificateId ? doc.certificateId.toString() : null,
+      certificateNumber: cert ? cert.certificateNumber : null,
+    };
+  }
+
+  public async findEnrollment(
+    userId: string,
+    courseId: string,
+  ): Promise<StoredEnrollmentRecord | null> {
+    if (!isObjectIdString(userId) || !isObjectIdString(courseId)) return null;
+    const doc = await EnrollmentModel.findOne({ userId, courseId }).lean();
+    return doc ? this.enrichEnrollment(doc) : null;
+  }
+
+  public async createEnrollment(input: {
+    userId: string;
+    courseId: string;
+    totalLessonsSnapshot: number;
+  }): Promise<StoredEnrollmentRecord> {
+    const now = new Date();
+    const created = await EnrollmentModel.create({
+      userId: input.userId,
+      courseId: input.courseId,
+      status: "active",
+      enrolledAt: now,
+      lastAccessedAt: now,
+      totalLessonsSnapshot: input.totalLessonsSnapshot,
+    });
+    await CourseModel.updateOne({ _id: input.courseId }, { $inc: { enrollmentCount: 1 } });
+    return this.enrichEnrollment(created.toObject());
+  }
+
+  public async listUserEnrollments(userId: string): Promise<StoredEnrollmentRecord[]> {
+    if (!isObjectIdString(userId)) return [];
+    const docs = await EnrollmentModel.find({ userId }).sort({ lastAccessedAt: -1 }).lean();
+    return Promise.all(docs.map((doc) => this.enrichEnrollment(doc)));
+  }
+
+  public async listCourseEnrollments(courseId: string): Promise<StoredEnrollmentRecord[]> {
+    if (!isObjectIdString(courseId)) return [];
+    const docs = await EnrollmentModel.find({ courseId }).lean();
+    return Promise.all(docs.map((doc) => this.enrichEnrollment(doc)));
+  }
+
+  public async updateEnrollmentProgress(input: {
+    enrollmentId: string;
+    lastLessonId: string | null;
+    completedLessonsCount: number;
+    totalLessonsSnapshot: number;
+    progressPercent: number;
+    status: EnrollmentStatus;
+    completedAt: Date | null;
+    certificateId: string | null;
+  }): Promise<StoredEnrollmentRecord | null> {
+    if (!isObjectIdString(input.enrollmentId)) return null;
+    const updated = await EnrollmentModel.findByIdAndUpdate(
+      input.enrollmentId,
+      {
+        $set: {
+          lastAccessedAt: new Date(),
+          lastLessonId: input.lastLessonId,
+          completedLessonsCount: input.completedLessonsCount,
+          totalLessonsSnapshot: input.totalLessonsSnapshot,
+          progressPercent: input.progressPercent,
+          status: input.status,
+          completedAt: input.completedAt,
+          certificateId: input.certificateId,
+        },
+      },
+      { new: true },
+    ).lean();
+    return updated ? this.enrichEnrollment(updated) : null;
+  }
+
+  public async listCourseProgressForUser(
+    userId: string,
+    courseId: string,
+  ): Promise<StoredLessonProgressRecord[]> {
+    if (!isObjectIdString(userId) || !isObjectIdString(courseId)) return [];
+    const docs = await LearningProgressModel.find({ userId, courseId }).lean();
+    return docs.map((doc) => ({
+      id: doc._id.toString(),
+      userId: doc.userId.toString(),
+      courseId: doc.courseId.toString(),
+      enrollmentId: doc.enrollmentId.toString(),
+      lessonId: doc.lessonId,
+      isCompleted: doc.isCompleted,
+      lastPositionSeconds: doc.lastPositionSeconds,
+      totalWatchedSeconds: doc.totalWatchedSeconds,
+      completedAt: doc.completedAt,
+      updatedAt: doc.updatedAt,
+    }));
+  }
+
+  public async listAllCourseProgressForCourse(
+    courseId: string,
+  ): Promise<StoredLessonProgressRecord[]> {
+    if (!isObjectIdString(courseId)) return [];
+    const docs = await LearningProgressModel.find({ courseId }).lean();
+    return docs.map((doc) => ({
+      id: doc._id.toString(),
+      userId: doc.userId.toString(),
+      courseId: doc.courseId.toString(),
+      enrollmentId: doc.enrollmentId.toString(),
+      lessonId: doc.lessonId,
+      isCompleted: doc.isCompleted,
+      lastPositionSeconds: doc.lastPositionSeconds,
+      totalWatchedSeconds: doc.totalWatchedSeconds,
+      completedAt: doc.completedAt,
+      updatedAt: doc.updatedAt,
+    }));
+  }
+
+  public async upsertLessonProgress(input: {
+    userId: string;
+    courseId: string;
+    enrollmentId: string;
+    lessonId: string;
+    lastPositionSeconds?: number;
+    watchedSecondsDelta?: number;
+    markCompleted?: boolean;
+  }): Promise<StoredLessonProgressRecord> {
+    const existing = await LearningProgressModel.findOne({
+      userId: input.userId,
+      courseId: input.courseId,
+      lessonId: input.lessonId,
+    }).lean();
+
+    const now = new Date();
+    const isCompleted = existing?.isCompleted || Boolean(input.markCompleted);
+    const completedAt = isCompleted ? (existing?.completedAt ?? now) : null;
+    const lastPositionSeconds =
+      input.lastPositionSeconds !== undefined
+        ? input.lastPositionSeconds
+        : (existing?.lastPositionSeconds ?? 0);
+    const totalWatchedSeconds =
+      (existing?.totalWatchedSeconds ?? 0) + (input.watchedSecondsDelta ?? 0);
+
+    const updated = await LearningProgressModel.findOneAndUpdate(
+      { userId: input.userId, courseId: input.courseId, lessonId: input.lessonId },
+      {
+        $set: {
+          enrollmentId: input.enrollmentId,
+          isCompleted,
+          lastPositionSeconds,
+          totalWatchedSeconds,
+          completedAt,
+        },
+      },
+      { upsert: true, new: true },
+    ).lean();
+
+    return {
+      id: updated!._id.toString(),
+      userId: updated!.userId.toString(),
+      courseId: updated!.courseId.toString(),
+      enrollmentId: updated!.enrollmentId.toString(),
+      lessonId: updated!.lessonId,
+      isCompleted: updated!.isCompleted,
+      lastPositionSeconds: updated!.lastPositionSeconds,
+      totalWatchedSeconds: updated!.totalWatchedSeconds,
+      completedAt: updated!.completedAt,
+      updatedAt: updated!.updatedAt,
+    };
+  }
+
+  public async findAssessmentByLessonId(
+    courseId: string,
+    lessonId: string,
+  ): Promise<StoredAssessmentRecord | null> {
+    if (!isObjectIdString(courseId)) return null;
+    const doc = await AssessmentModel.findOne({ courseId, lessonId }).lean();
+    if (!doc) return null;
+    return {
+      id: doc._id.toString(),
+      courseId: doc.courseId.toString(),
+      sectionId: doc.sectionId,
+      lessonId: doc.lessonId,
+      title: doc.title,
+      description: doc.description,
+      passingScorePercent: doc.passingScorePercent,
+      maxAttempts: doc.maxAttempts,
+      questions: doc.questions,
+      createdAt: doc.createdAt,
+      updatedAt: doc.updatedAt,
+    };
+  }
+
+  public async listCourseAssessments(courseId: string): Promise<StoredAssessmentRecord[]> {
+    if (!isObjectIdString(courseId)) return [];
+    const docs = await AssessmentModel.find({ courseId }).lean();
+    return docs.map((doc) => ({
+      id: doc._id.toString(),
+      courseId: doc.courseId.toString(),
+      sectionId: doc.sectionId,
+      lessonId: doc.lessonId,
+      title: doc.title,
+      description: doc.description,
+      passingScorePercent: doc.passingScorePercent,
+      maxAttempts: doc.maxAttempts,
+      questions: doc.questions,
+      createdAt: doc.createdAt,
+      updatedAt: doc.updatedAt,
+    }));
+  }
+
+  public async upsertAssessment(input: {
+    courseId: string;
+    sectionId: string;
+    lessonId: string;
+    data: UpsertAssessmentInput;
+  }): Promise<StoredAssessmentRecord> {
+    const questions: StoredAssessmentQuestion[] = input.data.questions.map((q) => ({
+      questionId: q.questionId ?? crypto.randomUUID(),
+      prompt: q.prompt,
+      options: q.options,
+      correctOptionIndex: q.correctOptionIndex,
+      explanation: q.explanation ?? "",
+    }));
+
+    const updated = await AssessmentModel.findOneAndUpdate(
+      { courseId: input.courseId, lessonId: input.lessonId },
+      {
+        $set: {
+          sectionId: input.sectionId,
+          title: input.data.title,
+          description: input.data.description ?? "",
+          passingScorePercent: input.data.passingScorePercent,
+          maxAttempts: input.data.maxAttempts ?? null,
+          questions,
+        },
+      },
+      { upsert: true, new: true },
+    ).lean();
+
+    return {
+      id: updated!._id.toString(),
+      courseId: updated!.courseId.toString(),
+      sectionId: updated!.sectionId,
+      lessonId: updated!.lessonId,
+      title: updated!.title,
+      description: updated!.description,
+      passingScorePercent: updated!.passingScorePercent,
+      maxAttempts: updated!.maxAttempts,
+      questions: updated!.questions,
+      createdAt: updated!.createdAt,
+      updatedAt: updated!.updatedAt,
+    };
+  }
+
+  public async listUserAttempts(
+    userId: string,
+    assessmentId: string,
+  ): Promise<StoredAssessmentAttemptRecord[]> {
+    if (!isObjectIdString(userId) || !isObjectIdString(assessmentId)) return [];
+    const docs = await AssessmentAttemptModel.find({ userId, assessmentId })
+      .sort({ attemptNumber: 1 })
+      .lean();
+    return docs.map((doc) => ({
+      id: doc._id.toString(),
+      userId: doc.userId.toString(),
+      courseId: doc.courseId.toString(),
+      assessmentId: doc.assessmentId.toString(),
+      attemptNumber: doc.attemptNumber,
+      answers: doc.answers,
+      scorePercent: doc.scorePercent,
+      passed: doc.passed,
+      submittedAt: doc.submittedAt,
+    }));
+  }
+
+  public async listCourseAttempts(courseId: string): Promise<StoredAssessmentAttemptRecord[]> {
+    if (!isObjectIdString(courseId)) return [];
+    const docs = await AssessmentAttemptModel.find({ courseId }).lean();
+    return docs.map((doc) => ({
+      id: doc._id.toString(),
+      userId: doc.userId.toString(),
+      courseId: doc.courseId.toString(),
+      assessmentId: doc.assessmentId.toString(),
+      attemptNumber: doc.attemptNumber,
+      answers: doc.answers,
+      scorePercent: doc.scorePercent,
+      passed: doc.passed,
+      submittedAt: doc.submittedAt,
+    }));
+  }
+
+  public async createAttempt(input: {
+    userId: string;
+    courseId: string;
+    assessmentId: string;
+    attemptNumber: number;
+    answers: StoredAttemptAnswer[];
+    scorePercent: number;
+    passed: boolean;
+    submittedAt: Date;
+  }): Promise<StoredAssessmentAttemptRecord> {
+    const created = await AssessmentAttemptModel.create(input);
+    return {
+      id: created._id.toString(),
+      userId: created.userId.toString(),
+      courseId: created.courseId.toString(),
+      assessmentId: created.assessmentId.toString(),
+      attemptNumber: created.attemptNumber,
+      answers: created.answers,
+      scorePercent: created.scorePercent,
+      passed: created.passed,
+      submittedAt: created.submittedAt,
+    };
+  }
+
+  public async findCertificateByEnrollmentId(
+    enrollmentId: string,
+  ): Promise<StoredCertificateRecord | null> {
+    if (!isObjectIdString(enrollmentId)) return null;
+    const doc = await CertificateModel.findOne({ enrollmentId }).lean();
+    if (!doc) return null;
+    const course = await this.courseRepo.findCourseById(doc.courseId.toString());
+    return {
+      id: doc._id.toString(),
+      certificateNumber: doc.certificateNumber,
+      userId: doc.userId.toString(),
+      courseId: doc.courseId.toString(),
+      ...(course ? { courseSlug: course.slug } : {}),
+      enrollmentId: doc.enrollmentId.toString(),
+      learnerNameSnapshot: doc.learnerNameSnapshot,
+      courseTitleSnapshot: doc.courseTitleSnapshot,
+      instructorNameSnapshot: doc.instructorNameSnapshot,
+      issuedAt: doc.issuedAt,
+      isValid: doc.isValid,
+    };
+  }
+
+  public async findCertificateByNumber(
+    certificateNumber: string,
+  ): Promise<StoredCertificateRecord | null> {
+    const doc = await CertificateModel.findOne({
+      certificateNumber: certificateNumber.trim().toUpperCase(),
+    }).lean();
+    if (!doc) return null;
+    const course = await this.courseRepo.findCourseById(doc.courseId.toString());
+    return {
+      id: doc._id.toString(),
+      certificateNumber: doc.certificateNumber,
+      userId: doc.userId.toString(),
+      courseId: doc.courseId.toString(),
+      ...(course ? { courseSlug: course.slug } : {}),
+      enrollmentId: doc.enrollmentId.toString(),
+      learnerNameSnapshot: doc.learnerNameSnapshot,
+      courseTitleSnapshot: doc.courseTitleSnapshot,
+      instructorNameSnapshot: doc.instructorNameSnapshot,
+      issuedAt: doc.issuedAt,
+      isValid: doc.isValid,
+    };
+  }
+
+  public async listUserCertificates(userId: string): Promise<StoredCertificateRecord[]> {
+    if (!isObjectIdString(userId)) return [];
+    const docs = await CertificateModel.find({ userId }).sort({ issuedAt: -1 }).lean();
+    const results: StoredCertificateRecord[] = [];
+    for (const doc of docs) {
+      const course = await this.courseRepo.findCourseById(doc.courseId.toString());
+      results.push({
+        id: doc._id.toString(),
+        certificateNumber: doc.certificateNumber,
+        userId: doc.userId.toString(),
+        courseId: doc.courseId.toString(),
+        ...(course ? { courseSlug: course.slug } : {}),
+        enrollmentId: doc.enrollmentId.toString(),
+        learnerNameSnapshot: doc.learnerNameSnapshot,
+        courseTitleSnapshot: doc.courseTitleSnapshot,
+        instructorNameSnapshot: doc.instructorNameSnapshot,
+        issuedAt: doc.issuedAt,
+        isValid: doc.isValid,
+      });
+    }
+    return results;
+  }
+
+  public async createCertificate(input: {
+    certificateNumber: string;
+    userId: string;
+    courseId: string;
+    enrollmentId: string;
+    learnerNameSnapshot: string;
+    courseTitleSnapshot: string;
+    instructorNameSnapshot: string;
+    issuedAt: Date;
+  }): Promise<StoredCertificateRecord> {
+    const created = await CertificateModel.create({
+      ...input,
+      isValid: true,
+    });
+    const course = await this.courseRepo.findCourseById(input.courseId);
+    return {
+      id: created._id.toString(),
+      certificateNumber: created.certificateNumber,
+      userId: created.userId.toString(),
+      courseId: created.courseId.toString(),
+      ...(course ? { courseSlug: course.slug } : {}),
+      enrollmentId: created.enrollmentId.toString(),
+      learnerNameSnapshot: created.learnerNameSnapshot,
+      courseTitleSnapshot: created.courseTitleSnapshot,
+      instructorNameSnapshot: created.instructorNameSnapshot,
+      issuedAt: created.issuedAt,
+      isValid: created.isValid,
+    };
+  }
+}
+
+export class InMemoryLearningRepository implements ILearningRepository {
+  public readonly enrollments = new Map<string, StoredEnrollmentRecord>();
+  public readonly progress = new Map<string, StoredLessonProgressRecord>();
+  public readonly assessments = new Map<string, StoredAssessmentRecord>();
+  public readonly attempts = new Map<string, StoredAssessmentAttemptRecord>();
+  public readonly certificates = new Map<string, StoredCertificateRecord>();
+
+  constructor(private readonly courseRepo: ICourseRepository) {}
+
+  private async enrichEnrollment(record: StoredEnrollmentRecord): Promise<StoredEnrollmentRecord> {
+    const course = await this.courseRepo.findCourseById(record.courseId);
+    const cert = record.certificateId ? this.certificates.get(record.certificateId) : undefined;
+    return {
+      ...record,
+      ...(course
+        ? {
+            courseTitle: course.title,
+            courseSlug: course.slug,
+            ...(course.categoryName ? { categoryName: course.categoryName } : {}),
+            ...(course.instructor?.displayName
+              ? { instructorName: course.instructor.displayName }
+              : {}),
+            thumbnailUrl:
+              course.status === "published" && course.thumbnailStorageKey
+                ? COURSE_ENDPOINTS.thumbnail(course.thumbnailStorageKey)
+                : null,
+          }
+        : {}),
+      certificateNumber: cert ? cert.certificateNumber : null,
+    };
+  }
+
+  public async findEnrollment(
+    userId: string,
+    courseId: string,
+  ): Promise<StoredEnrollmentRecord | null> {
+    for (const enr of this.enrollments.values()) {
+      if (enr.userId === userId && enr.courseId === courseId) {
+        return this.enrichEnrollment(enr);
+      }
+    }
+    return null;
+  }
+
+  public async createEnrollment(input: {
+    userId: string;
+    courseId: string;
+    totalLessonsSnapshot: number;
+  }): Promise<StoredEnrollmentRecord> {
+    const now = new Date();
+    const record: StoredEnrollmentRecord = {
+      id: new mongoose.Types.ObjectId().toString(),
+      userId: input.userId,
+      courseId: input.courseId,
+      status: "active",
+      enrolledAt: now,
+      lastAccessedAt: now,
+      lastLessonId: null,
+      progressPercent: 0,
+      completedLessonsCount: 0,
+      totalLessonsSnapshot: input.totalLessonsSnapshot,
+      completedAt: null,
+      certificateId: null,
+    };
+    this.enrollments.set(record.id, record);
+
+    if (this.courseRepo instanceof InMemoryCourseRepository) {
+      const c = this.courseRepo.courses.get(input.courseId);
+      if (c) c.enrollmentCount += 1;
+    }
+
+    return this.enrichEnrollment(record);
+  }
+
+  public async listUserEnrollments(userId: string): Promise<StoredEnrollmentRecord[]> {
+    const matching = [...this.enrollments.values()]
+      .filter((e) => e.userId === userId)
+      .sort((a, b) => b.lastAccessedAt.getTime() - a.lastAccessedAt.getTime());
+    return Promise.all(matching.map((e) => this.enrichEnrollment(e)));
+  }
+
+  public async listCourseEnrollments(courseId: string): Promise<StoredEnrollmentRecord[]> {
+    const matching = [...this.enrollments.values()].filter((e) => e.courseId === courseId);
+    return Promise.all(matching.map((e) => this.enrichEnrollment(e)));
+  }
+
+  public async updateEnrollmentProgress(input: {
+    enrollmentId: string;
+    lastLessonId: string | null;
+    completedLessonsCount: number;
+    totalLessonsSnapshot: number;
+    progressPercent: number;
+    status: EnrollmentStatus;
+    completedAt: Date | null;
+    certificateId: string | null;
+  }): Promise<StoredEnrollmentRecord | null> {
+    const existing = this.enrollments.get(input.enrollmentId);
+    if (!existing) return null;
+    existing.lastAccessedAt = new Date();
+    existing.lastLessonId = input.lastLessonId;
+    existing.completedLessonsCount = input.completedLessonsCount;
+    existing.totalLessonsSnapshot = input.totalLessonsSnapshot;
+    existing.progressPercent = input.progressPercent;
+    existing.status = input.status;
+    existing.completedAt = input.completedAt;
+    existing.certificateId = input.certificateId;
+    return this.enrichEnrollment(existing);
+  }
+
+  private progressKey(userId: string, courseId: string, lessonId: string) {
+    return `${userId}::${courseId}::${lessonId}`;
+  }
+
+  public async listCourseProgressForUser(
+    userId: string,
+    courseId: string,
+  ): Promise<StoredLessonProgressRecord[]> {
+    return [...this.progress.values()]
+      .filter((p) => p.userId === userId && p.courseId === courseId)
+      .map((p) => ({ ...p }));
+  }
+
+  public async listAllCourseProgressForCourse(
+    courseId: string,
+  ): Promise<StoredLessonProgressRecord[]> {
+    return [...this.progress.values()]
+      .filter((p) => p.courseId === courseId)
+      .map((p) => ({ ...p }));
+  }
+
+  public async upsertLessonProgress(input: {
+    userId: string;
+    courseId: string;
+    enrollmentId: string;
+    lessonId: string;
+    lastPositionSeconds?: number;
+    watchedSecondsDelta?: number;
+    markCompleted?: boolean;
+  }): Promise<StoredLessonProgressRecord> {
+    const key = this.progressKey(input.userId, input.courseId, input.lessonId);
+    const existing = this.progress.get(key);
+    const now = new Date();
+    const isCompleted = Boolean(existing?.isCompleted) || Boolean(input.markCompleted);
+
+    const record: StoredLessonProgressRecord = {
+      id: existing?.id ?? new mongoose.Types.ObjectId().toString(),
+      userId: input.userId,
+      courseId: input.courseId,
+      enrollmentId: input.enrollmentId,
+      lessonId: input.lessonId,
+      isCompleted,
+      lastPositionSeconds:
+        input.lastPositionSeconds !== undefined
+          ? input.lastPositionSeconds
+          : (existing?.lastPositionSeconds ?? 0),
+      totalWatchedSeconds: (existing?.totalWatchedSeconds ?? 0) + (input.watchedSecondsDelta ?? 0),
+      completedAt: isCompleted ? (existing?.completedAt ?? now) : null,
+      updatedAt: now,
+    };
+    this.progress.set(key, record);
+    return { ...record };
+  }
+
+  public async findAssessmentByLessonId(
+    courseId: string,
+    lessonId: string,
+  ): Promise<StoredAssessmentRecord | null> {
+    for (const a of this.assessments.values()) {
+      if (a.courseId === courseId && a.lessonId === lessonId) {
+        return { ...a, questions: a.questions.map((q) => ({ ...q, options: [...q.options] })) };
+      }
+    }
+    return null;
+  }
+
+  public async listCourseAssessments(courseId: string): Promise<StoredAssessmentRecord[]> {
+    return [...this.assessments.values()]
+      .filter((a) => a.courseId === courseId)
+      .map((a) => ({
+        ...a,
+        questions: a.questions.map((q) => ({ ...q, options: [...q.options] })),
+      }));
+  }
+
+  public async upsertAssessment(input: {
+    courseId: string;
+    sectionId: string;
+    lessonId: string;
+    data: UpsertAssessmentInput;
+  }): Promise<StoredAssessmentRecord> {
+    const existing = await this.findAssessmentByLessonId(input.courseId, input.lessonId);
+    const now = new Date();
+    const questions: StoredAssessmentQuestion[] = input.data.questions.map((q) => ({
+      questionId: q.questionId ?? crypto.randomUUID(),
+      prompt: q.prompt,
+      options: [...q.options],
+      correctOptionIndex: q.correctOptionIndex,
+      explanation: q.explanation ?? "",
+    }));
+
+    const record: StoredAssessmentRecord = {
+      id: existing?.id ?? new mongoose.Types.ObjectId().toString(),
+      courseId: input.courseId,
+      sectionId: input.sectionId,
+      lessonId: input.lessonId,
+      title: input.data.title,
+      description: input.data.description ?? "",
+      passingScorePercent: input.data.passingScorePercent,
+      maxAttempts: input.data.maxAttempts ?? null,
+      questions,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+    this.assessments.set(record.id, record);
+    return {
+      ...record,
+      questions: record.questions.map((q) => ({ ...q, options: [...q.options] })),
+    };
+  }
+
+  public async listUserAttempts(
+    userId: string,
+    assessmentId: string,
+  ): Promise<StoredAssessmentAttemptRecord[]> {
+    return [...this.attempts.values()]
+      .filter((a) => a.userId === userId && a.assessmentId === assessmentId)
+      .sort((a, b) => a.attemptNumber - b.attemptNumber)
+      .map((a) => ({ ...a }));
+  }
+
+  public async listCourseAttempts(courseId: string): Promise<StoredAssessmentAttemptRecord[]> {
+    return [...this.attempts.values()]
+      .filter((a) => a.courseId === courseId)
+      .map((a) => ({ ...a }));
+  }
+
+  public async createAttempt(input: {
+    userId: string;
+    courseId: string;
+    assessmentId: string;
+    attemptNumber: number;
+    answers: StoredAttemptAnswer[];
+    scorePercent: number;
+    passed: boolean;
+    submittedAt: Date;
+  }): Promise<StoredAssessmentAttemptRecord> {
+    const record: StoredAssessmentAttemptRecord = {
+      id: new mongoose.Types.ObjectId().toString(),
+      userId: input.userId,
+      courseId: input.courseId,
+      assessmentId: input.assessmentId,
+      attemptNumber: input.attemptNumber,
+      answers: input.answers.map((a) => ({ ...a })),
+      scorePercent: input.scorePercent,
+      passed: input.passed,
+      submittedAt: input.submittedAt,
+    };
+    this.attempts.set(record.id, record);
+    return { ...record };
+  }
+
+  public async findCertificateByEnrollmentId(
+    enrollmentId: string,
+  ): Promise<StoredCertificateRecord | null> {
+    for (const cert of this.certificates.values()) {
+      if (cert.enrollmentId === enrollmentId) {
+        const course = await this.courseRepo.findCourseById(cert.courseId);
+        return { ...cert, ...(course ? { courseSlug: course.slug } : {}) };
+      }
+    }
+    return null;
+  }
+
+  public async findCertificateByNumber(
+    certificateNumber: string,
+  ): Promise<StoredCertificateRecord | null> {
+    const normalized = certificateNumber.trim().toUpperCase();
+    for (const cert of this.certificates.values()) {
+      if (cert.certificateNumber === normalized) {
+        const course = await this.courseRepo.findCourseById(cert.courseId);
+        return { ...cert, ...(course ? { courseSlug: course.slug } : {}) };
+      }
+    }
+    return null;
+  }
+
+  public async listUserCertificates(userId: string): Promise<StoredCertificateRecord[]> {
+    const owned = [...this.certificates.values()]
+      .filter((c) => c.userId === userId)
+      .sort((a, b) => b.issuedAt.getTime() - a.issuedAt.getTime());
+    const out: StoredCertificateRecord[] = [];
+    for (const cert of owned) {
+      const course = await this.courseRepo.findCourseById(cert.courseId);
+      out.push({ ...cert, ...(course ? { courseSlug: course.slug } : {}) });
+    }
+    return out;
+  }
+
+  public async createCertificate(input: {
+    certificateNumber: string;
+    userId: string;
+    courseId: string;
+    enrollmentId: string;
+    learnerNameSnapshot: string;
+    courseTitleSnapshot: string;
+    instructorNameSnapshot: string;
+    issuedAt: Date;
+  }): Promise<StoredCertificateRecord> {
+    const record: StoredCertificateRecord = {
+      id: new mongoose.Types.ObjectId().toString(),
+      certificateNumber: input.certificateNumber,
+      userId: input.userId,
+      courseId: input.courseId,
+      enrollmentId: input.enrollmentId,
+      learnerNameSnapshot: input.learnerNameSnapshot,
+      courseTitleSnapshot: input.courseTitleSnapshot,
+      instructorNameSnapshot: input.instructorNameSnapshot,
+      issuedAt: input.issuedAt,
+      isValid: true,
+    };
+    this.certificates.set(record.id, record);
+    const course = await this.courseRepo.findCourseById(input.courseId);
+    return { ...record, ...(course ? { courseSlug: course.slug } : {}) };
+  }
+}

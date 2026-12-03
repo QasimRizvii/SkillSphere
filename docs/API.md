@@ -147,11 +147,26 @@ All responses follow the `ApiResponse<TData, TMeta>` structure from `@skillspher
 | `GET`   | `/api/v1/admin/course-reports`             | Bearer JWT + `admin` role | Lists learner-submitted course content reports.                                 |
 | `PATCH` | `/api/v1/admin/course-reports/:reportId`   | Bearer JWT + `admin` role | Resolves or dismisses a course report with resolution notes.                    |
 
-## 5. Planned Route Modules (M5+)
+### `/api/v1/enrollments`, `/api/v1/learning`, & `/api/v1/certificates` (Implemented in M5)
 
-The following modules remain planned for future milestones and are **not implemented in M4**:
+| Method  | Path                                                                       | Auth / RBAC                       | Purpose                                                                                                 |
+| ------- | -------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `POST`  | `/api/v1/courses/:courseId/enroll`                                         | Bearer JWT + `learner`            | Enrolls in a published free course (idempotent; paid courses return `402 ENROLLMENT_PAYMENT_REQUIRED`). |
+| `GET`   | `/api/v1/enrollments/me`                                                   | Bearer JWT + `learner`            | Lists learner's active/completed enrollments with progress %, last lesson, and certificate info.        |
+| `GET`   | `/api/v1/learning/courses/:courseId`                                       | Bearer JWT + `learner` (enrolled) | Returns authorized course player syllabus and lesson progress (`403 NOT_ENROLLED` otherwise).           |
+| `GET`   | `/api/v1/learning/courses/:courseId/lessons/:lessonId/media`               | Enrolled or `isFreePreview`       | Streams protected lesson media/resources with `X-Content-Type-Options: nosniff`.                        |
+| `PATCH` | `/api/v1/learning/courses/:courseId/lessons/:lessonId/progress`            | Bearer JWT + `learner` (enrolled) | Updates resume position, marks non-quiz lessons complete, recomputes %, auto-issues certificates.       |
+| `GET`   | `/api/v1/learning/courses/:courseId/lessons/:lessonId/assessment`          | Bearer JWT + `learner` (enrolled) | Fetches quiz questions stripped of `correctOptionIndex` and `explanation`.                              |
+| `POST`  | `/api/v1/learning/courses/:courseId/lessons/:lessonId/assessment/attempts` | Bearer JWT + `learner` (enrolled) | Grades quiz answers server-side, enforces `maxAttempts`, marks passed quiz complete, issues cert.       |
+| `PUT`   | `/api/v1/teacher/courses/:courseId/lessons/:lessonId/assessment`           | Bearer JWT + `teacher` (owner)    | Creates or updates quiz questions, passing threshold, and max attempts for a quiz lesson.               |
+| `GET`   | `/api/v1/teacher/courses/:courseId/engagement`                             | Bearer JWT + `teacher` (owner)    | Returns enrollment count, completion rate, lesson completions, and quiz pass rates.                     |
+| `GET`   | `/api/v1/certificates/me`                                                  | Bearer JWT                        | Lists learner's earned completion certificates.                                                         |
+| `GET`   | `/api/v1/certificates/verify/:certificateNumber`                           | Public                            | Verifies certificate code and snapshot metadata without leaking private user emails/IDs.                |
 
-- `/api/v1/enrollments` & `/api/v1/progress` — Course enrollment and tracking (M5+)
+## 5. Planned Route Modules (M6+)
+
+The following modules remain planned for future milestones and are **not implemented in M5**:
+
 - `/api/v1/ai` — Orchestration proxies to Python AI service (M6+)
 - `/api/v1/bookings` — Live class bookings (M7+)
 - `/api/v1/payments` & `/api/v1/payouts` — Checkout and educator payouts (M8+)

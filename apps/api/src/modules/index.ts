@@ -1,5 +1,8 @@
 import { Router, type RequestHandler, type Router as ExpressRouter } from "express";
-import { createAuthMiddleware } from "../middleware/auth.middleware.js";
+import {
+  createAuthMiddleware,
+  createOptionalAuthMiddleware,
+} from "../middleware/auth.middleware.js";
 import type { DocumentStorageProvider } from "../utils/documentStorage.js";
 import type { AuthNotificationSender } from "./auth/auth.mailer.js";
 import type { IAuthRepository } from "./auth/auth.repository.js";
@@ -17,6 +20,16 @@ import {
 } from "./courses/course.routes.js";
 import { CourseService } from "./courses/course.service.js";
 import { healthRouter } from "./health/health.routes.js";
+import { LearningController } from "./learning/learning.controller.js";
+import type { ILearningRepository } from "./learning/learning.repository.js";
+import {
+  createCertificatesRouter,
+  createCourseEnrollmentActionRouter,
+  createEnrollmentsRouter,
+  createLearningRouter,
+  createTeacherLearningRouter,
+} from "./learning/learning.routes.js";
+import { LearningService } from "./learning/learning.service.js";
 import { TeacherController } from "./teachers/teacher.controller.js";
 import type { ITeacherRepository } from "./teachers/teacher.repository.js";
 import {
@@ -34,6 +47,7 @@ export interface ApiV1Dependencies {
   documentStorage: DocumentStorageProvider;
   courseRepository: ICourseRepository;
   courseMediaStorage: DocumentStorageProvider;
+  learningRepository: ILearningRepository;
   authLimiter?: RequestHandler;
 }
 
@@ -54,7 +68,15 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
     deps.courseMediaStorage,
   );
   const courseController = new CourseController(courseService);
+  const learningService = new LearningService(
+    deps.learningRepository,
+    deps.courseRepository,
+    deps.authRepository,
+    deps.courseMediaStorage,
+  );
+  const learningController = new LearningController(learningService);
   const requireAuth = createAuthMiddleware(deps.authRepository);
+  const optionalAuth = createOptionalAuthMiddleware(deps.authRepository);
 
   router.use("/health", healthRouter);
   router.use(
@@ -131,6 +153,42 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
     "/admin/course-reports",
     createAdminCourseReportsRouter({
       controller: courseController,
+      requireAuth,
+    }),
+  );
+  router.use(
+    "/courses",
+    createCourseEnrollmentActionRouter({
+      controller: learningController,
+      requireAuth,
+    }),
+  );
+  router.use(
+    "/enrollments",
+    createEnrollmentsRouter({
+      controller: learningController,
+      requireAuth,
+    }),
+  );
+  router.use(
+    "/learning",
+    createLearningRouter({
+      controller: learningController,
+      requireAuth,
+      optionalAuth,
+    }),
+  );
+  router.use(
+    "/teacher/courses",
+    createTeacherLearningRouter({
+      controller: learningController,
+      requireAuth,
+    }),
+  );
+  router.use(
+    "/certificates",
+    createCertificatesRouter({
+      controller: learningController,
       requireAuth,
     }),
   );

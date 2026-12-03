@@ -45,3 +45,9 @@
 - **Publication Moderation Gate:** Teachers cannot directly publish courses; courses transition through `draft` -> `pending_review` -> `published | rejected | suspended` exclusively via `requireAdmin()` moderation endpoints with `auditLogs` persistence.
 - **Public Catalog Isolation & Private Media Protection:** Public catalog/detail routes (`GET /api/v1/courses`, `GET /api/v1/courses/:slugOrId`, `GET /api/v1/courses/thumbnails/:storageKey`) filter strictly to `status === "published"`, strip `mediaAssetKey` (`null`) on all non-preview lessons (`isFreePreview === false`), validate thumbnails with magic-byte checks (`PNG`/`JPEG`/`WEBP`), and serve approved thumbnails with `X-Content-Type-Options: nosniff`.
 - **Stat Integrity:** `.strict()` Zod schemas reject client-supplied `ratingAverage`, `ratingCount`, `enrollmentCount`, `status`, or `moderatedBy` fields during creation or updates.
+
+## 7. Enrollment Gate, Server-Side Progress, Assessments & Certificates (Implemented in M5)
+
+- **Enrollment & Media Access Gate:** Paid courses reject direct enrollment with `402 ENROLLMENT_PAYMENT_REQUIRED` until M8 checkout ships. Non-enrolled learners are blocked (`403 NOT_ENROLLED`) from the course player and private lesson media; unauthenticated requests are only permitted on lessons flagged `isFreePreview: true` within `published` courses.
+- **Server-Authoritative Progress & Quizzes:** `Enrollment.progressPercent`, completion status, and `Certificate` issuance are calculated strictly server-side. Learner quiz fetches strip `correctOptionIndex` and `explanation`, `markCompleted` on quiz lessons is blocked (`400 QUIZ_PASS_REQUIRED`) unless a passing attempt is recorded, and `maxAttempts` is enforced on the backend.
+- **Privacy-Preserving Certificate Verification:** Public `GET /api/v1/certificates/verify/:certificateNumber` returns `CertificateVerificationDto` snapshots without exposing `userId`, `email`, or `enrollmentId`.

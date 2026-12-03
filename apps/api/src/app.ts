@@ -20,6 +20,10 @@ import {
 } from "./modules/courses/course.repository.js";
 import { createApiV1Router } from "./modules/index.js";
 import {
+  type ILearningRepository,
+  MongoLearningRepository,
+} from "./modules/learning/learning.repository.js";
+import {
   type ITeacherRepository,
   MongoTeacherRepository,
 } from "./modules/teachers/teacher.repository.js";
@@ -36,6 +40,7 @@ export interface CreateAppOptions {
   documentStorage?: DocumentStorageProvider;
   courseRepository?: ICourseRepository;
   courseMediaStorage?: DocumentStorageProvider;
+  learningRepository?: ILearningRepository;
   authLimiter?: RequestHandler;
 }
 
@@ -60,6 +65,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
   const documentStorage = options.documentStorage ?? new LocalPrivateDocumentStorage();
   const courseRepository = options.courseRepository ?? new MongoCourseRepository();
   const courseMediaStorage = options.courseMediaStorage ?? new LocalCourseMediaStorage();
+  const learningRepository =
+    options.learningRepository ?? new MongoLearningRepository(courseRepository);
 
   app.use(
     API_V1_PREFIX,
@@ -70,6 +77,7 @@ export function createApp(options: CreateAppOptions = {}): Express {
       documentStorage,
       courseRepository,
       courseMediaStorage,
+      learningRepository,
       authLimiter: options.authLimiter,
     }),
   );

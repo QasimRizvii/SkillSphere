@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import type { CourseDetailDto, CourseReportReason } from "@skillsphere/shared-types";
 import { createCourseReportSchema } from "@skillsphere/validation";
 import {
@@ -27,13 +27,18 @@ import { Select, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { ApiClientError } from "@/services/apiClient";
 import { getPublicCourseDetail, reportCourse } from "@/services/courseService";
+import { enrollInCourse, listMyEnrollments } from "@/services/learningService";
 import { useAuthStore } from "@/store/authStore";
 
 export function CourseDetailPage() {
   const { slug } = useParams<{ slug: string }>();
+  const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
 
   const [course, setCourse] = useState<CourseDetailDto | null>(null);
+  const [isEnrolled, setIsEnrolled] = useState(false);
+  const [isEnrolling, setIsEnrolling] = useState(false);
+  const [enrollError, setEnrollError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,6 +63,15 @@ export function CourseDetailPage() {
       if (firstSection) {
         setExpandedSections({ [firstSection.sectionId]: true });
       }
+      if (user) {
+        listMyEnrollments()
+          .then((list) => {
+            setIsEnrolled(
+              list.some((item) => item.courseId === data.id && item.status !== "revoked"),
+            );
+          })
+          .catch(() => {});
+      }
     } catch (err) {
       setError(
         err instanceof ApiClientError ? err.message : "Course not found or no longer published.",
@@ -65,11 +79,25 @@ export function CourseDetailPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [slug]);
+  }, [slug, user]);
 
   useEffect(() => {
     void loadCourse();
   }, [loadCourse]);
+
+  const handleEnrollFree = async () => {
+    if (!course) return;
+    setEnrollError(null);
+    setIsEnrolling(true);
+    try {
+      await enrollInCourse(course.id);
+      navigate(`/learn/${course.slug}`);
+    } catch (err) {
+      setEnrollError(err instanceof ApiClientError ? err.message : "Unable to enroll right now.");
+    } finally {
+      setIsEnrolling(false);
+    }
+  };
 
   const toggleSection = (sectionId: string) => {
     setExpandedSections((prev) => ({ ...prev, [sectionId]: !prev[sectionId] }));
@@ -408,12 +436,42 @@ export function CourseDetailPage() {
                   </Badge>
                 </div>
 
-                <Button type="button" variant="primary" className="w-full" disabled>
-                  Enrollment Launching in M5 / M8
-                </Button>
+                {isEnrolled ? (
+                  <LinkButton to={`/learn/${course.slug}`} variant="primary" className="w-full">
+                    Continue Learning
+                  </LinkButton>
+                ) : course.pricing.isFree ? (
+                  user ? (
+                    <Button
+                      type="button"
+                      variant="primary"
+                      className="w-full"
+                      disabled={isEnrolling}
+                      onClick={() => void handleEnrollFree()}
+                    >
+                      {isEnrolling ? "Enrolling..." : "Enroll for Free"}
+                    </Button>
+                  ) : (
+                    <LinkButton to="/login" variant="primary" className="w-full">
+                      Sign In to Enroll Free
+                    </LinkButton>
+                  )
+                ) : (
+                  <Button type="button" variant="primary" className="w-full" disabled>
+                    Paid Enrollment Opens in M8
+                  </Button>
+                )}
+
+                {enrollError ? (
+                  <p role="alert" className="text-xs font-medium text-red-600">
+                    {enrollError}
+                  </p>
+                ) : null}
+
                 <p className="text-xs leading-relaxed text-text-secondary">
-                  Public catalog browsing and syllabus inspection are active now. Full learner
-                  enrollment and payments unlock in upcoming milestones (M5 & M8).
+                  {course.pricing.isFree
+                    ? "Free published courses unlock immediate lesson playback, quizzes, and a verifiable completion certificate."
+                    : "Paid course checkout and educator payouts launch in milestone M8."}
                 </p>
 
                 {user ? (

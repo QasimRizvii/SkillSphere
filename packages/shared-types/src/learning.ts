@@ -1,0 +1,150 @@
+export type EnrollmentStatus = "active" | "completed" | "revoked";
+
+export interface EnrollmentDto {
+  id: string;
+  userId: string;
+  courseId: string;
+  courseTitle?: string;
+  courseSlug?: string;
+  categoryName?: string;
+  instructorName?: string;
+  thumbnailUrl?: string | null;
+  status: EnrollmentStatus;
+  enrolledAt: string;
+  lastAccessedAt: string;
+  lastLessonId: string | null;
+  progressPercent: number;
+  completedLessonsCount: number;
+  totalLessonsSnapshot: number;
+  completedAt: string | null;
+  certificateId: string | null;
+  certificateNumber?: string | null;
+}
+
+export interface LessonProgressDto {
+  id: string;
+  userId: string;
+  courseId: string;
+  enrollmentId: string;
+  lessonId: string;
+  isCompleted: boolean;
+  lastPositionSeconds: number;
+  totalWatchedSeconds: number;
+  completedAt: string | null;
+  updatedAt: string;
+}
+
+export interface CourseProgressSummaryDto {
+  enrollment: EnrollmentDto;
+  lessonProgress: LessonProgressDto[];
+}
+
+export interface QuizQuestionDto {
+  questionId: string;
+  prompt: string;
+  options: string[];
+}
+
+export interface TeacherQuizQuestionDto extends QuizQuestionDto {
+  correctOptionIndex: number;
+  explanation?: string;
+}
+
+export interface AssessmentDto {
+  id: string;
+  courseId: string;
+  sectionId: string;
+  lessonId: string;
+  title: string;
+  description: string;
+  passingScorePercent: number;
+  maxAttempts: number | null;
+  questions: QuizQuestionDto[];
+  attemptsUsed: number;
+  passed: boolean;
+  bestScorePercent: number | null;
+}
+
+export interface TeacherAssessmentDto {
+  id: string;
+  courseId: string;
+  sectionId: string;
+  lessonId: string;
+  title: string;
+  description: string;
+  passingScorePercent: number;
+  maxAttempts: number | null;
+  questions: TeacherQuizQuestionDto[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AssessmentAttemptFeedbackDto {
+  questionId: string;
+  selectedOptionIndex: number;
+  isCorrect: boolean;
+  correctOptionIndex: number;
+  explanation?: string;
+}
+
+export interface CertificateDto {
+  id: string;
+  certificateNumber: string;
+  userId: string;
+  courseId: string;
+  courseSlug?: string;
+  enrollmentId: string;
+  learnerNameSnapshot: string;
+  courseTitleSnapshot: string;
+  instructorNameSnapshot: string;
+  issuedAt: string;
+  isValid: boolean;
+}
+
+export interface CertificateVerificationDto {
+  certificateNumber: string;
+  learnerNameSnapshot: string;
+  courseTitleSnapshot: string;
+  instructorNameSnapshot: string;
+  issuedAt: string;
+  isValid: boolean;
+}
+
+export interface AssessmentAttemptResultDto {
+  id: string;
+  assessmentId: string;
+  userId: string;
+  courseId: string;
+  attemptNumber: number;
+  scorePercent: number;
+  passed: boolean;
+  passingScorePercent: number;
+  submittedAt: string;
+  feedback: AssessmentAttemptFeedbackDto[];
+  enrollment: EnrollmentDto;
+  certificateIssued?: CertificateDto | null;
+}
+
+export interface TeacherLessonEngagementDto {
+  lessonId: string;
+  title: string;
+  completedCount: number;
+}
+
+export interface TeacherQuizPassRateDto {
+  lessonId: string;
+  title: string;
+  totalAttempts: number;
+  passedAttempts: number;
+  passRatePercent: number;
+}
+
+export interface TeacherCourseEngagementDto {
+  courseId: string;
+  courseTitle: string;
+  enrolledCount: number;
+  completedCount: number;
+  averageCompletionPercent: number;
+  lessonCompletionBreakdown: TeacherLessonEngagementDto[];
+  quizPassRates: TeacherQuizPassRateDto[];
+}

@@ -1,0 +1,650 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useParams, useSearchParams } from "react-router-dom";
+import type {
+  AssessmentAttemptResultDto,
+  AssessmentDto,
+  CertificateDto,
+  CourseDetailDto,
+  CourseLessonDto,
+  EnrollmentDto,
+  LessonProgressDto,
+} from "@skillsphere/shared-types";
+import {
+  Award,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  FileText,
+  HelpCircle,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Play,
+  Video,
+} from "lucide-react";
+import { PageMeta } from "@/components/common/PageMeta";
+import { ErrorState } from "@/components/common/StateFeedback";
+import { Badge } from "@/components/ui/Badge";
+import { Button, LinkButton } from "@/components/ui/Button";
+import { Card, CardContent } from "@/components/ui/Card";
+import { Container } from "@/components/ui/Container";
+import { Modal } from "@/components/ui/Modal";
+import { ApiClientError } from "@/services/apiClient";
+import {
+  getCoursePlayer,
+  getLearnerAssessment,
+  submitAssessmentAttempt,
+  updateLessonProgress,
+} from "@/services/learningService";
+
+export function CoursePlayerPage() {
+  const { courseSlug } = useParams<{ courseSlug: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const [course, setCourse] = useState<CourseDetailDto | null>(null);
+  const [enrollment, setEnrollment] = useState<EnrollmentDto | null>(null);
+  const [progressMap, setProgressMap] = useState<Record<string, LessonProgressDto>>({});
+  const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  const [assessment, setAssessment] = useState<AssessmentDto | null>(null);
+  const [quizLoading, setQuizLoading] = useState(false);
+  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
+  const [attemptResult, setAttemptResult] = useState<AssessmentAttemptResultDto | null>(null);
+
+  const [celebrationCert, setCelebrationCert] = useState<CertificateDto | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
+
+  const flatLessons = useMemo(() => {
+    if (!course) return [];
+    return [...course.sections]
+      .sort((a, b) => a.order - b.order)
+      .flatMap((sec) =>
+        [...sec.lessons]
+          .sort((a, b) => a.order - b.order)
+          .map((les) => ({ sectionTitle: sec.title, lesson: les })),
+      );
+  }, [course]);
+
+  const loadPlayer = useCallback(async () => {
+    if (!courseSlug) return;
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const payload = await getCoursePlayer(courseSlug);
+      setCourse(payload.course);
+      setEnrollment(payload.enrollment);
+
+      const map: Record<string, LessonProgressDto> = {};
+      for (const item of payload.lessonProgress) {
+        map[item.lessonId] = item;
+      }
+      setProgressMap(map);
+
+      const requestedLesson = searchParams.get("lesson");
+      const firstLesson = payload.course.sections[0]?.lessons[0]?.lessonId ?? null;
+      const resumeLesson = requestedLesson ?? payload.enrollment.lastLessonId ?? firstLesson;
+      setActiveLessonId(resumeLesson);
+    } catch (err) {
+      setLoadError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Enroll in this course to access the learning player.",
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, [courseSlug, searchParams]);
+
+  useEffect(() => {
+    void loadPlayer();
+  }, [loadPlayer]);
+
+  const activeIndex = flatLessons.findIndex((item) => item.lesson.lessonId === activeLessonId);
+  const activeEntry = activeIndex >= 0 ? flatLessons[activeIndex]! : flatLessons[0];
+  const activeLesson: CourseLessonDto | null = activeEntry?.lesson ?? null;
+
+  useEffect(() => {
+    if (!course || !activeLesson || activeLesson.type !== "quiz") {
+      setAssessment(null);
+      setAttemptResult(null);
+      setSelectedAnswers({});
+      return;
+    }
+
+    let active = true;
+    setQuizLoading(true);
+    setAttemptResult(null);
+    setSelectedAnswers({});
+    getLearnerAssessment(course.id, activeLesson.lessonId)
+      .then((data) => {
+        if (active) setAssessment(data);
+      })
+      .catch(() => {
+        if (active) setAssessment(null);
+      })
+      .finally(() => {
+        if (active) setQuizLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeLesson, course]);
+
+  const selectLesson = (lessonId: string) => {
+    setActiveLessonId(lessonId);
+    setNotice(null);
+    setActionError(null);
+    setSearchParams({ lesson: lessonId }, { replace: true });
+  };
+
+  const handleSaveProgress = async (opts: { markCompleted?: boolean; deltaSeconds?: number }) => {
+    if (!course || !activeLesson) return;
+    setActionError(null);
+    setNotice(null);
+    setIsBusy(true);
+
+    const prevPos = progressMap[activeLesson.lessonId]?.lastPositionSeconds ?? 0;
+    const nextPos = prevPos + (opts.deltaSeconds ?? 0);
+
+    try {
+      const res = await updateLessonProgress(course.id, activeLesson.lessonId, {
+        ...(opts.deltaSeconds
+          ? { lastPositionSeconds: nextPos, watchedSecondsDelta: opts.deltaSeconds }
+          : {}),
+        ...(opts.markCompleted !== undefined ? { markCompleted: opts.markCompleted } : {}),
+      });
+
+      setProgressMap((prev) => ({
+        ...prev,
+        [res.progress.lessonId]: res.progress,
+      }));
+      setEnrollment(res.enrollment);
+
+      if (res.certificateIssued) {
+        setCelebrationCert(res.certificateIssued);
+      } else if (opts.markCompleted) {
+        setNotice("Lesson marked complete.");
+        const nextEntry = activeIndex >= 0 ? flatLessons[activeIndex + 1] : undefined;
+        if (nextEntry) {
+          selectLesson(nextEntry.lesson.lessonId);
+        }
+      } else {
+        setNotice(`Playback checkpoint saved at ${res.progress.lastPositionSeconds}s.`);
+      }
+    } catch (err) {
+      setActionError(err instanceof ApiClientError ? err.message : "Could not save progress.");
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleSubmitQuiz = async () => {
+    if (!course || !activeLesson || !assessment) return;
+    setActionError(null);
+    setNotice(null);
+
+    const answers = assessment.questions.map((q) => ({
+      questionId: q.questionId,
+      selectedOptionIndex: selectedAnswers[q.questionId] ?? -1,
+    }));
+
+    if (answers.some((a) => a.selectedOptionIndex < 0)) {
+      setActionError("Answer every quiz question before submitting.");
+      return;
+    }
+
+    setIsBusy(true);
+    try {
+      const result = await submitAssessmentAttempt(course.id, activeLesson.lessonId, { answers });
+      setAttemptResult(result);
+      setEnrollment(result.enrollment);
+
+      if (result.passed) {
+        setProgressMap((prev) => ({
+          ...prev,
+          [activeLesson.lessonId]: {
+            id: prev[activeLesson.lessonId]?.id ?? "quiz-done",
+            userId: result.userId,
+            courseId: course.id,
+            enrollmentId: result.enrollment.id,
+            lessonId: activeLesson.lessonId,
+            isCompleted: true,
+            lastPositionSeconds: 0,
+            totalWatchedSeconds: 0,
+            completedAt: result.submittedAt,
+            updatedAt: result.submittedAt,
+          },
+        }));
+      }
+
+      if (result.certificateIssued) {
+        setCelebrationCert(result.certificateIssued);
+      }
+    } catch (err) {
+      setActionError(
+        err instanceof ApiClientError ? err.message : "Could not submit assessment attempt.",
+      );
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="bg-surface-bg py-14">
+        <Container>
+          <p className="text-sm text-text-secondary">Loading course player...</p>
+        </Container>
+      </div>
+    );
+  }
+
+  if (loadError || !course || !enrollment) {
+    return (
+      <div className="bg-surface-bg py-14">
+        <Container className="max-w-2xl space-y-4">
+          <ErrorState
+            description={loadError ?? "Enrollment required."}
+            onRetry={() => {
+              void loadPlayer();
+            }}
+          />
+          <div className="text-center">
+            <LinkButton to={courseSlug ? `/courses/${courseSlug}` : "/courses"} variant="outline">
+              Back to Course Overview
+            </LinkButton>
+          </div>
+        </Container>
+      </div>
+    );
+  }
+
+  const activeProgress = activeLesson ? progressMap[activeLesson.lessonId] : undefined;
+
+  return (
+    <div className="bg-surface-bg py-6 sm:py-10">
+      <PageMeta title={`Learn · ${course.title}`} description={course.subtitle} />
+      <Container>
+        {/* Top Progress Header */}
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border-subtle bg-surface-card p-4 shadow-xs">
+          <div className="flex items-center gap-3">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={sidebarOpen ? "Collapse syllabus" : "Expand syllabus"}
+              onClick={() => setSidebarOpen((open) => !open)}
+            >
+              {sidebarOpen ? (
+                <PanelLeftClose className="h-4 w-4" />
+              ) : (
+                <PanelLeftOpen className="h-4 w-4" />
+              )}
+            </Button>
+            <div>
+              <h1 className="text-lg font-bold text-text-main">{course.title}</h1>
+              <p className="text-xs text-text-secondary">
+                {enrollment.completedLessonsCount} of {enrollment.totalLessonsSnapshot} lessons
+                completed • {enrollment.progressPercent}%
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {enrollment.certificateNumber ? (
+              <LinkButton
+                to={`/certificates/${enrollment.certificateNumber}`}
+                variant="primary"
+                size="sm"
+              >
+                <Award className="h-4 w-4" aria-hidden="true" />
+                View Certificate
+              </LinkButton>
+            ) : null}
+            <LinkButton to="/dashboard" variant="outline" size="sm">
+              Learner Dashboard
+            </LinkButton>
+          </div>
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-12">
+          {/* Collapsible Curriculum Sidebar */}
+          {sidebarOpen ? (
+            <aside aria-label="Course syllabus" className="space-y-3 lg:col-span-4">
+              <Card>
+                <CardContent className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold text-text-main">Course Curriculum</h2>
+                    <Badge tone="teal">{enrollment.progressPercent}%</Badge>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-surface-muted">
+                    <div
+                      className="h-full bg-brand-primary transition-all"
+                      style={{ width: `${enrollment.progressPercent}%` }}
+                    />
+                  </div>
+
+                  <div className="space-y-3">
+                    {course.sections.map((section) => (
+                      <div key={section.sectionId} className="space-y-1.5">
+                        <p className="text-xs font-bold uppercase tracking-wide text-text-secondary">
+                          {section.title}
+                        </p>
+                        <ul className="space-y-1">
+                          {section.lessons.map((lesson) => {
+                            const done = Boolean(progressMap[lesson.lessonId]?.isCompleted);
+                            const isActive = activeLesson?.lessonId === lesson.lessonId;
+                            return (
+                              <li key={lesson.lessonId}>
+                                <button
+                                  type="button"
+                                  onClick={() => selectLesson(lesson.lessonId)}
+                                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition ${
+                                    isActive
+                                      ? "bg-brand-primary/10 font-semibold text-brand-primary"
+                                      : "text-text-main hover:bg-surface-bg"
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2 truncate">
+                                    {done ? (
+                                      <CheckCircle2
+                                        className="h-3.5 w-3.5 shrink-0 text-teal-600"
+                                        aria-label="Completed"
+                                      />
+                                    ) : lesson.type === "quiz" ? (
+                                      <HelpCircle className="h-3.5 w-3.5 shrink-0 text-brand-secondary" />
+                                    ) : lesson.type === "video" ? (
+                                      <Video className="h-3.5 w-3.5 shrink-0 text-brand-primary" />
+                                    ) : (
+                                      <FileText className="h-3.5 w-3.5 shrink-0 text-text-secondary" />
+                                    )}
+                                    <span className="truncate">{lesson.title}</span>
+                                  </span>
+                                  <span className="shrink-0 text-[11px] text-text-secondary">
+                                    {lesson.durationMinutes}m
+                                  </span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            </aside>
+          ) : null}
+
+          {/* Lesson Player Main Stage */}
+          <div className={sidebarOpen ? "lg:col-span-8" : "lg:col-span-12"}>
+            {activeLesson ? (
+              <Card>
+                <CardContent className="space-y-5">
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle pb-4">
+                    <div>
+                      <p className="text-xs font-semibold text-brand-primary">
+                        {activeEntry?.sectionTitle}
+                      </p>
+                      <h2 className="mt-1 text-xl font-bold text-text-main">
+                        {activeLesson.title}
+                      </h2>
+                      <p className="mt-1 flex items-center gap-2 text-xs text-text-secondary">
+                        <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                        {activeLesson.type} • {activeLesson.durationMinutes} min
+                      </p>
+                    </div>
+                    {activeProgress?.isCompleted ? (
+                      <Badge tone="teal">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Completed
+                      </Badge>
+                    ) : null}
+                  </div>
+
+                  {notice ? (
+                    <div
+                      role="status"
+                      className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900"
+                    >
+                      {notice}
+                    </div>
+                  ) : null}
+                  {actionError ? (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+                    >
+                      {actionError}
+                    </div>
+                  ) : null}
+
+                  {activeLesson.type === "quiz" ? (
+                    <div className="space-y-5">
+                      {quizLoading ? (
+                        <p className="text-sm text-text-secondary">Loading assessment...</p>
+                      ) : !assessment ? (
+                        <div className="rounded-xl border border-border-subtle bg-surface-bg p-5 text-sm text-text-secondary">
+                          The instructor has not attached questions to this quiz lesson yet.
+                        </div>
+                      ) : (
+                        <>
+                          <div className="rounded-xl border border-border-subtle bg-surface-bg p-4 text-xs text-text-secondary">
+                            <p className="text-sm font-bold text-text-main">{assessment.title}</p>
+                            {assessment.description ? (
+                              <p className="mt-1">{assessment.description}</p>
+                            ) : null}
+                            <p className="mt-2">
+                              Passing score: <strong>{assessment.passingScorePercent}%</strong> •
+                              Attempts used: <strong>{assessment.attemptsUsed}</strong>
+                              {assessment.maxAttempts ? ` / ${assessment.maxAttempts}` : ""}
+                            </p>
+                          </div>
+
+                          {attemptResult ? (
+                            <div
+                              role="status"
+                              className={`rounded-xl border p-4 text-sm ${
+                                attemptResult.passed
+                                  ? "border-teal-200 bg-teal-50 text-teal-900"
+                                  : "border-amber-200 bg-amber-50 text-amber-950"
+                              }`}
+                            >
+                              <p className="font-bold">
+                                Score: {attemptResult.scorePercent}% —{" "}
+                                {attemptResult.passed ? "Passed!" : "Not Passed Yet"}
+                              </p>
+                            </div>
+                          ) : null}
+
+                          <div className="space-y-4">
+                            {assessment.questions.map((question, qIndex) => {
+                              const feedback = attemptResult?.feedback.find(
+                                (f) => f.questionId === question.questionId,
+                              );
+                              return (
+                                <fieldset
+                                  key={question.questionId}
+                                  className="space-y-2 rounded-xl border border-border-subtle p-4"
+                                >
+                                  <legend className="px-1 text-sm font-semibold text-text-main">
+                                    {qIndex + 1}. {question.prompt}
+                                  </legend>
+                                  <div className="space-y-1.5 pt-1">
+                                    {question.options.map((opt, optIdx) => (
+                                      <label
+                                        key={`${question.questionId}-${optIdx}`}
+                                        className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm hover:bg-surface-bg"
+                                      >
+                                        <input
+                                          type="radio"
+                                          name={question.questionId}
+                                          checked={selectedAnswers[question.questionId] === optIdx}
+                                          onChange={() =>
+                                            setSelectedAnswers((prev) => ({
+                                              ...prev,
+                                              [question.questionId]: optIdx,
+                                            }))
+                                          }
+                                        />
+                                        <span>{opt}</span>
+                                      </label>
+                                    ))}
+                                  </div>
+                                  {feedback ? (
+                                    <p
+                                      className={`mt-2 text-xs font-medium ${
+                                        feedback.isCorrect ? "text-teal-700" : "text-red-600"
+                                      }`}
+                                    >
+                                      {feedback.isCorrect
+                                        ? "Correct!"
+                                        : `Incorrect (Correct option #${feedback.correctOptionIndex + 1})`}
+                                      {feedback.explanation ? ` — ${feedback.explanation}` : ""}
+                                    </p>
+                                  ) : null}
+                                </fieldset>
+                              );
+                            })}
+                          </div>
+
+                          <div className="flex justify-end">
+                            <Button
+                              type="button"
+                              variant="primary"
+                              disabled={isBusy}
+                              onClick={() => void handleSubmitQuiz()}
+                            >
+                              {isBusy ? "Grading..." : "Submit Quiz Answers"}
+                            </Button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="flex aspect-video flex-col items-center justify-center rounded-2xl border border-border-subtle bg-slate-900 p-6 text-center text-white">
+                        <Play className="h-10 w-10 text-brand-accent" aria-hidden="true" />
+                        <p className="mt-3 text-sm font-semibold">{activeLesson.title}</p>
+                        <p className="mt-1 text-xs text-slate-300">
+                          {activeLesson.type === "video"
+                            ? `Resume position: ${activeProgress?.lastPositionSeconds ?? 0}s`
+                            : "Lesson reading & downloadable resource stage"}
+                        </p>
+                      </div>
+
+                      {activeLesson.description ? (
+                        <p className="whitespace-pre-line text-sm leading-relaxed text-text-secondary">
+                          {activeLesson.description}
+                        </p>
+                      ) : null}
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
+                        {activeLesson.type === "video" ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={isBusy}
+                            onClick={() => void handleSaveProgress({ deltaSeconds: 30 })}
+                          >
+                            Save Timestamp (+30s)
+                          </Button>
+                        ) : (
+                          <span />
+                        )}
+
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => void handleSaveProgress({ markCompleted: true })}
+                        >
+                          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                          {activeProgress?.isCompleted
+                            ? "Completed (Next Lesson)"
+                            : "Mark Complete & Continue"}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Lesson Prev/Next Footer */}
+                  <div className="flex items-center justify-between border-t border-border-subtle pt-4">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={activeIndex <= 0}
+                      onClick={() => {
+                        const prev = flatLessons[activeIndex - 1];
+                        if (prev) selectLesson(prev.lesson.lessonId);
+                      }}
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                      Previous
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={activeIndex < 0 || activeIndex >= flatLessons.length - 1}
+                      onClick={() => {
+                        const next = flatLessons[activeIndex + 1];
+                        if (next) selectLesson(next.lesson.lessonId);
+                      }}
+                    >
+                      Next
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            ) : null}
+          </div>
+        </div>
+      </Container>
+
+      <Modal
+        open={Boolean(celebrationCert)}
+        onClose={() => setCelebrationCert(null)}
+        title="Course Completed!"
+        description="Your SkillSphere AI completion certificate has been generated."
+      >
+        {celebrationCert ? (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-teal-200 bg-teal-50 p-5 text-center">
+              <Award className="mx-auto h-10 w-10 text-teal-700" aria-hidden="true" />
+              <p className="mt-3 text-lg font-bold text-text-main">
+                {celebrationCert.courseTitleSnapshot}
+              </p>
+              <p className="mt-1 text-xs text-text-secondary">
+                Awarded to <strong>{celebrationCert.learnerNameSnapshot}</strong> • Certificate ID:{" "}
+                <strong className="text-text-main">{celebrationCert.certificateNumber}</strong>
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => setCelebrationCert(null)}>
+                Stay in Player
+              </Button>
+              <LinkButton
+                to={`/certificates/${celebrationCert.certificateNumber}`}
+                variant="primary"
+                size="sm"
+              >
+                View & Print Certificate
+              </LinkButton>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+    </div>
+  );
+}

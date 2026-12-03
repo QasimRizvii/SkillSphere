@@ -19,6 +19,14 @@ const CoursesPage = lazy(() =>
 const CourseDetailPage = lazy(() =>
   import("@/pages/public/CourseDetailPage").then((m) => ({ default: m.CourseDetailPage })),
 );
+const CertificateVerificationPage = lazy(() =>
+  import("@/pages/public/CertificateVerificationPage").then((m) => ({
+    default: m.CertificateVerificationPage,
+  })),
+);
+const CoursePlayerPage = lazy(() =>
+  import("@/pages/learning/CoursePlayerPage").then((m) => ({ default: m.CoursePlayerPage })),
+);
 const FaqPage = lazy(() => import("@/pages/public/FaqPage").then((m) => ({ default: m.FaqPage })));
 const HowItWorksPage = lazy(() =>
   import("@/pages/public/HowItWorksPage").then((m) => ({ default: m.HowItWorksPage })),
@@ -86,6 +94,11 @@ export function AppRoutes() {
           <Route path="/how-it-works" element={<HowItWorksPage />} />
           <Route path="/courses" element={<CoursesPage />} />
           <Route path="/courses/:slug" element={<CourseDetailPage />} />
+          <Route
+            path="/certificates/:certificateNumber"
+            element={<CertificateVerificationPage />}
+          />
+          <Route path="/verify" element={<CertificateVerificationPage />} />
           <Route path="/teach" element={<TeachPage />} />
           <Route path="/pricing" element={<PricingPage />} />
           <Route path="/faq" element={<FaqPage />} />
@@ -116,6 +129,14 @@ export function AppRoutes() {
             element={
               <ProtectedRoute>
                 <DashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/learn/:courseSlug"
+            element={
+              <ProtectedRoute requiredCapability="learner">
+                <CoursePlayerPage />
               </ProtectedRoute>
             }
           />

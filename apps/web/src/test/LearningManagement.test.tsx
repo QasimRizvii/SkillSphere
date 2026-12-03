@@ -1,0 +1,320 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type {
+  AssessmentDto,
+  CertificateDto,
+  CourseDetailDto,
+  EnrollmentDto,
+  PublicUserDto,
+} from "@skillsphere/shared-types";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AppRoutes } from "@/routes/AppRouter";
+import * as courseService from "@/services/courseService";
+import * as learningService from "@/services/learningService";
+import { useAuthStore } from "@/store/authStore";
+
+function makeLearner(overrides: Partial<PublicUserDto> = {}): PublicUserDto {
+  return {
+    id: "learner-1",
+    fullName: "Amina Rahman",
+    email: "amina@example.com",
+    capabilities: { learner: true, teacher: false },
+    teacherStatus: "none",
+    adminRole: "none",
+    isEmailVerified: true,
+    status: "active",
+    headline: "Full-Stack Builder",
+    bio: "",
+    timezone: "UTC",
+    preferredLanguage: "en",
+    avatarUrl: null,
+    lastLoginAt: null,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    ...overrides,
+  };
+}
+
+const SAMPLE_COURSE: CourseDetailDto = {
+  id: "course-1",
+  teacherId: "teacher-1",
+  teacherProfileId: "tp-1",
+  instructor: {
+    userId: "teacher-1",
+    displayName: "Prof. Kavya Rao",
+    headline: "Staff Systems Engineer",
+    expertiseAreas: ["TypeScript"],
+    isVerifiedEducator: true,
+  },
+  title: "TypeScript Systems",
+  slug: "typescript-systems",
+  subtitle: "Build clean APIs and frontends.",
+  description: "Full course description exceeding thirty characters for validation.",
+  categoryId: "cat-1",
+  categoryName: "Engineering",
+  categorySlug: "engineering",
+  level: "intermediate",
+  language: "English",
+  thumbnailUrl: null,
+  promoVideoMeta: null,
+  pricing: { isFree: true, amount: 0, currency: "INR" },
+  learningOutcomes: ["Master TypeScript architecture"],
+  prerequisites: [],
+  tags: ["TypeScript"],
+  sections: [
+    {
+      sectionId: "sec-1",
+      title: "Module 1",
+      description: "",
+      order: 0,
+      lessons: [
+        {
+          lessonId: "les-1",
+          title: "Architecture Video",
+          description: "Overview video.",
+          type: "video",
+          durationMinutes: 10,
+          isFreePreview: true,
+          mediaAssetKey: null,
+          order: 0,
+        },
+        {
+          lessonId: "les-2",
+          title: "Module Quiz",
+          description: "",
+          type: "quiz",
+          durationMinutes: 5,
+          isFreePreview: false,
+          mediaAssetKey: null,
+          order: 1,
+        },
+      ],
+    },
+  ],
+  totalDurationMinutes: 15,
+  totalLessons: 2,
+  status: "published",
+  ratingAverage: 5,
+  ratingCount: 2,
+  enrollmentCount: 10,
+  publishedAt: new Date().toISOString(),
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+  reviewSummary: { ratingAverage: 5, ratingCount: 2, recentReviews: [] },
+};
+
+const ACTIVE_ENROLLMENT: EnrollmentDto = {
+  id: "enr-1",
+  userId: "learner-1",
+  courseId: "course-1",
+  courseTitle: "TypeScript Systems",
+  courseSlug: "typescript-systems",
+  status: "active",
+  enrolledAt: new Date().toISOString(),
+  lastAccessedAt: new Date().toISOString(),
+  lastLessonId: "les-1",
+  progressPercent: 50,
+  completedLessonsCount: 1,
+  totalLessonsSnapshot: 2,
+  completedAt: null,
+  certificateId: null,
+  certificateNumber: null,
+};
+
+const SAMPLE_CERT: CertificateDto = {
+  id: "cert-1",
+  certificateNumber: "SS-2026-AABB1122",
+  userId: "learner-1",
+  courseId: "course-1",
+  courseSlug: "typescript-systems",
+  enrollmentId: "enr-1",
+  learnerNameSnapshot: "Amina Rahman",
+  courseTitleSnapshot: "TypeScript Systems",
+  instructorNameSnapshot: "Prof. Kavya Rao",
+  issuedAt: new Date().toISOString(),
+  isValid: true,
+};
+
+function renderAt(path: string) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[path]}>
+        <AppRoutes />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe("SkillSphere AI M5 LMS: Dashboard, Player, Quizzes & Certificates UI", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    useAuthStore.setState({
+      accessToken: "mock-token",
+      user: makeLearner(),
+      isInitialized: true,
+    });
+  });
+
+  it("renders learner dashboard tabs for In Progress, Completed, and Certificates", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(learningService, "listMyEnrollments").mockResolvedValue([
+      ACTIVE_ENROLLMENT,
+      {
+        ...ACTIVE_ENROLLMENT,
+        id: "enr-2",
+        courseId: "course-2",
+        courseTitle: "Completed Course",
+        courseSlug: "completed-course",
+        status: "completed",
+        progressPercent: 100,
+        completedLessonsCount: 4,
+        totalLessonsSnapshot: 4,
+        certificateId: "cert-1",
+        certificateNumber: "SS-2026-AABB1122",
+      },
+    ]);
+    vi.spyOn(learningService, "listMyCertificates").mockResolvedValue([SAMPLE_CERT]);
+
+    renderAt("/dashboard");
+
+    expect(await screen.findByText(/Continue Learning/i)).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /In Progress \(1\)/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /Completed \(1\)/i }));
+    expect(await screen.findByText("Completed Course")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /Certificates \(1\)/i }));
+    expect(await screen.findByText(/SS-2026-AABB1122/i)).toBeInTheDocument();
+  });
+
+  it("enrolls learner in free course from detail page and blocks paid direct enrollment", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(courseService, "getPublicCourseDetail").mockResolvedValue(SAMPLE_COURSE);
+    vi.spyOn(learningService, "listMyEnrollments").mockResolvedValue([]);
+    const enrollSpy = vi
+      .spyOn(learningService, "enrollInCourse")
+      .mockResolvedValue({ ...ACTIVE_ENROLLMENT, progressPercent: 0, completedLessonsCount: 0 });
+    vi.spyOn(learningService, "getCoursePlayer").mockResolvedValue({
+      course: SAMPLE_COURSE,
+      enrollment: { ...ACTIVE_ENROLLMENT, progressPercent: 0, completedLessonsCount: 0 },
+      lessonProgress: [],
+    });
+
+    renderAt("/courses/typescript-systems");
+
+    const enrollBtn = await screen.findByRole("button", { name: /Enroll for Free/i });
+    await user.click(enrollBtn);
+
+    expect(enrollSpy).toHaveBeenCalledWith("course-1");
+    expect(await screen.findByRole("heading", { name: "TypeScript Systems" })).toBeInTheDocument();
+  });
+
+  it("plays video lesson, completes it, runs quiz assessment, and displays certificate modal", async () => {
+    const user = userEvent.setup();
+    const quizDto: AssessmentDto = {
+      id: "quiz-1",
+      courseId: "course-1",
+      sectionId: "sec-1",
+      lessonId: "les-2",
+      title: "Module 1 Assessment",
+      description: "Check your understanding.",
+      passingScorePercent: 70,
+      maxAttempts: 3,
+      questions: [
+        {
+          questionId: "q-1",
+          prompt: "Which tool compiles TypeScript?",
+          options: ["tsc", "eslint"],
+        },
+      ],
+      attemptsUsed: 0,
+      passed: false,
+      bestScorePercent: null,
+    };
+
+    vi.spyOn(learningService, "getCoursePlayer").mockResolvedValue({
+      course: SAMPLE_COURSE,
+      enrollment: { ...ACTIVE_ENROLLMENT, progressPercent: 0, completedLessonsCount: 0 },
+      lessonProgress: [],
+    });
+    vi.spyOn(learningService, "updateLessonProgress").mockResolvedValue({
+      progress: {
+        id: "prog-1",
+        userId: "learner-1",
+        courseId: "course-1",
+        enrollmentId: "enr-1",
+        lessonId: "les-1",
+        isCompleted: true,
+        lastPositionSeconds: 0,
+        totalWatchedSeconds: 0,
+        completedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      enrollment: ACTIVE_ENROLLMENT,
+      certificateIssued: null,
+    });
+    vi.spyOn(learningService, "getLearnerAssessment").mockResolvedValue(quizDto);
+    const submitSpy = vi.spyOn(learningService, "submitAssessmentAttempt").mockResolvedValue({
+      id: "att-1",
+      assessmentId: "quiz-1",
+      userId: "learner-1",
+      courseId: "course-1",
+      attemptNumber: 1,
+      scorePercent: 100,
+      passed: true,
+      passingScorePercent: 70,
+      submittedAt: new Date().toISOString(),
+      feedback: [
+        {
+          questionId: "q-1",
+          selectedOptionIndex: 0,
+          isCorrect: true,
+          correctOptionIndex: 0,
+          explanation: "tsc is the TypeScript compiler.",
+        },
+      ],
+      enrollment: {
+        ...ACTIVE_ENROLLMENT,
+        status: "completed",
+        progressPercent: 100,
+        completedLessonsCount: 2,
+        certificateId: "cert-1",
+        certificateNumber: "SS-2026-AABB1122",
+      },
+      certificateIssued: SAMPLE_CERT,
+    });
+
+    renderAt("/learn/typescript-systems");
+
+    const completeBtn = await screen.findByRole("button", { name: /Mark Complete & Continue/i });
+    await user.click(completeBtn);
+
+    expect(await screen.findByText(/Which tool compiles TypeScript\?/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "tsc" }));
+    await user.click(screen.getByRole("button", { name: /Submit Quiz Answers/i }));
+
+    expect(submitSpy).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Course Completed!/i)).toBeInTheDocument();
+    expect(screen.getByText(/SS-2026-AABB1122/i)).toBeInTheDocument();
+  });
+
+  it("publicly verifies certificate by certificate number", async () => {
+    vi.spyOn(learningService, "verifyCertificate").mockResolvedValue({
+      certificateNumber: "SS-2026-AABB1122",
+      learnerNameSnapshot: "Amina Rahman",
+      courseTitleSnapshot: "TypeScript Systems",
+      instructorNameSnapshot: "Prof. Kavya Rao",
+      issuedAt: new Date().toISOString(),
+      isValid: true,
+    });
+
+    renderAt("/certificates/SS-2026-AABB1122");
+
+    expect(await screen.findByText(/Verified Credential/i)).toBeInTheDocument();
+    expect(screen.getByText("Amina Rahman")).toBeInTheDocument();
+    expect(screen.getByText("TypeScript Systems")).toBeInTheDocument();
+  });
+});
