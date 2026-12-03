@@ -1,0 +1,9 @@
+packages:
+  - "apps/web"
+  - "apps/api"
+  - "packages/*"
+
+allowBuilds:
+  argon2: true
+  esbuild: true
+  "@tailwindcss/oxide": true

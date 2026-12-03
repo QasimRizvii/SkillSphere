@@ -1,0 +1,24 @@
+import type { ApiErrorDetail } from "@skillsphere/shared-types";
+
+export class AppError extends Error {
+  public readonly statusCode: number;
+  public readonly code: string;
+  public readonly isOperational: boolean;
+  public readonly details?: ApiErrorDetail[];
+
+  constructor(
+    message: string,
+    statusCode = 500,
+    code = "INTERNAL_SERVER_ERROR",
+    details?: ApiErrorDetail[],
+    isOperational = true,
+  ) {
+    super(message);
+    this.name = "AppError";
+    this.statusCode = statusCode;
+    this.code = code;
+    this.details = details;
+    this.isOperational = isOperational;
+    Error.captureStackTrace(this, this.constructor);
+  }
+}

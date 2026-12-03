@@ -1,0 +1,40 @@
+# Security Foundation — SkillSphere AI
+
+## 1. Secret Management
+
+- All secrets (`MONGODB_URI`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `SESSION_SECRET`, `AI_API_KEY`) are injected via environment variables and validated at startup (`apps/api/src/config/env.ts` rejects placeholder secrets outside `NODE_ENV=test`).
+- `.env` and `.env.*` (except `.env.example`) plus key/certificate files are excluded via `.gitignore`.
+- `infrastructure/scripts/secret-scan.mjs` scans workspace files for common secret/credential patterns.
+- Pino logger redacts sensitive headers (`authorization`, `cookie`, `x-api-key`) and fields (`password`, `passwordHash`, `currentPassword`, `newPassword`, `token`, `refreshToken`, `refreshTokenHash`, `tokenHash`, `secret`, `apiKey`, `MONGODB_URI`, `JWT_*`, `SESSION_SECRET`).
+
+## 2. HTTP & Application Hardening
+
+- **Security Headers:** `helmet()` enabled; `X-Powered-By` disabled.
+- **CORS:** Strict origin allowlist parsed from `CORS_ORIGINS` with `credentials: true` for HTTP-only refresh cookies; disallowed browser origins receive `403 CORS_FORBIDDEN`.
+- **Request Size Limits:** `express.json` and `express.urlencoded` enforce configurable `BODY_LIMIT` (`1mb` default).
+- **Rate Limiting:** Global `/api/v1` rate limiting plus tighter `authRateLimiter` (`AUTH_RATE_LIMIT_MAX_REQUESTS`, default `20` per window) on auth endpoints.
+- **Safe Error Handling:** Production mode (`NODE_ENV=production`) suppresses internal error messages and stack traces on `500` responses.
+- **Request Correlation:** `X-Request-Id` header attached to every response and structured log entry.
+
+## 3. Authentication, Sessions & Token Protection (Implemented in M2)
+
+- **Password Hashing:** Argon2id (`memoryCost: 65536`, `timeCost: 3`, `parallelism: 1`) via `argon2`; plaintext passwords are never stored or logged.
+- **Brute-Force Protection:** 5 consecutive failed logins trigger a 15-minute account lockout (`429 ACCOUNT_LOCKED`), layered on top of IP rate limiting and dummy hash verification to reduce timing differences.
+- **JWT Access Tokens:** Short-lived (`15m` default), HS256-signed with `JWT_ACCESS_SECRET`, `iss: "skillsphere-api"`, `aud: "skillsphere-web"`. Stored strictly in client memory (`useAuthStore`), never in `localStorage`.
+- **Rotating HTTP-Only Refresh Cookies:** Stored in `skillsphere_refresh_token` (`httpOnly: true`, `sameSite: "lax"`, `secure: true` in production, scoped `path: "/api/v1/auth"`). Only an HMAC-SHA256 hash (`SESSION_SECRET`) is persisted in `sessions`.
+- **Reuse Detection & Revocation:** Presenting an already-rotated or revoked refresh token invalidates the entire session `familyId`. Logout, password change, and password reset revoke affected sessions immediately, and `requireAuth` checks live session revocation status on every protected API call.
+- **Single-Use Verification & Reset Tokens:** `email_verification` (`24h`) and `password_reset` (`30m`) tokens are cryptographically random 32-byte values stored strictly as HMAC-SHA256 hashes in `authTokens`, invalidated upon use or replacement, and never leaked in HTTP responses or logs.
+
+## 4. Input Validation & RBAC
+
+- Strict TypeScript (`strict: true`, `noUncheckedIndexedAccess`) across all workspaces.
+- Strict `.strict()` Zod schemas in `@skillsphere/validation` reject unknown or privilege-escalation fields (`adminRole`, `capabilities`, `teacherStatus`, `isEmailVerified`) on registration and profile updates.
+- Capability-based RBAC (`requireCapability("learner" | "teacher")`) and isolated admin authorization (`requireAdmin()`). Public registration grants `{ learner: true, teacher: false }` and `adminRole: "none"` only.
+
+## 5. Teacher Onboarding, Document Uploads & Admin Review Isolation (Implemented in M3)
+
+- **Email Verification Prerequisite:** Unverified accounts cannot create drafts, upload documents, or submit teacher applications (`403 EMAIL_NOT_VERIFIED`).
+- **Dual-Capability Gatekeeping:** `User.capabilities.teacher` remains `false` through draft, submission, under-review, `changes_requested`, and rejection states. Only an authorized admin (`admin` or `super_admin`) executing `approve` grants `capabilities.teacher = true` and creates `teacherProfiles` while keeping `capabilities.learner = true`.
+- **Private Document Storage & Magic-Byte Validation:** Uploaded files are processed via memory Multer buffer limits (`5 MB`, max `5` files per application), inspected via magic-byte signatures (`%PDF`, PNG header, JPEG SOI), filename-sanitized, and stored with UUID keys inside `apps/api/storage/teacher-documents` (outside `apps/web/public/` and Git-ignored).
+- **IDOR Prevention & Safe Downloads:** `/api/v1/teacher-applications/:id/documents/:documentId` enforces owner-or-admin checks (`403 FORBIDDEN` otherwise) and sets `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, and `Cache-Control: private, no-store`.
+- **Audit Trail:** Application creation, edits, document uploads/removals, submissions, and admin review actions are recorded in `auditLogs`.

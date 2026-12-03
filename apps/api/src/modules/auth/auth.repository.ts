@@ -1,0 +1,787 @@
+import crypto from "node:crypto";
+import type {
+  AccountStatus,
+  AdminRole,
+  AuthSessionDto,
+  PublicUserDto,
+  TeacherCapabilityStatus,
+  UserCapabilities,
+} from "@skillsphere/shared-types";
+import type { UpdateProfileInput } from "@skillsphere/validation";
+import mongoose from "mongoose";
+import {
+  AuthTokenModel,
+  type AuthTokenType,
+  SessionModel,
+  UserModel,
+} from "../../database/models/index.js";
+
+export interface StoredUserRecord {
+  id: string;
+  fullName: string;
+  email: string;
+  passwordHash: string;
+  capabilities: UserCapabilities;
+  teacherStatus: TeacherCapabilityStatus;
+  adminRole: AdminRole;
+  isEmailVerified: boolean;
+  emailVerifiedAt: Date | null;
+  status: AccountStatus;
+  failedLoginAttempts: number;
+  lockedUntil: Date | null;
+  headline: string;
+  bio: string;
+  timezone: string;
+  preferredLanguage: string;
+  avatarUrl: string | null;
+  lastLoginAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface StoredSessionRecord {
+  id: string;
+  userId: string;
+  familyId: string;
+  refreshTokenHash: string;
+  userAgent: string;
+  ipAddress: string;
+  lastUsedAt: Date;
+  expiresAt: Date;
+  revokedAt: Date | null;
+  revokedReason: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface StoredAuthTokenRecord {
+  id: string;
+  userId: string;
+  type: AuthTokenType;
+  tokenHash: string;
+  expiresAt: Date;
+  usedAt: Date | null;
+  createdAt: Date;
+}
+
+export function toPublicUserDto(user: StoredUserRecord): PublicUserDto {
+  return {
+    id: user.id,
+    fullName: user.fullName,
+    email: user.email,
+    capabilities: { ...user.capabilities },
+    teacherStatus: user.teacherStatus,
+    adminRole: user.adminRole,
+    isEmailVerified: user.isEmailVerified,
+    status: user.status,
+    headline: user.headline,
+    bio: user.bio,
+    timezone: user.timezone,
+    preferredLanguage: user.preferredLanguage,
+    avatarUrl: user.avatarUrl,
+    lastLoginAt: user.lastLoginAt ? user.lastLoginAt.toISOString() : null,
+    createdAt: user.createdAt.toISOString(),
+    updatedAt: user.updatedAt.toISOString(),
+  };
+}
+
+export function toSessionDto(
+  session: StoredSessionRecord,
+  currentSessionId?: string,
+): AuthSessionDto {
+  return {
+    id: session.id,
+    userAgent: session.userAgent,
+    ipAddress: session.ipAddress,
+    createdAt: session.createdAt.toISOString(),
+    lastUsedAt: session.lastUsedAt.toISOString(),
+    expiresAt: session.expiresAt.toISOString(),
+    isCurrent: currentSessionId === session.id,
+  };
+}
+
+export interface IAuthRepository {
+  createUser(input: {
+    fullName: string;
+    email: string;
+    passwordHash: string;
+  }): Promise<StoredUserRecord>;
+  findUserByEmail(email: string): Promise<StoredUserRecord | null>;
+  findUserById(userId: string): Promise<StoredUserRecord | null>;
+  recordFailedLogin(
+    userId: string,
+    failedAttempts: number,
+    lockedUntil: Date | null,
+  ): Promise<void>;
+  recordSuccessfulLogin(userId: string, loggedInAt: Date): Promise<StoredUserRecord | null>;
+  markEmailVerified(userId: string, verifiedAt: Date): Promise<StoredUserRecord | null>;
+  updatePasswordHash(userId: string, passwordHash: string): Promise<void>;
+  updateUserProfile(userId: string, patch: UpdateProfileInput): Promise<StoredUserRecord | null>;
+
+  allocateSessionId(): string;
+  createSession(input: {
+    id: string;
+    userId: string;
+    familyId: string;
+    refreshTokenHash: string;
+    userAgent: string;
+    ipAddress: string;
+    expiresAt: Date;
+  }): Promise<StoredSessionRecord>;
+  findSessionById(sessionId: string): Promise<StoredSessionRecord | null>;
+  rotateSessionRefreshToken(input: {
+    sessionId: string;
+    refreshTokenHash: string;
+    expiresAt: Date;
+    lastUsedAt: Date;
+  }): Promise<StoredSessionRecord | null>;
+  listActiveSessionsForUser(userId: string, now?: Date): Promise<StoredSessionRecord[]>;
+  revokeSession(sessionId: string, reason: string, revokedAt?: Date): Promise<void>;
+  revokeSessionFamily(familyId: string, reason: string, revokedAt?: Date): Promise<void>;
+  revokeAllUserSessions(
+    userId: string,
+    reason: string,
+    exceptSessionId?: string,
+    revokedAt?: Date,
+  ): Promise<void>;
+
+  createAuthToken(input: {
+    userId: string;
+    type: AuthTokenType;
+    tokenHash: string;
+    expiresAt: Date;
+  }): Promise<StoredAuthTokenRecord>;
+  invalidateUnusedAuthTokens(userId: string, type: AuthTokenType, usedAt?: Date): Promise<void>;
+  findAuthTokenByHash(
+    tokenHash: string,
+    type: AuthTokenType,
+  ): Promise<StoredAuthTokenRecord | null>;
+  markAuthTokenUsed(tokenId: string, usedAt?: Date): Promise<void>;
+}
+
+function mapMongoUser(doc: {
+  _id: mongoose.Types.ObjectId;
+  fullName: string;
+  email: string;
+  passwordHash?: string;
+  capabilities: UserCapabilities;
+  teacherStatus: TeacherCapabilityStatus;
+  adminRole: AdminRole;
+  isEmailVerified: boolean;
+  emailVerifiedAt: Date | null;
+  status: AccountStatus;
+  failedLoginAttempts?: number;
+  lockedUntil?: Date | null;
+  headline: string;
+  bio: string;
+  timezone: string;
+  preferredLanguage: string;
+  avatarUrl: string | null;
+  lastLoginAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): StoredUserRecord {
+  return {
+    id: doc._id.toString(),
+    fullName: doc.fullName,
+    email: doc.email,
+    passwordHash: doc.passwordHash ?? "",
+    capabilities: {
+      learner: doc.capabilities.learner,
+      teacher: doc.capabilities.teacher,
+    },
+    teacherStatus: doc.teacherStatus,
+    adminRole: doc.adminRole,
+    isEmailVerified: doc.isEmailVerified,
+    emailVerifiedAt: doc.emailVerifiedAt,
+    status: doc.status,
+    failedLoginAttempts: doc.failedLoginAttempts ?? 0,
+    lockedUntil: doc.lockedUntil ?? null,
+    headline: doc.headline,
+    bio: doc.bio,
+    timezone: doc.timezone,
+    preferredLanguage: doc.preferredLanguage,
+    avatarUrl: doc.avatarUrl,
+    lastLoginAt: doc.lastLoginAt,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  };
+}
+
+function mapMongoSession(doc: {
+  _id: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId;
+  familyId: string;
+  refreshTokenHash?: string;
+  userAgent: string;
+  ipAddress: string;
+  lastUsedAt: Date;
+  expiresAt: Date;
+  revokedAt: Date | null;
+  revokedReason: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): StoredSessionRecord {
+  return {
+    id: doc._id.toString(),
+    userId: doc.userId.toString(),
+    familyId: doc.familyId,
+    refreshTokenHash: doc.refreshTokenHash ?? "",
+    userAgent: doc.userAgent,
+    ipAddress: doc.ipAddress,
+    lastUsedAt: doc.lastUsedAt,
+    expiresAt: doc.expiresAt,
+    revokedAt: doc.revokedAt,
+    revokedReason: doc.revokedReason,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  };
+}
+
+export class MongoAuthRepository implements IAuthRepository {
+  public async createUser(input: {
+    fullName: string;
+    email: string;
+    passwordHash: string;
+  }): Promise<StoredUserRecord> {
+    const created = await UserModel.create({
+      fullName: input.fullName,
+      email: input.email.toLowerCase(),
+      passwordHash: input.passwordHash,
+      capabilities: { learner: true, teacher: false },
+      teacherStatus: "none",
+      adminRole: "none",
+      isEmailVerified: false,
+      status: "active",
+    });
+
+    return mapMongoUser(created.toObject());
+  }
+
+  public async findUserByEmail(email: string): Promise<StoredUserRecord | null> {
+    const doc = await UserModel.findOne({ email: email.toLowerCase() })
+      .select("+passwordHash +failedLoginAttempts +lockedUntil")
+      .lean();
+    return doc ? mapMongoUser(doc) : null;
+  }
+
+  public async findUserById(userId: string): Promise<StoredUserRecord | null> {
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return null;
+    }
+    const doc = await UserModel.findById(userId)
+      .select("+passwordHash +failedLoginAttempts +lockedUntil")
+      .lean();
+    return doc ? mapMongoUser(doc) : null;
+  }
+
+  public async recordFailedLogin(
+    userId: string,
+    failedAttempts: number,
+    lockedUntil: Date | null,
+  ): Promise<void> {
+    await UserModel.updateOne(
+      { _id: userId },
+      { $set: { failedLoginAttempts: failedAttempts, lockedUntil } },
+    );
+  }
+
+  public async recordSuccessfulLogin(
+    userId: string,
+    loggedInAt: Date,
+  ): Promise<StoredUserRecord | null> {
+    const updated = await UserModel.findByIdAndUpdate(
+      userId,
+      { $set: { failedLoginAttempts: 0, lockedUntil: null, lastLoginAt: loggedInAt } },
+      { new: true },
+    ).lean();
+    return updated ? mapMongoUser(updated) : null;
+  }
+
+  public async markEmailVerified(
+    userId: string,
+    verifiedAt: Date,
+  ): Promise<StoredUserRecord | null> {
+    const updated = await UserModel.findByIdAndUpdate(
+      userId,
+      { $set: { isEmailVerified: true, emailVerifiedAt: verifiedAt } },
+      { new: true },
+    ).lean();
+    return updated ? mapMongoUser(updated) : null;
+  }
+
+  public async updatePasswordHash(userId: string, passwordHash: string): Promise<void> {
+    await UserModel.updateOne(
+      { _id: userId },
+      { $set: { passwordHash, failedLoginAttempts: 0, lockedUntil: null } },
+    );
+  }
+
+  public async updateUserProfile(
+    userId: string,
+    patch: UpdateProfileInput,
+  ): Promise<StoredUserRecord | null> {
+    const updateFields: Record<string, unknown> = {};
+    if (patch.fullName !== undefined) updateFields.fullName = patch.fullName;
+    if (patch.headline !== undefined) updateFields.headline = patch.headline;
+    if (patch.bio !== undefined) updateFields.bio = patch.bio;
+    if (patch.timezone !== undefined) updateFields.timezone = patch.timezone;
+    if (patch.preferredLanguage !== undefined) {
+      updateFields.preferredLanguage = patch.preferredLanguage;
+    }
+    if (patch.avatarUrl !== undefined) {
+      updateFields.avatarUrl = patch.avatarUrl === "" ? null : patch.avatarUrl;
+    }
+
+    const updated = await UserModel.findByIdAndUpdate(
+      userId,
+      { $set: updateFields },
+      { new: true, runValidators: true },
+    ).lean();
+    return updated ? mapMongoUser(updated) : null;
+  }
+
+  public allocateSessionId(): string {
+    return new mongoose.Types.ObjectId().toString();
+  }
+
+  public async createSession(input: {
+    id: string;
+    userId: string;
+    familyId: string;
+    refreshTokenHash: string;
+    userAgent: string;
+    ipAddress: string;
+    expiresAt: Date;
+  }): Promise<StoredSessionRecord> {
+    const created = await SessionModel.create({
+      _id: new mongoose.Types.ObjectId(input.id),
+      userId: new mongoose.Types.ObjectId(input.userId),
+      familyId: input.familyId,
+      refreshTokenHash: input.refreshTokenHash,
+      userAgent: input.userAgent.slice(0, 512),
+      ipAddress: input.ipAddress.slice(0, 128),
+      expiresAt: input.expiresAt,
+      lastUsedAt: new Date(),
+    });
+    return mapMongoSession(created.toObject());
+  }
+
+  public async findSessionById(sessionId: string): Promise<StoredSessionRecord | null> {
+    if (!mongoose.Types.ObjectId.isValid(sessionId)) {
+      return null;
+    }
+    const doc = await SessionModel.findById(sessionId).select("+refreshTokenHash").lean();
+    return doc ? mapMongoSession(doc) : null;
+  }
+
+  public async rotateSessionRefreshToken(input: {
+    sessionId: string;
+    refreshTokenHash: string;
+    expiresAt: Date;
+    lastUsedAt: Date;
+  }): Promise<StoredSessionRecord | null> {
+    const updated = await SessionModel.findByIdAndUpdate(
+      input.sessionId,
+      {
+        $set: {
+          refreshTokenHash: input.refreshTokenHash,
+          expiresAt: input.expiresAt,
+          lastUsedAt: input.lastUsedAt,
+        },
+      },
+      { new: true },
+    )
+      .select("+refreshTokenHash")
+      .lean();
+    return updated ? mapMongoSession(updated) : null;
+  }
+
+  public async listActiveSessionsForUser(
+    userId: string,
+    now = new Date(),
+  ): Promise<StoredSessionRecord[]> {
+    const docs = await SessionModel.find({
+      userId,
+      revokedAt: null,
+      expiresAt: { $gt: now },
+    })
+      .sort({ lastUsedAt: -1 })
+      .lean();
+    return docs.map(mapMongoSession);
+  }
+
+  public async revokeSession(
+    sessionId: string,
+    reason: string,
+    revokedAt = new Date(),
+  ): Promise<void> {
+    if (!mongoose.Types.ObjectId.isValid(sessionId)) {
+      return;
+    }
+    await SessionModel.updateOne(
+      { _id: sessionId, revokedAt: null },
+      { $set: { revokedAt, revokedReason: reason } },
+    );
+  }
+
+  public async revokeSessionFamily(
+    familyId: string,
+    reason: string,
+    revokedAt = new Date(),
+  ): Promise<void> {
+    await SessionModel.updateMany(
+      { familyId, revokedAt: null },
+      { $set: { revokedAt, revokedReason: reason } },
+    );
+  }
+
+  public async revokeAllUserSessions(
+    userId: string,
+    reason: string,
+    exceptSessionId?: string,
+    revokedAt = new Date(),
+  ): Promise<void> {
+    const filter: Record<string, unknown> = { userId, revokedAt: null };
+    if (exceptSessionId && mongoose.Types.ObjectId.isValid(exceptSessionId)) {
+      filter._id = { $ne: new mongoose.Types.ObjectId(exceptSessionId) };
+    }
+    await SessionModel.updateMany(filter, { $set: { revokedAt, revokedReason: reason } });
+  }
+
+  public async createAuthToken(input: {
+    userId: string;
+    type: AuthTokenType;
+    tokenHash: string;
+    expiresAt: Date;
+  }): Promise<StoredAuthTokenRecord> {
+    const created = await AuthTokenModel.create({
+      userId: new mongoose.Types.ObjectId(input.userId),
+      type: input.type,
+      tokenHash: input.tokenHash,
+      expiresAt: input.expiresAt,
+    });
+    return {
+      id: created._id.toString(),
+      userId: created.userId.toString(),
+      type: created.type,
+      tokenHash: created.tokenHash,
+      expiresAt: created.expiresAt,
+      usedAt: created.usedAt,
+      createdAt: created.createdAt,
+    };
+  }
+
+  public async invalidateUnusedAuthTokens(
+    userId: string,
+    type: AuthTokenType,
+    usedAt = new Date(),
+  ): Promise<void> {
+    await AuthTokenModel.updateMany({ userId, type, usedAt: null }, { $set: { usedAt } });
+  }
+
+  public async findAuthTokenByHash(
+    tokenHash: string,
+    type: AuthTokenType,
+  ): Promise<StoredAuthTokenRecord | null> {
+    const doc = await AuthTokenModel.findOne({ tokenHash, type }).lean();
+    if (!doc) return null;
+    return {
+      id: doc._id.toString(),
+      userId: doc.userId.toString(),
+      type: doc.type,
+      tokenHash: doc.tokenHash,
+      expiresAt: doc.expiresAt,
+      usedAt: doc.usedAt,
+      createdAt: doc.createdAt,
+    };
+  }
+
+  public async markAuthTokenUsed(tokenId: string, usedAt = new Date()): Promise<void> {
+    await AuthTokenModel.updateOne({ _id: tokenId }, { $set: { usedAt } });
+  }
+}
+
+/**
+ * Deterministic in-memory repository for unit and Supertest API tests when external DB is not attached.
+ */
+export class InMemoryAuthRepository implements IAuthRepository {
+  public readonly users = new Map<string, StoredUserRecord>();
+  public readonly sessions = new Map<string, StoredSessionRecord>();
+  public readonly tokens = new Map<string, StoredAuthTokenRecord>();
+
+  public async createUser(input: {
+    fullName: string;
+    email: string;
+    passwordHash: string;
+  }): Promise<StoredUserRecord> {
+    const normalizedEmail = input.email.toLowerCase();
+    for (const existing of this.users.values()) {
+      if (existing.email === normalizedEmail) {
+        const dupError = new Error("Duplicate email") as Error & { code?: number };
+        dupError.code = 11000;
+        throw dupError;
+      }
+    }
+
+    const now = new Date();
+    const record: StoredUserRecord = {
+      id: new mongoose.Types.ObjectId().toString(),
+      fullName: input.fullName,
+      email: normalizedEmail,
+      passwordHash: input.passwordHash,
+      capabilities: { learner: true, teacher: false },
+      teacherStatus: "none",
+      adminRole: "none",
+      isEmailVerified: false,
+      emailVerifiedAt: null,
+      status: "active",
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+      headline: "",
+      bio: "",
+      timezone: "UTC",
+      preferredLanguage: "en",
+      avatarUrl: null,
+      lastLoginAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.users.set(record.id, record);
+    return { ...record, capabilities: { ...record.capabilities } };
+  }
+
+  public async findUserByEmail(email: string): Promise<StoredUserRecord | null> {
+    const normalized = email.toLowerCase();
+    for (const user of this.users.values()) {
+      if (user.email === normalized) {
+        return { ...user, capabilities: { ...user.capabilities } };
+      }
+    }
+    return null;
+  }
+
+  public async findUserById(userId: string): Promise<StoredUserRecord | null> {
+    const user = this.users.get(userId);
+    return user ? { ...user, capabilities: { ...user.capabilities } } : null;
+  }
+
+  public async recordFailedLogin(
+    userId: string,
+    failedAttempts: number,
+    lockedUntil: Date | null,
+  ): Promise<void> {
+    const user = this.users.get(userId);
+    if (!user) return;
+    user.failedLoginAttempts = failedAttempts;
+    user.lockedUntil = lockedUntil;
+    user.updatedAt = new Date();
+  }
+
+  public async recordSuccessfulLogin(
+    userId: string,
+    loggedInAt: Date,
+  ): Promise<StoredUserRecord | null> {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    user.failedLoginAttempts = 0;
+    user.lockedUntil = null;
+    user.lastLoginAt = loggedInAt;
+    user.updatedAt = new Date();
+    return { ...user, capabilities: { ...user.capabilities } };
+  }
+
+  public async markEmailVerified(
+    userId: string,
+    verifiedAt: Date,
+  ): Promise<StoredUserRecord | null> {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    user.isEmailVerified = true;
+    user.emailVerifiedAt = verifiedAt;
+    user.updatedAt = new Date();
+    return { ...user, capabilities: { ...user.capabilities } };
+  }
+
+  public async updatePasswordHash(userId: string, passwordHash: string): Promise<void> {
+    const user = this.users.get(userId);
+    if (!user) return;
+    user.passwordHash = passwordHash;
+    user.failedLoginAttempts = 0;
+    user.lockedUntil = null;
+    user.updatedAt = new Date();
+  }
+
+  public async updateUserProfile(
+    userId: string,
+    patch: UpdateProfileInput,
+  ): Promise<StoredUserRecord | null> {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    if (patch.fullName !== undefined) user.fullName = patch.fullName;
+    if (patch.headline !== undefined) user.headline = patch.headline;
+    if (patch.bio !== undefined) user.bio = patch.bio;
+    if (patch.timezone !== undefined) user.timezone = patch.timezone;
+    if (patch.preferredLanguage !== undefined) user.preferredLanguage = patch.preferredLanguage;
+    if (patch.avatarUrl !== undefined) {
+      user.avatarUrl = patch.avatarUrl === "" ? null : patch.avatarUrl;
+    }
+    user.updatedAt = new Date();
+    return { ...user, capabilities: { ...user.capabilities } };
+  }
+
+  public allocateSessionId(): string {
+    return new mongoose.Types.ObjectId().toString();
+  }
+
+  public async createSession(input: {
+    id: string;
+    userId: string;
+    familyId: string;
+    refreshTokenHash: string;
+    userAgent: string;
+    ipAddress: string;
+    expiresAt: Date;
+  }): Promise<StoredSessionRecord> {
+    const now = new Date();
+    const record: StoredSessionRecord = {
+      id: input.id,
+      userId: input.userId,
+      familyId: input.familyId,
+      refreshTokenHash: input.refreshTokenHash,
+      userAgent: input.userAgent.slice(0, 512),
+      ipAddress: input.ipAddress.slice(0, 128),
+      lastUsedAt: now,
+      expiresAt: input.expiresAt,
+      revokedAt: null,
+      revokedReason: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.sessions.set(record.id, record);
+    return { ...record };
+  }
+
+  public async findSessionById(sessionId: string): Promise<StoredSessionRecord | null> {
+    const session = this.sessions.get(sessionId);
+    return session ? { ...session } : null;
+  }
+
+  public async rotateSessionRefreshToken(input: {
+    sessionId: string;
+    refreshTokenHash: string;
+    expiresAt: Date;
+    lastUsedAt: Date;
+  }): Promise<StoredSessionRecord | null> {
+    const session = this.sessions.get(input.sessionId);
+    if (!session) return null;
+    session.refreshTokenHash = input.refreshTokenHash;
+    session.expiresAt = input.expiresAt;
+    session.lastUsedAt = input.lastUsedAt;
+    session.updatedAt = new Date();
+    return { ...session };
+  }
+
+  public async listActiveSessionsForUser(
+    userId: string,
+    now = new Date(),
+  ): Promise<StoredSessionRecord[]> {
+    return [...this.sessions.values()]
+      .filter((s) => s.userId === userId && s.revokedAt === null && s.expiresAt > now)
+      .sort((a, b) => b.lastUsedAt.getTime() - a.lastUsedAt.getTime())
+      .map((s) => ({ ...s }));
+  }
+
+  public async revokeSession(
+    sessionId: string,
+    reason: string,
+    revokedAt = new Date(),
+  ): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (session && session.revokedAt === null) {
+      session.revokedAt = revokedAt;
+      session.revokedReason = reason;
+    }
+  }
+
+  public async revokeSessionFamily(
+    familyId: string,
+    reason: string,
+    revokedAt = new Date(),
+  ): Promise<void> {
+    for (const session of this.sessions.values()) {
+      if (session.familyId === familyId && session.revokedAt === null) {
+        session.revokedAt = revokedAt;
+        session.revokedReason = reason;
+      }
+    }
+  }
+
+  public async revokeAllUserSessions(
+    userId: string,
+    reason: string,
+    exceptSessionId?: string,
+    revokedAt = new Date(),
+  ): Promise<void> {
+    for (const session of this.sessions.values()) {
+      if (
+        session.userId === userId &&
+        session.revokedAt === null &&
+        session.id !== exceptSessionId
+      ) {
+        session.revokedAt = revokedAt;
+        session.revokedReason = reason;
+      }
+    }
+  }
+
+  public async createAuthToken(input: {
+    userId: string;
+    type: AuthTokenType;
+    tokenHash: string;
+    expiresAt: Date;
+  }): Promise<StoredAuthTokenRecord> {
+    const record: StoredAuthTokenRecord = {
+      id: crypto.randomUUID(),
+      userId: input.userId,
+      type: input.type,
+      tokenHash: input.tokenHash,
+      expiresAt: input.expiresAt,
+      usedAt: null,
+      createdAt: new Date(),
+    };
+    this.tokens.set(record.id, record);
+    return { ...record };
+  }
+
+  public async invalidateUnusedAuthTokens(
+    userId: string,
+    type: AuthTokenType,
+    usedAt = new Date(),
+  ): Promise<void> {
+    for (const token of this.tokens.values()) {
+      if (token.userId === userId && token.type === type && token.usedAt === null) {
+        token.usedAt = usedAt;
+      }
+    }
+  }
+
+  public async findAuthTokenByHash(
+    tokenHash: string,
+    type: AuthTokenType,
+  ): Promise<StoredAuthTokenRecord | null> {
+    for (const token of this.tokens.values()) {
+      if (token.tokenHash === tokenHash && token.type === type) {
+        return { ...token };
+      }
+    }
+    return null;
+  }
+
+  public async markAuthTokenUsed(tokenId: string, usedAt = new Date()): Promise<void> {
+    const token = this.tokens.get(tokenId);
+    if (token) {
+      token.usedAt = usedAt;
+    }
+  }
+}

@@ -1,0 +1,152 @@
+import type {
+  AccountStatus,
+  AdminRole,
+  TeacherCapabilityStatus,
+  UserCapabilities,
+} from "@skillsphere/shared-types";
+import mongoose, { type HydratedDocument, type Model, Schema } from "mongoose";
+
+export interface UserDocument {
+  fullName: string;
+  email: string;
+  passwordHash: string;
+  capabilities: UserCapabilities;
+  teacherStatus: TeacherCapabilityStatus;
+  adminRole: AdminRole;
+  isEmailVerified: boolean;
+  emailVerifiedAt: Date | null;
+  status: AccountStatus;
+  failedLoginAttempts: number;
+  lockedUntil: Date | null;
+  headline: string;
+  bio: string;
+  timezone: string;
+  preferredLanguage: string;
+  avatarUrl: string | null;
+  lastLoginAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type HydratedUserDocument = HydratedDocument<UserDocument>;
+
+const userSchema = new Schema<UserDocument>(
+  {
+    fullName: {
+      type: String,
+      required: true,
+      trim: true,
+      minlength: 2,
+      maxlength: 100,
+    },
+    email: {
+      type: String,
+      required: true,
+      trim: true,
+      lowercase: true,
+      maxlength: 254,
+      unique: true,
+    },
+    passwordHash: {
+      type: String,
+      required: true,
+      select: false,
+    },
+    capabilities: {
+      learner: { type: Boolean, default: true, required: true },
+      teacher: { type: Boolean, default: false, required: true },
+    },
+    teacherStatus: {
+      type: String,
+      enum: ["none", "pending", "changes_requested", "approved", "rejected"],
+      default: "none",
+      required: true,
+    },
+    adminRole: {
+      type: String,
+      enum: ["none", "admin", "super_admin"],
+      default: "none",
+      required: true,
+    },
+    isEmailVerified: {
+      type: Boolean,
+      default: false,
+      required: true,
+    },
+    emailVerifiedAt: {
+      type: Date,
+      default: null,
+    },
+    status: {
+      type: String,
+      enum: ["active", "suspended", "disabled"],
+      default: "active",
+      required: true,
+    },
+    failedLoginAttempts: {
+      type: Number,
+      default: 0,
+      min: 0,
+      select: false,
+    },
+    lockedUntil: {
+      type: Date,
+      default: null,
+      select: false,
+    },
+    headline: {
+      type: String,
+      trim: true,
+      maxlength: 140,
+      default: "",
+    },
+    bio: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+      default: "",
+    },
+    timezone: {
+      type: String,
+      trim: true,
+      maxlength: 64,
+      default: "UTC",
+    },
+    preferredLanguage: {
+      type: String,
+      trim: true,
+      maxlength: 16,
+      default: "en",
+    },
+    avatarUrl: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    lastLoginAt: {
+      type: Date,
+      default: null,
+    },
+  },
+  {
+    collection: "users",
+    timestamps: true,
+    toJSON: {
+      transform(_doc, ret) {
+        const cleaned = { ...ret } as Record<string, unknown>;
+        delete cleaned.passwordHash;
+        delete cleaned.failedLoginAttempts;
+        delete cleaned.lockedUntil;
+        delete cleaned.__v;
+        return cleaned;
+      },
+    },
+  },
+);
+
+userSchema.index({ status: 1, adminRole: 1 });
+userSchema.index({ teacherStatus: 1 });
+
+export const UserModel: Model<UserDocument> =
+  (mongoose.models.User as Model<UserDocument> | undefined) ??
+  mongoose.model<UserDocument>("User", userSchema);

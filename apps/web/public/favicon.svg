@@ -1,0 +1,19 @@
+<svg width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="skillsphereFav" x1="4" y1="4" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7C3AED" />
+      <stop offset="55%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#14B8A6" />
+    </linearGradient>
+  </defs>
+  <rect width="40" height="40" rx="10" fill="url(#skillsphereFav)" />
+  <circle cx="20" cy="20" r="10.5" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.92" />
+  <path
+    d="M14.5 20.5C14.5 17.4624 16.9624 15 20 15C22.4853 15 24.5 17.0147 24.5 19.5C24.5 21.9853 22.4853 24 20 24H15.5"
+    stroke="#FFFFFF"
+    stroke-width="2.2"
+    stroke-linecap="round"
+  />
+  <circle cx="25.5" cy="14.5" r="2" fill="#14B8A6" stroke="#FFFFFF" stroke-width="1.2" />
+</svg>
+

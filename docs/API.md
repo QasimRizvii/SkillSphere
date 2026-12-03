@@ -1,0 +1,123 @@
+# API Specification — SkillSphere AI
+
+## 1. API Versioning
+
+All core backend HTTP endpoints are versioned under the `/api/v1` prefix (`API_V1_PREFIX` exported from `@skillsphere/api-contracts`).
+
+## 2. Standard Response Envelope
+
+All responses follow the `ApiResponse<TData, TMeta>` structure from `@skillsphere/shared-types`:
+
+### Success Response
+
+```json
+{
+  "success": true,
+  "message": "SkillSphere AI API is healthy",
+  "data": {},
+  "timestamp": "2026-12-01T05:30:00.000Z",
+  "requestId": "uuid"
+}
+```
+
+### Error Response
+
+```json
+{
+  "success": false,
+  "message": "Route GET /api/v1/unknown not found",
+  "data": null,
+  "error": {
+    "code": "ROUTE_NOT_FOUND",
+    "message": "Route GET /api/v1/unknown not found",
+    "details": []
+  },
+  "timestamp": "2026-12-01T05:30:00.000Z",
+  "requestId": "uuid"
+}
+```
+
+## 3. Health Endpoints (Implemented in M0)
+
+### `GET /api/v1/health`
+
+- **Purpose:** Reports live Express API runtime health.
+- **Status Codes:** `200 OK`
+- **Data:** `service`, `status`, `environment`, `version`, `uptimeSeconds`
+
+### `GET /api/v1/health/database`
+
+- **Purpose:** Performs a real MongoDB `ping()` when connected and reports connection state and latency.
+- **Status Codes:**
+  - `200 OK` when MongoDB is connected and ping succeeds (`status: "healthy"`)
+  - `503 Service Unavailable` when MongoDB is disconnected or unreachable (`status: "unhealthy"`, `error.code: "DATABASE_UNAVAILABLE"`)
+
+### Python AI Service (`apps/ai-service`) — `GET /health`
+
+- **Purpose:** Reports FastAPI service runtime status and whether an external AI provider is configured (`ai_provider_configured`).
+- **Status Codes:** `200 OK`
+
+## 4. Authentication & User Management Endpoints (Implemented in M2)
+
+### `/api/v1/auth`
+
+| Method   | Path                               | Auth                          | Purpose                                                                                                                                                                                                                              |
+| -------- | ---------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST`   | `/api/v1/auth/register`            | Public (rate-limited)         | Registers user (`learner: true`, `teacher: false`, `adminRole: "none"`), hashes password with Argon2id, dispatches email verification token, sets HTTP-only refresh cookie, returns short-lived JWT access token + sanitized `user`. |
+| `POST`   | `/api/v1/auth/login`               | Public (rate-limited)         | Verifies credentials, enforces account lockout after 5 failed attempts, creates session, sets HTTP-only refresh cookie, returns JWT access token + `user`.                                                                           |
+| `POST`   | `/api/v1/auth/refresh`             | Refresh Cookie (rate-limited) | Validates & rotates HTTP-only refresh cookie; detects token reuse and revokes compromised session family.                                                                                                                            |
+| `POST`   | `/api/v1/auth/logout`              | Optional Bearer / Cookie      | Revokes current session and clears HTTP-only refresh cookie.                                                                                                                                                                         |
+| `POST`   | `/api/v1/auth/logout-all`          | Bearer JWT                    | Revokes all active sessions for the authenticated user and clears refresh cookie.                                                                                                                                                    |
+| `GET`    | `/api/v1/auth/me`                  | Bearer JWT                    | Returns current sanitized `user` profile.                                                                                                                                                                                            |
+| `GET`    | `/api/v1/auth/sessions`            | Bearer JWT                    | Lists active non-revoked sessions for the authenticated user.                                                                                                                                                                        |
+| `DELETE` | `/api/v1/auth/sessions/:sessionId` | Bearer JWT                    | Revokes a specific session owned by the authenticated user.                                                                                                                                                                          |
+| `POST`   | `/api/v1/auth/verify-email`        | Public (rate-limited)         | Consumes single-use hashed email verification token and sets `isEmailVerified: true`.                                                                                                                                                |
+| `POST`   | `/api/v1/auth/resend-verification` | Public (rate-limited)         | Issues a new verification token when unverified (generic `200` response prevents email enumeration).                                                                                                                                 |
+| `POST`   | `/api/v1/auth/forgot-password`     | Public (rate-limited)         | Issues a 30-minute single-use password reset token when account is active (generic `200` response prevents email enumeration).                                                                                                       |
+| `POST`   | `/api/v1/auth/reset-password`      | Public (rate-limited)         | Validates reset token, updates Argon2id password hash, marks token used, and revokes all active sessions.                                                                                                                            |
+
+### `/api/v1/users`
+
+| Method  | Path                               | Auth / RBAC                       | Purpose                                                                                                                                               |
+| ------- | ---------------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`   | `/api/v1/users/me`                 | Bearer JWT                        | Returns authenticated user's sanitized profile.                                                                                                       |
+| `PATCH` | `/api/v1/users/me`                 | Bearer JWT                        | Updates allowed profile fields (`fullName`, `headline`, `bio`, `timezone`, `preferredLanguage`, `avatarUrl`). Strictly rejects privilege/role fields. |
+| `POST`  | `/api/v1/users/me/change-password` | Bearer JWT                        | Verifies current password, updates Argon2id hash, and revokes other active sessions.                                                                  |
+| `GET`   | `/api/v1/users/teacher-check`      | Bearer JWT + `teacher` capability | Verifies `capabilities.teacher` enforcement (`403 FORBIDDEN_CAPABILITY` otherwise).                                                                   |
+| `GET`   | `/api/v1/users/admin-check`        | Bearer JWT + `admin` role         | Verifies isolated `adminRole` enforcement (`403 ADMIN_REQUIRED` otherwise).                                                                           |
+
+### `/api/v1/teacher-applications` (Implemented in M3)
+
+| Method   | Path                                                     | Auth / RBAC              | Purpose                                                                                              |
+| -------- | -------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/teacher-applications/me`                        | Bearer JWT               | Returns the authenticated user's teacher application (if any) and verified teacher profile (if any). |
+| `PUT`    | `/api/v1/teacher-applications/me`                        | Bearer JWT (verified)    | Creates or updates draft/changes-requested teacher application details.                              |
+| `POST`   | `/api/v1/teacher-applications/me/documents`              | Bearer JWT (verified)    | Uploads a verification document (`.pdf`, `.png`, `.jpg`/`.jpeg`, max 5 MB, max 5 docs).              |
+| `DELETE` | `/api/v1/teacher-applications/me/documents/:documentId`  | Bearer JWT (verified)    | Removes an uploaded verification document while editable (`draft` or `changes_requested`).           |
+| `POST`   | `/api/v1/teacher-applications/me/submit`                 | Bearer JWT (verified)    | Submits completed application (requires qualifications/experience and >= 1 document). Locks editing. |
+| `GET`    | `/api/v1/teacher-applications/:id/documents/:documentId` | Bearer JWT (Owner/Admin) | Streams private verification document with `Content-Disposition: attachment` and `nosniff`.          |
+
+### `/api/v1/teachers` (Implemented in M3)
+
+| Method | Path                               | Auth / RBAC                       | Purpose                                                       |
+| ------ | ---------------------------------- | --------------------------------- | ------------------------------------------------------------- |
+| `GET`  | `/api/v1/teachers/me/profile`      | Bearer JWT + `teacher` capability | Returns the authenticated approved educator's profile record. |
+| `GET`  | `/api/v1/teachers/:userId/profile` | Public                            | Returns a verified educator's public profile record.          |
+
+### `/api/v1/admin/teacher-applications` (Implemented in M3)
+
+| Method | Path                                            | Auth / RBAC               | Purpose                                                                                                         |
+| ------ | ----------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/api/v1/admin/teacher-applications`            | Bearer JWT + `admin` role | Paginated, searchable, status-filtered list of teacher applications.                                            |
+| `GET`  | `/api/v1/admin/teacher-applications/:id`        | Bearer JWT + `admin` role | Returns full teacher application detail and associated teacher profile (if approved).                           |
+| `POST` | `/api/v1/admin/teacher-applications/:id/review` | Bearer JWT + `admin` role | Executes `start_review`, `approve`, `request_changes`, or `reject` with mandatory notes for feedback/rejection. |
+
+## 5. Planned Route Modules (M4+)
+
+The following modules remain planned for future milestones and are **not implemented in M3**:
+
+- `/api/v1/courses` & `/api/v1/lessons` — Course catalog, publishing, content (M4+)
+- `/api/v1/enrollments` & `/api/v1/progress` — Course enrollment and tracking (M5+)
+- `/api/v1/ai` — Orchestration proxies to Python AI service (M6+)
+- `/api/v1/bookings` — Live class bookings (M7+)
+- `/api/v1/payments` & `/api/v1/payouts` — Checkout and educator payouts (M8+)

@@ -1,0 +1,154 @@
+import { lazy, Suspense } from "react";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { MainLayout } from "@/components/layout/MainLayout";
+import { LandingPage } from "@/pages/public/LandingPage";
+import { LoadingPage } from "@/pages/public/LoadingPage";
+import { NotFoundPage } from "@/pages/public/NotFoundPage";
+import { GuestOnlyRoute } from "@/routes/GuestOnlyRoute";
+import { ProtectedRoute } from "@/routes/ProtectedRoute";
+
+const AboutPage = lazy(() =>
+  import("@/pages/public/AboutPage").then((m) => ({ default: m.AboutPage })),
+);
+const ContactPage = lazy(() =>
+  import("@/pages/public/ContactPage").then((m) => ({ default: m.ContactPage })),
+);
+const CoursesPage = lazy(() =>
+  import("@/pages/public/CoursesPage").then((m) => ({ default: m.CoursesPage })),
+);
+const FaqPage = lazy(() => import("@/pages/public/FaqPage").then((m) => ({ default: m.FaqPage })));
+const HowItWorksPage = lazy(() =>
+  import("@/pages/public/HowItWorksPage").then((m) => ({ default: m.HowItWorksPage })),
+);
+const PricingPage = lazy(() =>
+  import("@/pages/public/PricingPage").then((m) => ({ default: m.PricingPage })),
+);
+const TeachPage = lazy(() =>
+  import("@/pages/public/TeachPage").then((m) => ({ default: m.TeachPage })),
+);
+const LoginPage = lazy(() =>
+  import("@/pages/auth/LoginPage").then((m) => ({ default: m.LoginPage })),
+);
+const RegisterPage = lazy(() =>
+  import("@/pages/auth/RegisterPage").then((m) => ({ default: m.RegisterPage })),
+);
+const ForgotPasswordPage = lazy(() =>
+  import("@/pages/auth/ForgotPasswordPage").then((m) => ({ default: m.ForgotPasswordPage })),
+);
+const ResetPasswordPage = lazy(() =>
+  import("@/pages/auth/ResetPasswordPage").then((m) => ({ default: m.ResetPasswordPage })),
+);
+const VerifyEmailPage = lazy(() =>
+  import("@/pages/auth/VerifyEmailPage").then((m) => ({ default: m.VerifyEmailPage })),
+);
+const DashboardPage = lazy(() =>
+  import("@/pages/learner/DashboardPage").then((m) => ({ default: m.DashboardPage })),
+);
+const ProfilePage = lazy(() =>
+  import("@/pages/learner/ProfilePage").then((m) => ({ default: m.ProfilePage })),
+);
+const TeacherApplicationPage = lazy(() =>
+  import("@/pages/teacher/TeacherApplicationPage").then((m) => ({
+    default: m.TeacherApplicationPage,
+  })),
+);
+const TeacherDashboardPage = lazy(() =>
+  import("@/pages/teacher/TeacherDashboardPage").then((m) => ({
+    default: m.TeacherDashboardPage,
+  })),
+);
+const AdminTeacherApplicationsPage = lazy(() =>
+  import("@/pages/admin/AdminTeacherApplicationsPage").then((m) => ({
+    default: m.AdminTeacherApplicationsPage,
+  })),
+);
+
+export function AppRoutes() {
+  return (
+    <MainLayout>
+      <Suspense fallback={<LoadingPage />}>
+        <Routes>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/about" element={<AboutPage />} />
+          <Route path="/how-it-works" element={<HowItWorksPage />} />
+          <Route path="/courses" element={<CoursesPage />} />
+          <Route path="/teach" element={<TeachPage />} />
+          <Route path="/pricing" element={<PricingPage />} />
+          <Route path="/faq" element={<FaqPage />} />
+          <Route path="/contact" element={<ContactPage />} />
+
+          <Route
+            path="/login"
+            element={
+              <GuestOnlyRoute>
+                <LoginPage />
+              </GuestOnlyRoute>
+            }
+          />
+          <Route
+            path="/register"
+            element={
+              <GuestOnlyRoute>
+                <RegisterPage />
+              </GuestOnlyRoute>
+            }
+          />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
+
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute>
+                <DashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/profile"
+            element={
+              <ProtectedRoute>
+                <ProfilePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/teach/apply"
+            element={
+              <ProtectedRoute>
+                <TeacherApplicationPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/teacher/dashboard"
+            element={
+              <ProtectedRoute requiredCapability="teacher">
+                <TeacherDashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/teacher-applications"
+            element={
+              <ProtectedRoute requireAdmin>
+                <AdminTeacherApplicationsPage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </Suspense>
+    </MainLayout>
+  );
+}
+
+export function AppRouter() {
+  return (
+    <BrowserRouter>
+      <AppRoutes />
+    </BrowserRouter>
+  );
+}

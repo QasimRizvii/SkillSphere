@@ -1,0 +1,58 @@
+import type { ReactNode } from "react";
+import { Navigate, useLocation } from "react-router-dom";
+import type { AccountCapability } from "@skillsphere/shared-types";
+import { ShieldAlert } from "lucide-react";
+import { LinkButton } from "@/components/ui/Button";
+import { Container } from "@/components/ui/Container";
+import { LoadingPage } from "@/pages/public/LoadingPage";
+import { useAuthStore } from "@/store/authStore";
+
+interface ProtectedRouteProps {
+  children: ReactNode;
+  requiredCapability?: AccountCapability;
+  requireAdmin?: boolean;
+}
+
+export function ProtectedRoute({
+  children,
+  requiredCapability,
+  requireAdmin = false,
+}: ProtectedRouteProps) {
+  const location = useLocation();
+  const user = useAuthStore((state) => state.user);
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const isInitialized = useAuthStore((state) => state.isInitialized);
+
+  if (!isInitialized) {
+    return <LoadingPage />;
+  }
+
+  if (!user || !accessToken) {
+    return <Navigate to="/login" replace state={{ from: location }} />;
+  }
+
+  const missingCapability = requiredCapability && !user.capabilities[requiredCapability];
+  const missingAdmin =
+    requireAdmin && user.adminRole !== "admin" && user.adminRole !== "super_admin";
+
+  if (missingCapability || missingAdmin) {
+    return (
+      <Container className="flex min-h-[60vh] max-w-lg flex-col items-center justify-center py-16 text-center">
+        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-red-50 text-red-600">
+          <ShieldAlert className="h-6 w-6" aria-hidden="true" />
+        </div>
+        <h1 className="mt-4 text-2xl font-bold text-text-main">Access Restricted</h1>
+        <p className="mt-2 text-sm text-text-secondary">
+          Your current account permissions do not allow access to this section.
+        </p>
+        <div className="mt-6">
+          <LinkButton to="/dashboard" variant="primary">
+            Return to Dashboard
+          </LinkButton>
+        </div>
+      </Container>
+    );
+  }
+
+  return <>{children}</>;
+}
