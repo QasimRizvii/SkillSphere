@@ -48,6 +48,13 @@ const envSchema = z.object({
     .trim()
     .min(16)
     .default("dev_only_internal_ai_service_secret_min_32_chars"),
+  LIVE_VIDEO_PROVIDER: z.enum(["sandbox", "jitsi", "livekit", "daily"]).default("sandbox"),
+  LIVE_VIDEO_BASE_URL: z.string().url().default("https://meet.skillsphere.local"),
+  LIVE_VIDEO_ROOM_SECRET: z
+    .string()
+    .trim()
+    .min(16)
+    .default("dev_only_live_video_room_signing_secret_32"),
   JWT_ACCESS_SECRET: secretSchema("JWT_ACCESS_SECRET"),
   JWT_REFRESH_SECRET: secretSchema("JWT_REFRESH_SECRET"),
   SESSION_SECRET: secretSchema("SESSION_SECRET"),
@@ -73,6 +80,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     effectiveEnv.JWT_REFRESH_SECRET ||= `${TEST_ONLY_SECRET_FALLBACK}_refresh`;
     effectiveEnv.SESSION_SECRET ||= `${TEST_ONLY_SECRET_FALLBACK}_session`;
     effectiveEnv.AI_SERVICE_INTERNAL_SECRET ||= `${TEST_ONLY_SECRET_FALLBACK}_ai_internal`;
+    effectiveEnv.LIVE_VIDEO_ROOM_SECRET ||= `${TEST_ONLY_SECRET_FALLBACK}_live_video`;
   }
 
   const parsed = envSchema.safeParse(effectiveEnv);

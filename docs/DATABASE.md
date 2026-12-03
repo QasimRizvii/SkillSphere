@@ -127,17 +127,33 @@ Implemented in `apps/api/src/database/mongo.ts`:
 
 Note: `users` also stores `subscriptionTier: "free" | "pro"` (default `"free"`) for server-side AI quota policy enforcement.
 
-## 4. Planned Collection Architecture (M7+)
+### `liveSessions` (`apps/api/src/database/models/liveSession.model.ts`, M7)
 
-| Collection      | Purpose                                                                     | Main Relationships                                                            |
-| --------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `bookings`      | Scheduled 1:1 or group live class reservations and session links            | Links `users` (`learnerId`, `teacherId`), optional `courseId` and `paymentId` |
-| `payments`      | Payment gateway transactions, currency, gross/net amounts, idempotency keys | Links `users` (`payerId`), `enrollments`/`bookings`                           |
-| `payouts`       | Teacher earnings settlements, platform fees, payout status                  | Many-to-one with `users` (`teacherId`), aggregates `payments`                 |
-| `reviews`       | Learner ratings and feedback on courses and teachers                        | Links `users` (`reviewerId`), `courses` (`courseId`) or `teacherProfiles`     |
-| `conversations` | Direct/group messaging threads and AI tutor chat sessions                   | References participant `users` (`participantIds`)                             |
-| `messages`      | Individual chat messages within conversations                               | Many-to-one with `conversations` (`conversationId`) and `users` (`senderId`)  |
-| `notifications` | In-app and multi-channel notification delivery records                      | Many-to-one with `users` (`recipientId`)                                      |
+- **Fields:** `teacherId` (`ref: "User"`), `courseId` (nullable `ref: "Course"`), `title`, `description`, `scheduledStartAt`, `durationMinutes`, `maxSeats`, `registeredCount`, `accessMode` (`enrolled_only | public_free`), `status` (`scheduled | live | ended | cancelled`), `providerName`, `externalRoomId`, `joinUrl` (`select: false`), `recordingUrl`, embedded `attendees` (`userId`, `registeredAt`, `joinedAt`, `leftAt`, `status`), timestamps.
+- **Indexes:** `{ status: 1, scheduledStartAt: 1 }`, `{ teacherId: 1, scheduledStartAt: -1 }`, `{ courseId: 1, scheduledStartAt: 1 }`.
+
+### `conversations` & `messages` (`apps/api/src/database/models/conversation.model.ts`, `message.model.ts`, M7)
+
+- **Fields (`conversations`):** `participantIds`, `participantKey` (`unique: true`), `courseId`, `lastMessageAt`, `lastMessagePreview`, `unreadCounts` (Map), timestamps.
+- **Fields (`messages`):** `conversationId` (`ref: "Conversation"`), `senderId` (`ref: "User"`), `body`, `readBy`, `isDeleted`, timestamps.
+- **Indexes:** `{ conversationId: 1, createdAt: -1 }`.
+
+### `courseDiscussions` & `reviews` (`apps/api/src/database/models/courseDiscussion.model.ts`, `review.model.ts`, M7)
+
+- **Fields (`courseDiscussions`):** `courseId`, `lessonId`, `authorId`, `authorRoleBadge`, `title`, `body`, `isPinned`, `isLocked`, `isHidden`, embedded `replies`, timestamps. Index: `{ courseId: 1, isPinned: -1, updatedAt: -1 }`.
+- **Fields (`reviews`):** `courseId`, `userId`, `rating` (`1..5`), `title`, `comment`, `isHidden`, timestamps. Unique compound index: `{ courseId: 1, userId: 1 }`.
+
+### `notifications` & `communityReports` (`apps/api/src/database/models/notification.model.ts`, `communityReport.model.ts`, M7)
+
+- **Fields (`notifications`):** `userId`, `type`, `title`, `body`, `link`, `isRead`, timestamps. Index: `{ userId: 1, isRead: 1, createdAt: -1 }`.
+- **Fields (`communityReports`):** `reporterId`, `targetType` (`message | discussion | review`), `targetId`, `reason`, `details`, `status` (`open | resolved | dismissed`), `resolvedBy`, `resolutionNotes`, timestamps. Index: `{ status: 1, createdAt: -1 }`.
+
+## 4. Planned Collection Architecture (M8+)
+
+| Collection | Purpose                                                                     | Main Relationships                                  |
+| ---------- | --------------------------------------------------------------------------- | --------------------------------------------------- |
+| `payments` | Payment gateway transactions, currency, gross/net amounts, idempotency keys | Links `users` (`payerId`), `enrollments`/`bookings` |
+| `payouts`  | Teacher earnings settlements, platform fees, payout status                  | Many-to-one with `users` (`teacherId`), `payments`  |
 
 ## 5. Indexing & Consistency Strategy
 

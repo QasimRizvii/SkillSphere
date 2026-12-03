@@ -1,12 +1,13 @@
 import http from "node:http";
-import { createApp } from "./app.js";
+import { createAppWithRealtime } from "./app.js";
 import { env } from "./config/env.js";
 import { logger } from "./config/logger.js";
 import { connectToDatabase, disconnectFromDatabase } from "./database/mongo.js";
 
 async function bootstrap(): Promise<void> {
-  const app = createApp();
+  const { app, attachRealtime } = createAppWithRealtime();
   const server = http.createServer(app);
+  attachRealtime(server);
 
   await connectToDatabase();
 

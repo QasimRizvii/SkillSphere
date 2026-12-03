@@ -1,3 +1,4 @@
+import type { Server as HttpServer } from "node:http";
 import { API_V1_PREFIX } from "@skillsphere/api-contracts";
 import cookieParser from "cookie-parser";
 import cors from "cors";
@@ -5,25 +6,26 @@ import express, { type Express, type RequestHandler } from "express";
 import helmet from "helmet";
 import { corsOptions } from "./config/cors.js";
 import { env } from "./config/env.js";
+import {
+  ConfigurableLiveRoomProvider,
+  type LiveRoomProvider,
+} from "./integrations/liveVideo/liveRoomProvider.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { notFoundHandler } from "./middleware/notFound.js";
 import { apiRateLimiter } from "./middleware/rateLimiter.js";
 import { attachRequestId, requestLogger } from "./middleware/requestLogger.js";
+import { type IAiServiceClient, HttpAiServiceClient } from "./modules/ai/ai.client.js";
+import { type IAiRepository, MongoAiRepository } from "./modules/ai/ai.repository.js";
 import {
   type AuthNotificationSender,
   LoggingAuthNotificationSender,
 } from "./modules/auth/auth.mailer.js";
-import { type IAiServiceClient, HttpAiServiceClient } from "./modules/ai/ai.client.js";
-import { type IAiRepository, MongoAiRepository } from "./modules/ai/ai.repository.js";
-import {
-  type IAiServiceClient,
-  HttpAiServiceClient,
-} from "./modules/ai/ai.client.js";
-import {
-  type IAiRepository,
-  MongoAiRepository,
-} from "./modules/ai/ai.repository.js";
 import { type IAuthRepository, MongoAuthRepository } from "./modules/auth/auth.repository.js";
+import {
+  type ICommunityRepository,
+  MongoCommunityRepository,
+} from "./modules/community/community.repository.js";
+import type { CommunityService } from "./modules/community/community.service.js";
 import {
   type ICourseRepository,
   MongoCourseRepository,
@@ -37,6 +39,7 @@ import {
   type ITeacherRepository,
   MongoTeacherRepository,
 } from "./modules/teachers/teacher.repository.js";
+import { MutableRealtimeGateway } from "./sockets/realtime.js";
 import {
   type DocumentStorageProvider,
   LocalCourseMediaStorage,
@@ -53,11 +56,18 @@ export interface CreateAppOptions {
   learningRepository?: ILearningRepository;
   aiRepository?: IAiRepository;
   aiClient?: IAiServiceClient;
+  communityRepository?: ICommunityRepository;
+  liveRoomProvider?: LiveRoomProvider;
+  realtimeGateway?: MutableRealtimeGateway;
   authLimiter?: RequestHandler;
   aiLimiter?: RequestHandler;
 }
 
-export function createApp(options: CreateAppOptions = {}): Express {
+export function createAppWithRealtime(options: CreateAppOptions = {}): {
+  app: Express;
+  attachRealtime: (server: HttpServer) => void;
+  realtimeGateway: MutableRealtimeGateway;
+} {
   const app = express();
 
   app.disable("x-powered-by");
@@ -82,6 +92,11 @@ export function createApp(options: CreateAppOptions = {}): Express {
     options.learningRepository ?? new MongoLearningRepository(courseRepository);
   const aiRepository = options.aiRepository ?? new MongoAiRepository();
   const aiClient = options.aiClient ?? new HttpAiServiceClient();
+  const communityRepository =
+    options.communityRepository ?? new MongoCommunityRepository(authRepository, courseRepository);
+  const liveRoomProvider = options.liveRoomProvider ?? new ConfigurableLiveRoomProvider();
+  const realtimeGateway = options.realtimeGateway ?? new MutableRealtimeGateway();
+  let communityServiceRef: CommunityService | null = null;
 
   app.use(
     API_V1_PREFIX,
@@ -95,6 +110,12 @@ export function createApp(options: CreateAppOptions = {}): Express {
       learningRepository,
       aiRepository,
       aiClient,
+      communityRepository,
+      liveRoomProvider,
+      realtimeGateway,
+      onCommunityServiceReady: (service) => {
+        communityServiceRef = service;
+      },
       authLimiter: options.authLimiter,
       aiLimiter: options.aiLimiter,
     }),
@@ -103,5 +124,24 @@ export function createApp(options: CreateAppOptions = {}): Express {
   app.use(notFoundHandler);
   app.use(errorHandler);
 
-  return app;
+  const attachRealtime = (httpServer: HttpServer) => {
+    realtimeGateway.attach(httpServer, {
+      authRepository,
+      communityRepository,
+      courseRepository,
+      learningRepository,
+      onSendMessage: async (userId, conversationId, body) => {
+        if (!communityServiceRef) {
+          throw new Error("Community service unavailable");
+        }
+        return communityServiceRef.sendMessage(userId, conversationId, { body });
+      },
+    });
+  };
+
+  return { app, attachRealtime, realtimeGateway };
+}
+
+export function createApp(options: CreateAppOptions = {}): Express {
+  return createAppWithRealtime(options).app;
 }

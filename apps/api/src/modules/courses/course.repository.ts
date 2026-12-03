@@ -288,6 +288,12 @@ export interface ICourseRepository {
   listTeacherCourses(teacherId: string): Promise<StoredCourseRecord[]>;
   listAdminCourses(query: AdminCoursesQuery): Promise<PaginatedResult<CourseSummaryDto>>;
 
+  updateCourseRatingStats(
+    courseId: string,
+    ratingAverage: number,
+    ratingCount: number,
+  ): Promise<void>;
+
   getCourseReviewSummary(
     courseId: string,
     ratingAverage: number,
@@ -706,6 +712,20 @@ export class MongoCourseRepository implements ICourseRepository {
     };
   }
 
+  public async updateCourseRatingStats(
+    courseId: string,
+    ratingAverage: number,
+    ratingCount: number,
+  ): Promise<void> {
+    if (!isObjectIdString(courseId)) return;
+    await CourseModel.findByIdAndUpdate(courseId, {
+      $set: {
+        ratingAverage,
+        ratingCount,
+      },
+    });
+  }
+
   public async getCourseReviewSummary(
     courseId: string,
     ratingAverage: number,
@@ -719,7 +739,7 @@ export class MongoCourseRepository implements ICourseRepository {
 
       const rawReviews = await db
         .collection("reviews")
-        .find({ courseId: new mongoose.Types.ObjectId(courseId) })
+        .find({ courseId: new mongoose.Types.ObjectId(courseId), isHidden: { $ne: true } })
         .sort({ createdAt: -1 })
         .limit(5)
         .toArray();
@@ -1229,6 +1249,18 @@ export class InMemoryCourseRepository implements ICourseRepository {
         hasPreviousPage: query.page > 1 && totalPages > 0,
       },
     };
+  }
+
+  public async updateCourseRatingStats(
+    courseId: string,
+    ratingAverage: number,
+    ratingCount: number,
+  ): Promise<void> {
+    const existing = this.courses.get(courseId);
+    if (!existing) return;
+    existing.ratingAverage = ratingAverage;
+    existing.ratingCount = ratingCount;
+    existing.updatedAt = new Date();
   }
 
   public async getCourseReviewSummary(

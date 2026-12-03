@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type {
   CategoryDto,
+  CommunityReportDto,
   CourseDetailDto,
   CourseModerationAction,
   CourseReportDto,
@@ -26,6 +27,10 @@ import { Input, Textarea } from "@/components/ui/FormControls";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { ApiClientError } from "@/services/apiClient";
 import {
+  listAdminCommunityReports,
+  resolveAdminCommunityReport,
+} from "@/services/communityService";
+import {
   createAdminCategory,
   getAdminCourseDetail,
   listAdminCategories,
@@ -36,7 +41,7 @@ import {
   updateAdminCategory,
 } from "@/services/courseService";
 
-type AdminTab = "courses" | "categories" | "reports";
+type AdminTab = "courses" | "categories" | "reports" | "community";
 
 const COURSE_FILTER_STATUSES: Array<{ value: "all" | CourseStatus; label: string }> = [
   { value: "pending_review", label: "Pending Review" },
@@ -61,6 +66,7 @@ export function AdminCoursesPage() {
   const [catDescription, setCatDescription] = useState("");
 
   const [reports, setReports] = useState<CourseReportDto[]>([]);
+  const [communityReports, setCommunityReports] = useState<CommunityReportDto[]>([]);
   const [resolutionNotes, setResolutionNotes] = useState("");
 
   const [notice, setNotice] = useState<string | null>(null);
@@ -102,11 +108,20 @@ export function AdminCoursesPage() {
     }
   }, []);
 
+  const loadCommunityReports = useCallback(async () => {
+    try {
+      setCommunityReports(await listAdminCommunityReports());
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Failed to load community reports.");
+    }
+  }, []);
+
   useEffect(() => {
     if (activeTab === "courses") void loadCourses();
     else if (activeTab === "categories") void loadCategories();
+    else if (activeTab === "community") void loadCommunityReports();
     else void loadReports();
-  }, [activeTab, loadCategories, loadCourses, loadReports]);
+  }, [activeTab, loadCategories, loadCommunityReports, loadCourses, loadReports]);
 
   const handleSelectCourse = async (courseId: string) => {
     setError(null);
@@ -202,6 +217,28 @@ export function AdminCoursesPage() {
     }
   };
 
+  const handleResolveCommunityReport = async (
+    reportId: string,
+    action: "hide_target" | "resolve" | "dismiss",
+  ) => {
+    setError(null);
+    setNotice(null);
+    setIsBusy(true);
+    try {
+      await resolveAdminCommunityReport(reportId, {
+        action,
+        resolutionNotes: resolutionNotes.trim() || `Action: ${action}`,
+      });
+      setResolutionNotes("");
+      setNotice(`Community report action "${action}" applied.`);
+      await loadCommunityReports();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Could not update community report.");
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
   return (
     <div className="bg-surface-bg py-10 sm:py-14">
       <PageMeta
@@ -225,6 +262,7 @@ export function AdminCoursesPage() {
               onClick={() => {
                 if (activeTab === "courses") void loadCourses();
                 else if (activeTab === "categories") void loadCategories();
+                else if (activeTab === "community") void loadCommunityReports();
                 else void loadReports();
               }}
             >
@@ -279,6 +317,20 @@ export function AdminCoursesPage() {
           >
             <Flag className="h-3.5 w-3.5" />
             Reported Content
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "community"}
+            onClick={() => setActiveTab("community")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition ${
+              activeTab === "community"
+                ? "bg-brand-primary text-white"
+                : "border border-border-subtle bg-surface-card text-text-secondary"
+            }`}
+          >
+            <ShieldAlert className="h-3.5 w-3.5" />
+            Community Reports
           </button>
         </div>
 
@@ -591,6 +643,73 @@ export function AdminCoursesPage() {
                           size="sm"
                           disabled={isBusy}
                           onClick={() => void handleResolveReport(report.id, "dismissed")}
+                        >
+                          Dismiss
+                        </Button>
+                      </div>
+                    ) : null}
+                  </CardContent>
+                </Card>
+              ))
+            )}
+          </div>
+        ) : null}
+
+        {activeTab === "community" ? (
+          <div className="mt-6 space-y-4">
+            <Textarea
+              label="Community Moderation Notes"
+              rows={2}
+              placeholder="Notes attached to the audit log..."
+              value={resolutionNotes}
+              onChange={(e) => setResolutionNotes(e.target.value)}
+            />
+            {communityReports.length === 0 ? (
+              <Card>
+                <CardContent>
+                  <p className="text-sm text-text-secondary">
+                    No reported reviews, discussions, or messages.
+                  </p>
+                </CardContent>
+              </Card>
+            ) : (
+              communityReports.map((report) => (
+                <Card key={report.id}>
+                  <CardContent className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Badge tone="violet">{report.targetType}</Badge>
+                        <p className="text-sm font-bold text-text-main">{report.reason}</p>
+                        <Badge tone={report.status === "open" ? "amber" : "teal"}>
+                          {report.status}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-xs text-text-secondary">
+                        Target ID: {report.targetId} • Reporter: {report.reporterId}
+                      </p>
+                      {report.details ? (
+                        <p className="mt-1 text-sm text-text-main">{report.details}</p>
+                      ) : null}
+                    </div>
+                    {report.status === "open" ? (
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void handleResolveCommunityReport(report.id, "hide_target")
+                          }
+                        >
+                          Hide Content &amp; Resolve
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => void handleResolveCommunityReport(report.id, "dismiss")}
                         >
                           Dismiss
                         </Button>

@@ -67,4 +67,3 @@ export type ExplainTopicInput = z.infer<typeof explainTopicSchema>;
 export type AssessmentAssistInput = z.infer<typeof assessmentAssistSchema>;
 export type GenerateQuizDraftInput = z.infer<typeof generateQuizDraftSchema>;
 export type AiInsightsQuery = z.infer<typeof aiInsightsQuerySchema>;
-

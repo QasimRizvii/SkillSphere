@@ -1,13 +1,28 @@
 import { Router, type RequestHandler, type Router as ExpressRouter } from "express";
+import type { LiveRoomProvider } from "../integrations/liveVideo/liveRoomProvider.js";
 import {
   createAuthMiddleware,
   createOptionalAuthMiddleware,
 } from "../middleware/auth.middleware.js";
+import type { RealtimeEmitter } from "../sockets/realtime.js";
 import type { DocumentStorageProvider } from "../utils/documentStorage.js";
 import type { AuthNotificationSender } from "./auth/auth.mailer.js";
 import type { IAuthRepository } from "./auth/auth.repository.js";
 import { createAuthRouter } from "./auth/auth.routes.js";
 import { AuthService } from "./auth/auth.service.js";
+import { CommunityController } from "./community/community.controller.js";
+import type { ICommunityRepository } from "./community/community.repository.js";
+import {
+  createAdminCommunityReportsRouter,
+  createCommunityReportsRouter,
+  createConversationsRouter,
+  createCourseCommunityRouter,
+  createLiveSessionsRouter,
+  createNotificationsRouter,
+  createTeacherCourseAnnouncementsRouter,
+  createTeacherLiveSessionsRouter,
+} from "./community/community.routes.js";
+import { CommunityService } from "./community/community.service.js";
 import { CourseController } from "./courses/course.controller.js";
 import type { ICourseRepository } from "./courses/course.repository.js";
 import {
@@ -55,6 +70,10 @@ export interface ApiV1Dependencies {
   learningRepository: ILearningRepository;
   aiRepository: IAiRepository;
   aiClient: IAiServiceClient;
+  communityRepository: ICommunityRepository;
+  liveRoomProvider: LiveRoomProvider;
+  realtimeGateway: RealtimeEmitter;
+  onCommunityServiceReady?: (service: CommunityService) => void;
   authLimiter?: RequestHandler;
   aiLimiter?: RequestHandler;
 }
@@ -91,6 +110,16 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
     deps.learningRepository,
   );
   const aiController = new AiController(aiService);
+  const communityService = new CommunityService(
+    deps.communityRepository,
+    deps.authRepository,
+    deps.courseRepository,
+    deps.learningRepository,
+    deps.liveRoomProvider,
+    deps.realtimeGateway,
+  );
+  deps.onCommunityServiceReady?.(communityService);
+  const communityController = new CommunityController(communityService);
   const requireAuth = createAuthMiddleware(deps.authRepository);
   const optionalAuth = createOptionalAuthMiddleware(deps.authRepository);
 
@@ -222,6 +251,63 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
       controller: aiController,
       requireAuth,
       limiter: deps.aiLimiter,
+    }),
+  );
+  router.use(
+    "/live-sessions",
+    createLiveSessionsRouter({
+      controller: communityController,
+      requireAuth,
+      optionalAuth,
+    }),
+  );
+  router.use(
+    "/teacher/live-sessions",
+    createTeacherLiveSessionsRouter({
+      controller: communityController,
+      requireAuth,
+    }),
+  );
+  router.use(
+    "/conversations",
+    createConversationsRouter({
+      controller: communityController,
+      requireAuth,
+    }),
+  );
+  router.use(
+    "/courses",
+    createCourseCommunityRouter({
+      controller: communityController,
+      requireAuth,
+    }),
+  );
+  router.use(
+    "/teacher/courses",
+    createTeacherCourseAnnouncementsRouter({
+      controller: communityController,
+      requireAuth,
+    }),
+  );
+  router.use(
+    "/notifications",
+    createNotificationsRouter({
+      controller: communityController,
+      requireAuth,
+    }),
+  );
+  router.use(
+    "/community",
+    createCommunityReportsRouter({
+      controller: communityController,
+      requireAuth,
+    }),
+  );
+  router.use(
+    "/admin/community-reports",
+    createAdminCommunityReportsRouter({
+      controller: communityController,
+      requireAuth,
     }),
   );
 

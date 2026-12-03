@@ -58,6 +58,12 @@ const DashboardPage = lazy(() =>
 const AiHubPage = lazy(() =>
   import("@/pages/learner/AiHubPage").then((m) => ({ default: m.AiHubPage })),
 );
+const LiveClassesPage = lazy(() =>
+  import("@/pages/community/LiveClassesPage").then((m) => ({ default: m.LiveClassesPage })),
+);
+const MessagesPage = lazy(() =>
+  import("@/pages/community/MessagesPage").then((m) => ({ default: m.MessagesPage })),
+);
 const ProfilePage = lazy(() =>
   import("@/pages/learner/ProfilePage").then((m) => ({ default: m.ProfilePage })),
 );
@@ -140,6 +146,15 @@ export function AppRoutes() {
             element={
               <ProtectedRoute requiredCapability="learner">
                 <AiHubPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/live-classes" element={<LiveClassesPage />} />
+          <Route
+            path="/messages"
+            element={
+              <ProtectedRoute>
+                <MessagesPage />
               </ProtectedRoute>
             }
           />

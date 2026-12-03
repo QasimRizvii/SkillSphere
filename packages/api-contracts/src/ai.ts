@@ -40,4 +40,3 @@ export type AiRecommendationsApiResponse = ApiResponse<{
 }>;
 export type AiInsightsApiResponse = ApiResponse<AiInsightsPayloadDto>;
 export type AiGeneratedQuizDraftApiResponse = ApiResponse<{ draft: AiGeneratedQuizDraftDto }>;
-

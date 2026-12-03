@@ -8,6 +8,7 @@ import type {
   CertificateDto,
   CourseDetailDto,
   CourseLessonDto,
+  DiscussionThreadDto,
   EnrollmentDto,
   LessonProgressDto,
 } from "@skillsphere/shared-types";
@@ -19,8 +20,10 @@ import {
   ChevronRight,
   Clock,
   FileText,
+  Flag,
   HelpCircle,
   Lightbulb,
+  MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
   Play,
@@ -35,10 +38,17 @@ import { Badge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
-import { Input } from "@/components/ui/FormControls";
+import { Input, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
+import { useRealtimeSocket } from "@/hooks/useRealtimeSocket";
 import { ApiClientError } from "@/services/apiClient";
 import { requestAssessmentAssist, sendTutorMessage } from "@/services/aiService";
+import {
+  createCourseDiscussion,
+  listCourseDiscussions,
+  replyToCourseDiscussion,
+  submitCommunityReport,
+} from "@/services/communityService";
 import {
   getCoursePlayer,
   getLearnerAssessment,
@@ -75,6 +85,13 @@ export function CoursePlayerPage() {
   const [assistMap, setAssistMap] = useState<Record<string, AiAssessmentAssistDto>>({});
   const [assistBusyId, setAssistBusyId] = useState<string | null>(null);
 
+  const [discussionsOpen, setDiscussionsOpen] = useState(false);
+  const [threads, setThreads] = useState<DiscussionThreadDto[]>([]);
+  const [threadTitle, setThreadTitle] = useState("");
+  const [threadBody, setThreadBody] = useState("");
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [discussionBusy, setDiscussionBusy] = useState(false);
+
   const flatLessons = useMemo(() => {
     if (!course) return [];
     return [...course.sections]
@@ -105,6 +122,9 @@ export function CoursePlayerPage() {
       const firstLesson = payload.course.sections[0]?.lessons[0]?.lessonId ?? null;
       const resumeLesson = requestedLesson ?? payload.enrollment.lastLessonId ?? firstLesson;
       setActiveLessonId(resumeLesson);
+      listCourseDiscussions(payload.course.id)
+        .then(setThreads)
+        .catch(() => {});
     } catch (err) {
       setLoadError(
         err instanceof ApiClientError
@@ -119,6 +139,21 @@ export function CoursePlayerPage() {
   useEffect(() => {
     void loadPlayer();
   }, [loadPlayer]);
+
+  useRealtimeSocket({
+    onDiscussionNew: (payload) => {
+      const thread = (payload as { thread?: DiscussionThreadDto })?.thread;
+      if (thread && course && thread.courseId === course.id) {
+        setThreads((prev) => (prev.some((t) => t.id === thread.id) ? prev : [thread, ...prev]));
+      }
+    },
+    onDiscussionReply: (payload) => {
+      const thread = (payload as { thread?: DiscussionThreadDto })?.thread;
+      if (thread && course && thread.courseId === course.id) {
+        setThreads((prev) => prev.map((t) => (t.id === thread.id ? thread : t)));
+      }
+    },
+  });
 
   const activeIndex = flatLessons.findIndex((item) => item.lesson.lessonId === activeLessonId);
   const activeEntry = activeIndex >= 0 ? flatLessons[activeIndex]! : flatLessons[0];
@@ -216,6 +251,45 @@ export function CoursePlayerPage() {
       );
     } finally {
       setAssistBusyId(null);
+    }
+  };
+
+  const handleCreateDiscussion = async () => {
+    if (!course || !threadTitle.trim() || !threadBody.trim() || discussionBusy) return;
+    setActionError(null);
+    setDiscussionBusy(true);
+    try {
+      const created = await createCourseDiscussion(course.id, {
+        lessonId: activeLesson?.lessonId ?? null,
+        title: threadTitle.trim(),
+        body: threadBody.trim(),
+      });
+      setThreads((prev) => [created, ...prev]);
+      setThreadTitle("");
+      setThreadBody("");
+    } catch (err) {
+      setActionError(err instanceof ApiClientError ? err.message : "Could not post question.");
+    } finally {
+      setDiscussionBusy(false);
+    }
+  };
+
+  const handleReplyDiscussion = async (threadId: string) => {
+    const body = (replyDrafts[threadId] ?? "").trim();
+    if (!course || !body || discussionBusy) return;
+    setActionError(null);
+    setDiscussionBusy(true);
+    try {
+      const updated = await replyToCourseDiscussion(course.id, threadId, {
+        body,
+        isInstructorAnswer: false,
+      });
+      setThreads((prev) => prev.map((t) => (t.id === threadId ? updated : t)));
+      setReplyDrafts((prev) => ({ ...prev, [threadId]: "" }));
+    } catch (err) {
+      setActionError(err instanceof ApiClientError ? err.message : "Could not post reply.");
+    } finally {
+      setDiscussionBusy(false);
     }
   };
 
@@ -381,6 +455,15 @@ export function CoursePlayerPage() {
             >
               <Sparkles className="h-4 w-4" aria-hidden="true" />
               Ask SkillSphere AI
+            </Button>
+            <Button
+              type="button"
+              variant={discussionsOpen ? "primary" : "outline"}
+              size="sm"
+              onClick={() => setDiscussionsOpen((open) => !open)}
+            >
+              <MessageSquare className="h-4 w-4" aria-hidden="true" />
+              Q&amp;A Discussions ({threads.length})
             </Button>
             {enrollment.certificateNumber ? (
               <LinkButton
@@ -808,6 +891,136 @@ export function CoursePlayerPage() {
                   {aiBusy ? "Asking..." : "Ask"}
                 </Button>
               </div>
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {discussionsOpen ? (
+          <Card className="border-border-subtle bg-surface-card">
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between border-b border-border-subtle pb-3">
+                <h2 className="text-sm font-bold text-text-main">
+                  Course Q&amp;A &amp; Instructor Announcements
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setDiscussionsOpen(false)}
+                  className="text-xs font-semibold text-text-secondary hover:text-text-main"
+                >
+                  Close
+                </button>
+              </div>
+
+              <div className="space-y-3 rounded-xl border border-border-subtle bg-surface-bg p-4">
+                <Input
+                  label="Question or Topic Title"
+                  placeholder="Ask peers or the instructor about this lesson..."
+                  value={threadTitle}
+                  onChange={(e) => setThreadTitle(e.target.value)}
+                />
+                <Textarea
+                  label="Details"
+                  rows={2}
+                  placeholder="Include what you tried or where you got stuck..."
+                  value={threadBody}
+                  onChange={(e) => setThreadBody(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  disabled={discussionBusy}
+                  onClick={() => void handleCreateDiscussion()}
+                >
+                  Post Discussion Question
+                </Button>
+              </div>
+
+              {threads.length === 0 ? (
+                <p className="text-xs text-text-secondary">
+                  No discussions yet. Start the conversation for this course!
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {threads.map((thread) => (
+                    <div
+                      key={thread.id}
+                      className="space-y-3 rounded-xl border border-border-subtle bg-surface-bg p-4 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          {thread.isPinned ? <Badge tone="violet">Pinned</Badge> : null}
+                          <Badge
+                            tone={thread.authorRoleBadge === "instructor" ? "teal" : "neutral"}
+                          >
+                            {thread.authorRoleBadge}
+                          </Badge>
+                          <strong className="text-sm text-text-main">{thread.title}</strong>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void submitCommunityReport({
+                              targetType: "discussion",
+                              targetId: thread.id,
+                              reason: "Inappropriate discussion post",
+                              details: "Reported from course player",
+                            }).then(() => setNotice("Discussion reported for moderation review."));
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] text-text-secondary hover:text-text-main"
+                        >
+                          <Flag className="h-3 w-3" aria-hidden="true" />
+                          Report
+                        </button>
+                      </div>
+                      <p className="text-text-main">{thread.body}</p>
+
+                      {thread.replies.length > 0 ? (
+                        <ul className="space-y-2 border-l-2 border-brand-primary/30 pl-3">
+                          {thread.replies.map((reply) => (
+                            <li key={reply.replyId} className="space-y-0.5">
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-text-main">
+                                  {reply.authorName ?? "Member"}
+                                </span>
+                                {reply.isInstructorAnswer ? (
+                                  <Badge tone="teal">Instructor Answer</Badge>
+                                ) : null}
+                              </div>
+                              <p className="text-text-secondary">{reply.body}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+
+                      <div className="flex items-end gap-2 pt-1">
+                        <div className="flex-1">
+                          <Input
+                            label="Reply"
+                            placeholder="Write a helpful answer..."
+                            value={replyDrafts[thread.id] ?? ""}
+                            onChange={(e) =>
+                              setReplyDrafts((prev) => ({
+                                ...prev,
+                                [thread.id]: e.target.value,
+                              }))
+                            }
+                          />
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={discussionBusy}
+                          onClick={() => void handleReplyDiscussion(thread.id)}
+                        >
+                          Reply
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </CardContent>
           </Card>
         ) : null}

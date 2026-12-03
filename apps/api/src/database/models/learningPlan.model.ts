@@ -67,4 +67,3 @@ learningPlanSchema.index({ userId: 1, createdAt: -1 });
 export const LearningPlanModel: Model<LearningPlanDocument> =
   (mongoose.models.LearningPlan as Model<LearningPlanDocument> | undefined) ??
   mongoose.model<LearningPlanDocument>("LearningPlan", learningPlanSchema);
-

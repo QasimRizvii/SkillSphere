@@ -248,4 +248,3 @@ export class InMemoryAiRepository implements IAiRepository {
     return this.plans.filter((plan) => plan.userId === userId);
   }
 }
-

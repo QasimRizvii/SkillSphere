@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import type { CourseDetailDto, CourseReportReason } from "@skillsphere/shared-types";
+import type {
+  CourseDetailDto,
+  CourseReportReason,
+  CourseReviewDto,
+} from "@skillsphere/shared-types";
 import { createCourseReportSchema } from "@skillsphere/validation";
 import {
   Award,
@@ -13,6 +17,7 @@ import {
   Flag,
   Globe,
   Lock,
+  MessageSquare,
   Star,
 } from "lucide-react";
 import { PageMeta } from "@/components/common/PageMeta";
@@ -23,9 +28,14 @@ import { Badge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
-import { Select, Textarea } from "@/components/ui/FormControls";
+import { Input, Select, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { ApiClientError } from "@/services/apiClient";
+import {
+  listCourseReviews,
+  submitCommunityReport,
+  upsertCourseReview,
+} from "@/services/communityService";
 import { getPublicCourseDetail, reportCourse } from "@/services/courseService";
 import { enrollInCourse, listMyEnrollments } from "@/services/learningService";
 import { useAuthStore } from "@/store/authStore";
@@ -52,6 +62,14 @@ export function CourseDetailPage() {
   const [reportError, setReportError] = useState<string | null>(null);
   const [isSubmittingReport, setIsSubmittingReport] = useState(false);
 
+  const [reviews, setReviews] = useState<CourseReviewDto[]>([]);
+  const [reviewRating, setReviewRating] = useState("5");
+  const [reviewTitle, setReviewTitle] = useState("");
+  const [reviewComment, setReviewComment] = useState("");
+  const [reviewNotice, setReviewNotice] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [isSavingReview, setIsSavingReview] = useState(false);
+
   const loadCourse = useCallback(async () => {
     if (!slug) return;
     setIsLoading(true);
@@ -59,6 +77,9 @@ export function CourseDetailPage() {
     try {
       const data = await getPublicCourseDetail(slug);
       setCourse(data);
+      listCourseReviews(data.id)
+        .then((res) => setReviews(res.reviews))
+        .catch(() => {});
       const firstSection = data.sections[0];
       if (firstSection) {
         setExpandedSections({ [firstSection.sectionId]: true });
@@ -96,6 +117,38 @@ export function CourseDetailPage() {
       setEnrollError(err instanceof ApiClientError ? err.message : "Unable to enroll right now.");
     } finally {
       setIsEnrolling(false);
+    }
+  };
+
+  const handleSaveReview = async () => {
+    if (!course) return;
+    setReviewError(null);
+    setReviewNotice(null);
+    setIsSavingReview(true);
+    try {
+      const res = await upsertCourseReview(course.id, {
+        rating: Number(reviewRating),
+        title: reviewTitle.trim(),
+        comment: reviewComment.trim(),
+      });
+      setCourse((prev) =>
+        prev
+          ? {
+              ...prev,
+              ratingAverage: res.summary.ratingAverage,
+              ratingCount: res.summary.ratingCount,
+              reviewSummary: res.summary,
+            }
+          : prev,
+      );
+      setReviews((prev) => [res.review, ...prev.filter((r) => r.id !== res.review.id)]);
+      setReviewTitle("");
+      setReviewComment("");
+      setReviewNotice("Verified course review saved.");
+    } catch (err) {
+      setReviewError(err instanceof ApiClientError ? err.message : "Could not save review.");
+    } finally {
+      setIsSavingReview(false);
     }
   };
 
@@ -375,7 +428,7 @@ export function CourseDetailPage() {
 
             {/* Reviews Summary */}
             <Card>
-              <CardContent className="space-y-3">
+              <CardContent className="space-y-4">
                 <h2 className="text-lg font-bold text-text-main">Learner Reviews</h2>
                 <p className="text-sm text-text-secondary">
                   Average rating:{" "}
@@ -385,14 +438,80 @@ export function CourseDetailPage() {
                   ({course.reviewSummary.ratingCount} total review
                   {course.reviewSummary.ratingCount === 1 ? "" : "s"})
                 </p>
-                {course.reviewSummary.recentReviews.length === 0 ? (
+
+                {reviewNotice ? (
+                  <p role="status" className="text-xs font-medium text-teal-700">
+                    {reviewNotice}
+                  </p>
+                ) : null}
+                {reviewError ? (
+                  <p role="alert" className="text-xs font-medium text-red-600">
+                    {reviewError}
+                  </p>
+                ) : null}
+
+                {isEnrolled ? (
+                  <div className="space-y-3 rounded-xl border border-border-subtle bg-surface-bg p-4">
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-text-main">
+                      Write a Verified Review
+                    </h3>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <Select
+                        label="Rating"
+                        value={reviewRating}
+                        onChange={(e) => setReviewRating(e.target.value)}
+                      >
+                        <option value="5">5 - Excellent</option>
+                        <option value="4">4 - Good</option>
+                        <option value="3">3 - Average</option>
+                        <option value="2">2 - Fair</option>
+                        <option value="1">1 - Poor</option>
+                      </Select>
+                      <div className="sm:col-span-2">
+                        <Input
+                          label="Review Headline"
+                          placeholder="Clear practical examples"
+                          value={reviewTitle}
+                          onChange={(e) => setReviewTitle(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <Textarea
+                      label="Your Review"
+                      rows={3}
+                      placeholder="Share how this course helped you..."
+                      value={reviewComment}
+                      onChange={(e) => setReviewComment(e.target.value)}
+                    />
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      disabled={isSavingReview}
+                      onClick={() => void handleSaveReview()}
+                    >
+                      {isSavingReview ? "Saving..." : "Submit Verified Review"}
+                    </Button>
+                  </div>
+                ) : null}
+
+                {reviews.length === 0 && course.reviewSummary.recentReviews.length === 0 ? (
                   <p className="text-xs text-text-secondary">
-                    No written reviews yet. Reviews become available once learner enrollments launch
-                    in M5.
+                    No written reviews yet. Enrolled learners can submit verified reviews above.
                   </p>
                 ) : (
                   <ul className="space-y-3 pt-2">
-                    {course.reviewSummary.recentReviews.map((review) => (
+                    {(reviews.length > 0
+                      ? reviews
+                      : course.reviewSummary.recentReviews.map((r) => ({
+                          ...r,
+                          title: "",
+                          courseId: course.id,
+                          userId: "",
+                          isHidden: false,
+                          updatedAt: r.createdAt,
+                        }))
+                    ).map((review) => (
                       <li
                         key={review.id}
                         className="rounded-xl border border-border-subtle bg-surface-bg p-3 text-xs"
@@ -401,7 +520,28 @@ export function CourseDetailPage() {
                           <span>{review.reviewerName}</span>
                           <span>{review.rating} / 5</span>
                         </div>
+                        {review.title ? (
+                          <p className="mt-1 font-semibold text-text-main">{review.title}</p>
+                        ) : null}
                         <p className="mt-1 text-text-secondary">{review.comment}</p>
+                        {user ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void submitCommunityReport({
+                                targetType: "review",
+                                targetId: review.id,
+                                reason: "Inappropriate review content",
+                                details: "Reported from course detail page",
+                              }).then(() =>
+                                setReviewNotice("Review reported for moderator review."),
+                              );
+                            }}
+                            className="mt-2 text-[11px] font-medium text-text-secondary hover:text-text-main"
+                          >
+                            Report review
+                          </button>
+                        ) : null}
                       </li>
                     ))}
                   </ul>
@@ -473,6 +613,18 @@ export function CourseDetailPage() {
                     ? "Free published courses unlock immediate lesson playback, quizzes, and a verifiable completion certificate."
                     : "Paid course checkout and educator payouts launch in milestone M8."}
                 </p>
+
+                {user && user.id !== course.teacherId ? (
+                  <LinkButton
+                    to={`/messages?recipient=${course.teacherId}&courseId=${course.id}`}
+                    variant="outline"
+                    size="sm"
+                    className="w-full justify-center"
+                  >
+                    <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                    Message Instructor
+                  </LinkButton>
+                ) : null}
 
                 {user ? (
                   <div className="border-t border-border-subtle pt-4">

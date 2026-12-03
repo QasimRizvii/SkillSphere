@@ -61,4 +61,3 @@ aiInteractionSchema.index({ userId: 1, createdAt: -1 });
 export const AiInteractionModel: Model<AiInteractionDocument> =
   (mongoose.models.AiInteraction as Model<AiInteractionDocument> | undefined) ??
   mongoose.model<AiInteractionDocument>("AiInteraction", aiInteractionSchema);
-

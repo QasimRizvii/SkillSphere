@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import type {
   CourseStatus,
   CourseSummaryDto,
+  LiveAttendanceDto,
+  LiveSessionAccessMode,
+  LiveSessionDto,
   TeacherCourseEngagementDto,
   TeacherProfileDto,
 } from "@skillsphere/shared-types";
@@ -16,6 +19,8 @@ import {
   FileText,
   Plus,
   Sparkles,
+  Users,
+  Video,
 } from "lucide-react";
 import { PageMeta } from "@/components/common/PageMeta";
 import { formatCoursePrice, formatDuration } from "@/utils/courseFormat";
@@ -23,8 +28,16 @@ import { Badge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
+import { Input, Select, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { SectionHeading } from "@/components/ui/SectionHeading";
+import { ApiClientError } from "@/services/apiClient";
+import {
+  createTeacherLiveSession,
+  getTeacherLiveAttendance,
+  listTeacherLiveSessions,
+  updateTeacherLiveSessionStatus,
+} from "@/services/communityService";
 import { listTeacherCourses } from "@/services/courseService";
 import { getTeacherCourseEngagement } from "@/services/learningService";
 import { getMyTeacherProfile } from "@/services/teacherService";
@@ -44,13 +57,23 @@ export function TeacherDashboardPage() {
   const [courses, setCourses] = useState<CourseSummaryDto[]>([]);
   const [engagement, setEngagement] = useState<TeacherCourseEngagementDto | null>(null);
   const [engagementError, setEngagementError] = useState<string | null>(null);
+  const [liveSessions, setLiveSessions] = useState<LiveSessionDto[]>([]);
+  const [liveTitle, setLiveTitle] = useState("");
+  const [liveDescription, setLiveDescription] = useState("");
+  const [liveCourseId, setLiveCourseId] = useState("");
+  const [liveAccessMode, setLiveAccessMode] = useState<LiveSessionAccessMode>("public_free");
+  const [liveMaxSeats, setLiveMaxSeats] = useState("40");
+  const [liveNotice, setLiveNotice] = useState<string | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const [attendanceModalTitle, setAttendanceModalTitle] = useState<string | null>(null);
+  const [attendanceRoster, setAttendanceRoster] = useState<LiveAttendanceDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    Promise.allSettled([getMyTeacherProfile(), listTeacherCourses()])
-      .then(([profileRes, coursesRes]) => {
+    Promise.allSettled([getMyTeacherProfile(), listTeacherCourses(), listTeacherLiveSessions()])
+      .then(([profileRes, coursesRes, liveRes]) => {
         if (!active) return;
         if (profileRes.status === "fulfilled") {
           setProfile(profileRes.value);
@@ -65,6 +88,9 @@ export function TeacherDashboardPage() {
         if (coursesRes.status === "fulfilled") {
           setCourses(coursesRes.value);
         }
+        if (liveRes.status === "fulfilled") {
+          setLiveSessions(liveRes.value);
+        }
       })
       .finally(() => {
         if (active) setIsLoading(false);
@@ -74,6 +100,28 @@ export function TeacherDashboardPage() {
       active = false;
     };
   }, []);
+
+  const handleCreateLiveSession = async () => {
+    setLiveError(null);
+    setLiveNotice(null);
+    try {
+      const created = await createTeacherLiveSession({
+        title: liveTitle.trim(),
+        description: liveDescription.trim(),
+        courseId: liveCourseId || null,
+        scheduledStartAt: new Date(Date.now() + 3_600_000).toISOString(),
+        durationMinutes: 60,
+        maxSeats: Math.max(1, Number(liveMaxSeats) || 40),
+        accessMode: liveCourseId ? liveAccessMode : "public_free",
+      });
+      setLiveSessions((prev) => [created, ...prev]);
+      setLiveTitle("");
+      setLiveDescription("");
+      setLiveNotice(`Live class "${created.title}" scheduled.`);
+    } catch (err) {
+      setLiveError(err instanceof ApiClientError ? err.message : "Could not schedule live class.");
+    }
+  };
 
   if (!user) return null;
 
@@ -254,18 +302,161 @@ export function TeacherDashboardPage() {
 
         <div className="mt-6 grid gap-6 md:grid-cols-2">
           <Card>
-            <CardContent>
-              <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-secondary/10 text-brand-secondary">
-                <CalendarClock className="h-5 w-5" aria-hidden="true" />
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-secondary/10 text-brand-secondary">
+                    <CalendarClock className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-text-main">Live Classes Studio</h3>
+                    <p className="text-xs text-text-secondary">
+                      Schedule workshops, start classrooms, and review attendance.
+                    </p>
+                  </div>
+                </div>
+                <LinkButton to="/live-classes" variant="outline" size="sm">
+                  <Video className="h-3.5 w-3.5" />
+                  Lobby
+                </LinkButton>
               </div>
-              <h3 className="mt-4 text-base font-bold text-text-main">Live Cohorts & Sessions</h3>
-              <p className="mt-2 text-xs leading-relaxed text-text-secondary">
-                Schedule interactive office hours and live mentoring cohorts in upcoming milestone
-                M7.
-              </p>
-              <div className="mt-3">
-                <Badge tone="neutral">Planned (M7)</Badge>
+
+              {liveNotice ? (
+                <p role="status" className="text-xs font-medium text-teal-700">
+                  {liveNotice}
+                </p>
+              ) : null}
+              {liveError ? (
+                <p role="alert" className="text-xs font-medium text-red-600">
+                  {liveError}
+                </p>
+              ) : null}
+
+              <div className="space-y-2.5 rounded-xl border border-border-subtle bg-surface-bg p-3.5">
+                <Input
+                  label="Session Title"
+                  placeholder="Weekly Office Hours & Live Q&A"
+                  value={liveTitle}
+                  onChange={(e) => setLiveTitle(e.target.value)}
+                />
+                <Textarea
+                  label="Description"
+                  rows={2}
+                  placeholder="Agenda and prerequisites for learners..."
+                  value={liveDescription}
+                  onChange={(e) => setLiveDescription(e.target.value)}
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <Select
+                    label="Linked Course"
+                    value={liveCourseId}
+                    onChange={(e) => setLiveCourseId(e.target.value)}
+                  >
+                    <option value="">Open Community Session</option>
+                    {courses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.title}
+                      </option>
+                    ))}
+                  </Select>
+                  <Input
+                    label="Max Seats"
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={liveMaxSeats}
+                    onChange={(e) => setLiveMaxSeats(e.target.value)}
+                  />
+                </div>
+                {liveCourseId ? (
+                  <Select
+                    label="Access Mode"
+                    value={liveAccessMode}
+                    onChange={(e) => setLiveAccessMode(e.target.value as LiveSessionAccessMode)}
+                  >
+                    <option value="public_free">Open Free</option>
+                    <option value="enrolled_only">Enrolled Learners Only</option>
+                  </Select>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => void handleCreateLiveSession()}
+                >
+                  Schedule Live Session
+                </Button>
               </div>
+
+              {liveSessions.length > 0 ? (
+                <div className="space-y-2">
+                  {liveSessions.slice(0, 4).map((session) => (
+                    <div
+                      key={session.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle p-3 text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-text-main">{session.title}</p>
+                        <p className="text-text-secondary">
+                          {session.status} • {session.registeredCount}/{session.maxSeats} registered
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {session.status === "scheduled" ? (
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="sm"
+                            onClick={() => {
+                              void updateTeacherLiveSessionStatus(session.id, {
+                                status: "live",
+                              }).then((updated) =>
+                                setLiveSessions((prev) =>
+                                  prev.map((s) => (s.id === session.id ? updated : s)),
+                                ),
+                              );
+                            }}
+                          >
+                            Start Live
+                          </Button>
+                        ) : null}
+                        {session.status === "live" ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              void updateTeacherLiveSessionStatus(session.id, {
+                                status: "ended",
+                              }).then((updated) =>
+                                setLiveSessions((prev) =>
+                                  prev.map((s) => (s.id === session.id ? updated : s)),
+                                ),
+                              );
+                            }}
+                          >
+                            End Session
+                          </Button>
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            void getTeacherLiveAttendance(session.id).then((list) => {
+                              setAttendanceRoster(list);
+                              setAttendanceModalTitle(session.title);
+                            });
+                          }}
+                        >
+                          <Users className="h-3.5 w-3.5" />
+                          Attendance
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
             </CardContent>
           </Card>
 
@@ -285,6 +476,28 @@ export function TeacherDashboardPage() {
             </CardContent>
           </Card>
         </div>
+
+        <Modal
+          open={Boolean(attendanceModalTitle)}
+          onClose={() => setAttendanceModalTitle(null)}
+          title={`Attendance · ${attendanceModalTitle ?? ""}`}
+        >
+          {attendanceRoster.length === 0 ? (
+            <p className="text-sm text-text-secondary">No learners have registered yet.</p>
+          ) : (
+            <ul className="space-y-2 text-xs">
+              {attendanceRoster.map((row) => (
+                <li
+                  key={row.userId}
+                  className="flex items-center justify-between rounded-xl border border-border-subtle bg-surface-bg px-3 py-2"
+                >
+                  <span className="font-semibold text-text-main">{row.fullName}</span>
+                  <Badge tone={row.status === "attended" ? "teal" : "neutral"}>{row.status}</Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Modal>
       </Container>
 
       <Modal

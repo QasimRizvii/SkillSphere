@@ -179,9 +179,41 @@ All responses follow the `ApiResponse<TData, TMeta>` structure from `@skillspher
 
 Internal service contract between `apps/api` (`HttpAiServiceClient`) and `apps/ai-service` (`/internal/v1/*`): protected by `X-Internal-Service-Key` constant-time verification (`hmac.compare_digest`), returning `503 AI_SERVICE_UNAVAILABLE` if unreachable.
 
-## 5. Planned Route Modules (M7+)
+### `/api/v1/live-sessions`, `/api/v1/conversations`, `/api/v1/notifications`, & Community Moderation (Implemented in M7)
 
-The following modules remain planned for future milestones and are **not implemented in M6**:
+| Method   | Path                                                      | Auth / RBAC                     | Purpose                                                                                                     |
+| -------- | --------------------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/live-sessions`                                   | Public / Optional JWT           | Lists upcoming, live, and ended sessions (`joinUrl` stripped strictly from public listings).                |
+| `POST`   | `/api/v1/live-sessions/:sessionId/register`               | Bearer JWT                      | Reserves a seat enforcing `maxSeats` (`409 SESSION_FULL`) and `enrolled_only` access (`403 NOT_ENROLLED`).  |
+| `DELETE` | `/api/v1/live-sessions/:sessionId/register`               | Bearer JWT                      | Cancels learner registration and frees seat capacity.                                                       |
+| `POST`   | `/api/v1/live-sessions/:sessionId/join`                   | Bearer JWT (Host / Registrant)  | Records `joinedAt` + `attended` attendance and returns HMAC-signed authorized `joinUrl`.                    |
+| `GET`    | `/api/v1/teacher/live-sessions`                           | Bearer JWT + `teacher`          | Lists sessions hosted by the authenticated teacher.                                                         |
+| `POST`   | `/api/v1/teacher/live-sessions`                           | Bearer JWT + `teacher`          | Schedules a live session via `LiveRoomProvider` and notifies enrolled learners if course-linked.            |
+| `PATCH`  | `/api/v1/teacher/live-sessions/:sessionId`                | Bearer JWT + `teacher` (owner)  | Updates owned session schedule/capacity/details.                                                            |
+| `POST`   | `/api/v1/teacher/live-sessions/:sessionId/status`         | Bearer JWT + `teacher` (owner)  | Transitions session status (`scheduled` \| `live` \| `ended` \| `cancelled`) and emits Socket.IO update.    |
+| `GET`    | `/api/v1/teacher/live-sessions/:sessionId/attendance`     | Bearer JWT + `teacher` (owner)  | Returns registered/attended learner roster for owned session.                                               |
+| `GET`    | `/api/v1/conversations`                                   | Bearer JWT                      | Lists authenticated user's 1:1 direct message conversations with unread counts.                             |
+| `POST`   | `/api/v1/conversations`                                   | Bearer JWT                      | Opens or reuses a 1:1 conversation (e.g., learner ↔ course instructor).                                     |
+| `GET`    | `/api/v1/conversations/:conversationId/messages`          | Bearer JWT (Participant)        | Returns messages scoped strictly to verified conversation participants (`403 FORBIDDEN` otherwise).         |
+| `POST`   | `/api/v1/conversations/:conversationId/messages`          | Bearer JWT (Participant)        | Sends a direct message, emits `message:new` + `notification:new` via Socket.IO, increments unread count.    |
+| `PATCH`  | `/api/v1/conversations/:conversationId/read`              | Bearer JWT (Participant)        | Marks conversation messages read for caller.                                                                |
+| `GET`    | `/api/v1/courses/:courseId/discussions`                   | Bearer JWT (Enrolled / Teacher) | Lists course Q&A threads and pinned instructor announcements.                                               |
+| `POST`   | `/api/v1/courses/:courseId/discussions`                   | Bearer JWT (Enrolled / Teacher) | Creates a Q&A discussion thread (`learner` or `instructor` badge).                                          |
+| `POST`   | `/api/v1/courses/:courseId/discussions/:threadId/replies` | Bearer JWT (Enrolled / Teacher) | Posts reply, emits `discussion:reply` via Socket.IO, notifies thread author.                                |
+| `POST`   | `/api/v1/teacher/courses/:courseId/announcements`         | Bearer JWT + `teacher` (owner)  | Posts pinned course announcement and dispatches `announcement` notifications to enrolled learners.          |
+| `GET`    | `/api/v1/courses/:courseId/reviews`                       | Public                          | Lists visible verified learner reviews and current aggregate `ratingAverage` / `ratingCount`.               |
+| `POST`   | `/api/v1/courses/:courseId/reviews`                       | Bearer JWT (Enrolled)           | Creates or updates caller's verified review (`403 NOT_ENROLLED` if un-enrolled), recalculates ratings.      |
+| `GET`    | `/api/v1/notifications`                                   | Bearer JWT                      | Lists caller's notifications and unread count.                                                              |
+| `PATCH`  | `/api/v1/notifications/read-all`                          | Bearer JWT                      | Marks all caller notifications as read.                                                                     |
+| `PATCH`  | `/api/v1/notifications/:id/read`                          | Bearer JWT (Owner)              | Marks a single notification read.                                                                           |
+| `POST`   | `/api/v1/community/reports`                               | Bearer JWT                      | Reports inappropriate message, discussion, or review (`targetType`, `targetId`, `reason`).                  |
+| `GET`    | `/api/v1/admin/community-reports`                         | Bearer JWT + `admin` role       | Lists community moderation reports.                                                                         |
+| `PATCH`  | `/api/v1/admin/community-reports/:reportId`               | Bearer JWT + `admin` role       | Applies `hide_target`, `resolve`, or `dismiss` (atomically updates ratings if hiding a review) + audit log. |
 
-- `/api/v1/bookings` — Live class bookings (M7+)
-- `/api/v1/payments` & `/api/v1/payouts` — Checkout and educator payouts (M8+)
+Socket.IO real-time server events (`apps/api/src/sockets/realtime.ts`): authenticates `socket.handshake.auth.token` JWT against active `Session` records, auto-joins `user:<userId>`, verifies participant/registrant/enrollment authorization before `conversation:join`, `live:join`, and `course:join`, and emits `message:new`, `notification:new`, `live:status_changed`, `discussion:new`, and `discussion:reply`.
+
+## 5. Planned Route Modules (M8+)
+
+The following modules remain planned for M8 and are **not implemented in M7**:
+
+- `/api/v1/payments` & `/api/v1/payouts` — Checkout, paid live tickets, subscriptions, and educator payouts (M8)
