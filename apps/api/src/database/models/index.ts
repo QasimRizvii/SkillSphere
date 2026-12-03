@@ -1,3 +1,4 @@
+export * from "./aiInteraction.model.js";
 export * from "./assessment.model.js";
 export * from "./assessmentAttempt.model.js";
 export * from "./auditLog.model.js";
@@ -7,6 +8,7 @@ export * from "./certificate.model.js";
 export * from "./course.model.js";
 export * from "./courseReport.model.js";
 export * from "./enrollment.model.js";
+export * from "./learningPlan.model.js";
 export * from "./learningProgress.model.js";
 export * from "./session.model.js";
 export * from "./teacherApplication.model.js";

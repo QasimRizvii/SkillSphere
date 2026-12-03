@@ -20,6 +20,11 @@ import {
 } from "./courses/course.routes.js";
 import { CourseService } from "./courses/course.service.js";
 import { healthRouter } from "./health/health.routes.js";
+import { AiController } from "./ai/ai.controller.js";
+import type { IAiServiceClient } from "./ai/ai.client.js";
+import type { IAiRepository } from "./ai/ai.repository.js";
+import { createAiRouter, createTeacherAiRouter } from "./ai/ai.routes.js";
+import { AiService } from "./ai/ai.service.js";
 import { LearningController } from "./learning/learning.controller.js";
 import type { ILearningRepository } from "./learning/learning.repository.js";
 import {
@@ -48,7 +53,10 @@ export interface ApiV1Dependencies {
   courseRepository: ICourseRepository;
   courseMediaStorage: DocumentStorageProvider;
   learningRepository: ILearningRepository;
+  aiRepository: IAiRepository;
+  aiClient: IAiServiceClient;
   authLimiter?: RequestHandler;
+  aiLimiter?: RequestHandler;
 }
 
 export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
@@ -75,6 +83,14 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
     deps.courseMediaStorage,
   );
   const learningController = new LearningController(learningService);
+  const aiService = new AiService(
+    deps.aiRepository,
+    deps.aiClient,
+    deps.authRepository,
+    deps.courseRepository,
+    deps.learningRepository,
+  );
+  const aiController = new AiController(aiService);
   const requireAuth = createAuthMiddleware(deps.authRepository);
   const optionalAuth = createOptionalAuthMiddleware(deps.authRepository);
 
@@ -190,6 +206,22 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
     createCertificatesRouter({
       controller: learningController,
       requireAuth,
+    }),
+  );
+  router.use(
+    "/ai",
+    createAiRouter({
+      controller: aiController,
+      requireAuth,
+      limiter: deps.aiLimiter,
+    }),
+  );
+  router.use(
+    "/teacher/ai",
+    createTeacherAiRouter({
+      controller: aiController,
+      requireAuth,
+      limiter: deps.aiLimiter,
     }),
   );
 

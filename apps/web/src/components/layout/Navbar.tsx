@@ -6,6 +6,7 @@ import {
   LogOut,
   Menu,
   ShieldCheck,
+  Sparkles,
   User,
   X,
 } from "lucide-react";
@@ -88,6 +89,10 @@ export function Navbar() {
               <LinkButton to="/dashboard" variant="ghost" size="sm">
                 <LayoutDashboard className="h-3.5 w-3.5" aria-hidden="true" />
                 Dashboard
+              </LinkButton>
+              <LinkButton to="/ai-hub" variant="ghost" size="sm">
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                AI Hub
               </LinkButton>
               {user.capabilities.teacher ? (
                 <LinkButton to="/teacher/dashboard" variant="ghost" size="sm">
@@ -180,6 +185,14 @@ export function Navbar() {
                   onClick={() => setMobileNavOpen(false)}
                 >
                   Dashboard
+                </LinkButton>
+                <LinkButton
+                  to="/ai-hub"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setMobileNavOpen(false)}
+                >
+                  AI Hub
                 </LinkButton>
                 <LinkButton
                   to={user.capabilities.teacher ? "/teacher/dashboard" : "/teach/apply"}

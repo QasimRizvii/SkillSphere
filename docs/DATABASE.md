@@ -113,24 +113,31 @@ Implemented in `apps/api/src/database/mongo.ts`:
 - **Fields:** `certificateNumber` (`unique: true`), `userId`, `courseId`, `enrollmentId` (`unique: true`), `learnerNameSnapshot`, `courseTitleSnapshot`, `instructorNameSnapshot`, `issuedAt`, `isValid`, timestamps.
 - **Indexes:** `{ certificateNumber: 1 }` (`unique: true`), `{ enrollmentId: 1 }` (`unique: true`), `{ userId: 1, issuedAt: -1 }`.
 
-## 4. Planned Collection Architecture (M6+)
+### `learningPlans` (`apps/api/src/database/models/learningPlan.model.ts`, M6)
 
-| Collection           | Purpose                                                                      | Main Relationships                                                            |
-| -------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `bookings`           | Scheduled 1:1 or group live class reservations and session links             | Links `users` (`learnerId`, `teacherId`), optional `courseId` and `paymentId` |
-| `payments`           | Payment gateway transactions, currency, gross/net amounts, idempotency keys  | Links `users` (`payerId`), `enrollments`/`bookings`                           |
-| `payouts`            | Teacher earnings settlements, platform fees, payout status                   | Many-to-one with `users` (`teacherId`), aggregates `payments`                 |
-| `reviews`            | Learner ratings and feedback on courses and teachers                         | Links `users` (`reviewerId`), `courses` (`courseId`) or `teacherProfiles`     |
-| `learningPlans`      | Personalized AI-generated study roadmaps and milestones                      | Many-to-one with `users` (`learnerId`), references `courses`/`categories`     |
-| `learningProgress`   | Per-learner lesson completion, time spent, streak metrics                    | Links `users` (`learnerId`), `courses` (`courseId`), `lessons` (`lessonId`)   |
-| `assessments`        | Quizzes and skill evaluations (instructor-authored or AI-generated)          | Optional `courseId` / `lessonId` / `creatorId`                                |
-| `assessmentAttempts` | Learner submissions, scores, answers, grading metadata                       | Links `assessments` (`assessmentId`) and `users` (`learnerId`)                |
-| `conversations`      | Direct/group messaging threads and AI tutor chat sessions                    | References participant `users` (`participantIds`)                             |
-| `messages`           | Individual chat messages within conversations                                | Many-to-one with `conversations` (`conversationId`) and `users` (`senderId`)  |
-| `certificates`       | Verifiable course completion certificates with unique verification codes     | Links `users` (`learnerId`), `courses` (`courseId`), `enrollments`            |
-| `notifications`      | In-app and multi-channel notification delivery records                       | Many-to-one with `users` (`recipientId`)                                      |
-| `aiInteractions`     | Prompt/response audit, token usage, latency, safety flags for AI requests    | Links `users` (`userId`), optional `learningPlanId` / `conversationId`        |
-| `auditLogs`          | Immutable security and admin action trail (approvals, role changes, payouts) | Links actor `users` (`actorId`) and target entity metadata                    |
+- **Fields:** `userId` (`ref: "User"`), `goal`, `targetRole`, `currentLevel` (`beginner | intermediate | advanced`), `weeklyHours`, `summary`, embedded `milestones` (`stepNumber`, `title`, `description`, `estimatedHours`, `recommendedCourseIds`, `completed`), embedded `studySchedule` (`dayLabel`, `focusTopic`, `durationMinutes`), timestamps.
+- **Indexes:**
+  - `{ userId: 1, createdAt: -1 }`
+
+### `aiInteractions` (`apps/api/src/database/models/aiInteraction.model.ts`, M6)
+
+- **Fields:** `userId` (`ref: "User"`), `courseId` (`ref: "Course"`, nullable), `featureType` (`tutor | roadmap | quiz_generate | assessment_assist | recommendations | skill_gap | progress_insights | topic_explain | study_plan`), `provider`, `model`, `tokensInput`, `tokensOutput`, `estimatedCostUsd`, `cached`, `status` (`success | quota_exceeded | provider_error`), timestamps.
+- **Indexes:**
+  - `{ userId: 1, createdAt: -1 }`
+
+Note: `users` also stores `subscriptionTier: "free" | "pro"` (default `"free"`) for server-side AI quota policy enforcement.
+
+## 4. Planned Collection Architecture (M7+)
+
+| Collection      | Purpose                                                                     | Main Relationships                                                            |
+| --------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `bookings`      | Scheduled 1:1 or group live class reservations and session links            | Links `users` (`learnerId`, `teacherId`), optional `courseId` and `paymentId` |
+| `payments`      | Payment gateway transactions, currency, gross/net amounts, idempotency keys | Links `users` (`payerId`), `enrollments`/`bookings`                           |
+| `payouts`       | Teacher earnings settlements, platform fees, payout status                  | Many-to-one with `users` (`teacherId`), aggregates `payments`                 |
+| `reviews`       | Learner ratings and feedback on courses and teachers                        | Links `users` (`reviewerId`), `courses` (`courseId`) or `teacherProfiles`     |
+| `conversations` | Direct/group messaging threads and AI tutor chat sessions                   | References participant `users` (`participantIds`)                             |
+| `messages`      | Individual chat messages within conversations                               | Many-to-one with `conversations` (`conversationId`) and `users` (`senderId`)  |
+| `notifications` | In-app and multi-channel notification delivery records                      | Many-to-one with `users` (`recipientId`)                                      |
 
 ## 5. Indexing & Consistency Strategy
 

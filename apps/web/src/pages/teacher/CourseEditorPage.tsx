@@ -6,6 +6,7 @@ import type {
   CourseDetailDto,
   CourseLevel,
   LessonType,
+  TopicDifficulty,
 } from "@skillsphere/shared-types";
 import {
   createCourseSchema,
@@ -21,6 +22,7 @@ import {
   Plus,
   Save,
   Send,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { PageMeta } from "@/components/common/PageMeta";
@@ -41,6 +43,7 @@ import {
   updateTeacherCurriculum,
   uploadTeacherThumbnail,
 } from "@/services/courseService";
+import { generateTeacherQuizDraft } from "@/services/aiService";
 import { getTeacherAssessment, upsertTeacherAssessment } from "@/services/learningService";
 
 type EditorTab = "basic" | "pricing" | "thumbnail" | "curriculum";
@@ -120,6 +123,9 @@ export function CourseEditorPage() {
   const [quizTitle, setQuizTitle] = useState("Lesson Quiz");
   const [quizPassingScore, setQuizPassingScore] = useState("70");
   const [quizMaxAttempts, setQuizMaxAttempts] = useState("");
+  const [aiQuizDifficulty, setAiQuizDifficulty] = useState<TopicDifficulty>("intermediate");
+  const [aiQuizCount, setAiQuizCount] = useState("5");
+  const [aiGeneratingQuiz, setAiGeneratingQuiz] = useState(false);
   const [quizQuestions, setQuizQuestions] = useState<
     Array<{
       questionId?: string;
@@ -206,6 +212,37 @@ export function CourseEditorPage() {
       setError(err instanceof ApiClientError ? err.message : "Could not save quiz.");
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleGenerateAiQuiz = async () => {
+    if (!course || !quizLessonId) return;
+    setError(null);
+    setNotice(null);
+    setAiGeneratingQuiz(true);
+    try {
+      const draft = await generateTeacherQuizDraft({
+        courseId: course.id,
+        lessonId: quizLessonId,
+        topicFocus: quizTitle.trim(),
+        questionCount: Math.max(1, Math.min(10, Number(aiQuizCount) || 5)),
+        difficulty: aiQuizDifficulty,
+      });
+      setQuizTitle(draft.title);
+      setQuizPassingScore(String(draft.passingScorePercent));
+      setQuizQuestions(
+        draft.questions.map((q) => ({
+          prompt: q.prompt,
+          optionsText: q.options.join("\n"),
+          correctOptionIndex: q.correctOptionIndex,
+          explanation: q.explanation,
+        })),
+      );
+      setNotice("AI quiz draft populated! Review the questions below before saving.");
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Could not generate AI quiz draft.");
+    } finally {
+      setAiGeneratingQuiz(false);
     }
   };
 
@@ -1030,6 +1067,44 @@ export function CourseEditorPage() {
         description="Configure questions, passing score, and max attempts for this quiz lesson."
       >
         <div className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-brand-primary/20 bg-brand-primary/5 p-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="text-xs font-semibold text-text-main">
+                AI Difficulty
+                <select
+                  value={aiQuizDifficulty}
+                  onChange={(e) => setAiQuizDifficulty(e.target.value as TopicDifficulty)}
+                  className="ml-2 rounded-lg border border-border-subtle bg-surface-card px-2 py-1 text-xs"
+                >
+                  <option value="beginner">Beginner</option>
+                  <option value="intermediate">Intermediate</option>
+                  <option value="advanced">Advanced</option>
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-text-main">
+                Questions
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={aiQuizCount}
+                  onChange={(e) => setAiQuizCount(e.target.value)}
+                  className="ml-2 w-14 rounded-lg border border-border-subtle bg-surface-card px-2 py-1 text-xs"
+                />
+              </label>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={aiGeneratingQuiz}
+              onClick={() => void handleGenerateAiQuiz()}
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              {aiGeneratingQuiz ? "Generating Draft..." : "Generate Quiz with AI"}
+            </Button>
+          </div>
+
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="sm:col-span-1">
               <Input

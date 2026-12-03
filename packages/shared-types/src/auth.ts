@@ -1,3 +1,5 @@
+import type { AiPlanTier } from "./ai.js";
+
 export type AccountCapability = "learner" | "teacher";
 export type AdminRole = "none" | "admin" | "super_admin";
 export type TeacherCapabilityStatus =
@@ -19,6 +21,7 @@ export interface PublicUserDto {
   capabilities: UserCapabilities;
   teacherStatus: TeacherCapabilityStatus;
   adminRole: AdminRole;
+  subscriptionTier?: AiPlanTier;
   isEmailVerified: boolean;
   status: AccountStatus;
   headline: string;

@@ -43,6 +43,11 @@ const envSchema = z.object({
   MONGODB_DB_NAME: nonEmptyStringSchema.default("skillsphere_ai"),
   REDIS_URL: z.string().trim().optional().default("redis://localhost:6379"),
   AI_SERVICE_URL: z.string().url().default("http://localhost:8000"),
+  AI_SERVICE_INTERNAL_SECRET: z
+    .string()
+    .trim()
+    .min(16)
+    .default("dev_only_internal_ai_service_secret_min_32_chars"),
   JWT_ACCESS_SECRET: secretSchema("JWT_ACCESS_SECRET"),
   JWT_REFRESH_SECRET: secretSchema("JWT_REFRESH_SECRET"),
   SESSION_SECRET: secretSchema("SESSION_SECRET"),
@@ -67,6 +72,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     effectiveEnv.JWT_ACCESS_SECRET ||= `${TEST_ONLY_SECRET_FALLBACK}_access`;
     effectiveEnv.JWT_REFRESH_SECRET ||= `${TEST_ONLY_SECRET_FALLBACK}_refresh`;
     effectiveEnv.SESSION_SECRET ||= `${TEST_ONLY_SECRET_FALLBACK}_session`;
+    effectiveEnv.AI_SERVICE_INTERNAL_SECRET ||= `${TEST_ONLY_SECRET_FALLBACK}_ai_internal`;
   }
 
   const parsed = envSchema.safeParse(effectiveEnv);

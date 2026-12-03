@@ -85,6 +85,9 @@ export function DashboardPage() {
                 <LinkButton to="/courses" variant="outline" size="sm">
                   Browse Courses
                 </LinkButton>
+                <LinkButton to="/ai-hub" variant="outline" size="sm">
+                  AI Learning Hub
+                </LinkButton>
                 <LinkButton to="/profile" variant="primary" size="sm">
                   Manage Profile & Security
                 </LinkButton>

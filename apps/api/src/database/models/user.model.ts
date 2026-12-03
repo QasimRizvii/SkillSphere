@@ -1,6 +1,7 @@
 import type {
   AccountStatus,
   AdminRole,
+  AiPlanTier,
   TeacherCapabilityStatus,
   UserCapabilities,
 } from "@skillsphere/shared-types";
@@ -13,6 +14,7 @@ export interface UserDocument {
   capabilities: UserCapabilities;
   teacherStatus: TeacherCapabilityStatus;
   adminRole: AdminRole;
+  subscriptionTier: AiPlanTier;
   isEmailVerified: boolean;
   emailVerifiedAt: Date | null;
   status: AccountStatus;
@@ -66,6 +68,12 @@ const userSchema = new Schema<UserDocument>(
       type: String,
       enum: ["none", "admin", "super_admin"],
       default: "none",
+      required: true,
+    },
+    subscriptionTier: {
+      type: String,
+      enum: ["free", "pro"],
+      default: "free",
       required: true,
     },
     isEmailVerified: {

@@ -44,3 +44,14 @@ export const authRateLimiter = rateLimit({
   skip: () => env.NODE_ENV === "test",
   message: rateLimitResponse("Too many authentication attempts. Please wait before trying again."),
 });
+
+export const aiRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skip: () => env.NODE_ENV === "test",
+  message: rateLimitResponse(
+    "Too many AI requests per minute. Please pause briefly and try again.",
+  ),
+});

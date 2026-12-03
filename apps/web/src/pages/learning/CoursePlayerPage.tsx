@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import type {
+  AiAssessmentAssistDto,
+  AiTutorMessageDto,
   AssessmentAttemptResultDto,
   AssessmentDto,
   CertificateDto,
@@ -11,16 +13,21 @@ import type {
 } from "@skillsphere/shared-types";
 import {
   Award,
+  Bot,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   FileText,
   HelpCircle,
+  Lightbulb,
   PanelLeftClose,
   PanelLeftOpen,
   Play,
+  Send,
+  Sparkles,
   Video,
+  X,
 } from "lucide-react";
 import { PageMeta } from "@/components/common/PageMeta";
 import { ErrorState } from "@/components/common/StateFeedback";
@@ -28,8 +35,10 @@ import { Badge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
+import { Input } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { ApiClientError } from "@/services/apiClient";
+import { requestAssessmentAssist, sendTutorMessage } from "@/services/aiService";
 import {
   getCoursePlayer,
   getLearnerAssessment,
@@ -58,6 +67,13 @@ export function CoursePlayerPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState("");
+  const [aiMessages, setAiMessages] = useState<AiTutorMessageDto[]>([]);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [assistMap, setAssistMap] = useState<Record<string, AiAssessmentAssistDto>>({});
+  const [assistBusyId, setAssistBusyId] = useState<string | null>(null);
 
   const flatLessons = useMemo(() => {
     if (!course) return [];
@@ -140,7 +156,67 @@ export function CoursePlayerPage() {
     setActiveLessonId(lessonId);
     setNotice(null);
     setActionError(null);
+    setAssistMap({});
     setSearchParams({ lesson: lessonId }, { replace: true });
+  };
+
+  const handleAskCourseAi = async () => {
+    if (!course || !activeLesson) return;
+    const trimmed = aiPrompt.trim();
+    if (!trimmed || aiBusy) return;
+    setActionError(null);
+    setAiBusy(true);
+    setAiMessages((prev) => [
+      ...prev,
+      { role: "user", content: trimmed, createdAt: new Date().toISOString() },
+    ]);
+    setAiPrompt("");
+
+    try {
+      const res = await sendTutorMessage({
+        message: trimmed,
+        courseId: course.id,
+        lessonId: activeLesson.lessonId,
+        history: aiMessages.slice(-4).map((m) => ({ role: m.role, content: m.content })),
+      });
+      setAiMessages((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          content: res.reply,
+          citations: res.citations,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+    } catch (err) {
+      setActionError(
+        err instanceof ApiClientError ? err.message : "AI Tutor could not answer right now.",
+      );
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleAssessmentAssist = async (questionId: string, mode: "hint" | "explain_mistake") => {
+    if (!course || !activeLesson) return;
+    setActionError(null);
+    setAssistBusyId(questionId);
+    try {
+      const assist = await requestAssessmentAssist({
+        courseId: course.id,
+        lessonId: activeLesson.lessonId,
+        questionId,
+        mode,
+        attemptId: null,
+      });
+      setAssistMap((prev) => ({ ...prev, [questionId]: assist }));
+    } catch (err) {
+      setActionError(
+        err instanceof ApiClientError ? err.message : "Unable to load AI quiz guidance.",
+      );
+    } finally {
+      setAssistBusyId(null);
+    }
   };
 
   const handleSaveProgress = async (opts: { markCompleted?: boolean; deltaSeconds?: number }) => {
@@ -297,6 +373,15 @@ export function CoursePlayerPage() {
           </div>
 
           <div className="flex items-center gap-3">
+            <Button
+              type="button"
+              variant={aiDrawerOpen ? "primary" : "outline"}
+              size="sm"
+              onClick={() => setAiDrawerOpen((open) => !open)}
+            >
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              Ask SkillSphere AI
+            </Button>
             {enrollment.certificateNumber ? (
               <LinkButton
                 to={`/certificates/${enrollment.certificateNumber}`}
@@ -509,6 +594,51 @@ export function CoursePlayerPage() {
                                       {feedback.explanation ? ` — ${feedback.explanation}` : ""}
                                     </p>
                                   ) : null}
+
+                                  <div className="mt-2 flex flex-wrap gap-2">
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      disabled={assistBusyId === question.questionId}
+                                      onClick={() =>
+                                        void handleAssessmentAssist(question.questionId, "hint")
+                                      }
+                                    >
+                                      <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
+                                      Get Hint
+                                    </Button>
+                                    {feedback && !feedback.isCorrect ? (
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        disabled={assistBusyId === question.questionId}
+                                        onClick={() =>
+                                          void handleAssessmentAssist(
+                                            question.questionId,
+                                            "explain_mistake",
+                                          )
+                                        }
+                                      >
+                                        <Bot className="h-3.5 w-3.5" aria-hidden="true" />
+                                        Explain My Mistake
+                                      </Button>
+                                    ) : null}
+                                  </div>
+
+                                  {assistMap[question.questionId] ? (
+                                    <div className="mt-2 rounded-lg border border-brand-primary/20 bg-brand-primary/5 p-3 text-xs text-text-main">
+                                      <p className="font-semibold text-brand-primary">
+                                        {assistMap[question.questionId]!.mode === "hint"
+                                          ? "AI Study Hint"
+                                          : "AI Mistake Breakdown"}
+                                      </p>
+                                      <p className="mt-1">
+                                        {assistMap[question.questionId]!.guidance}
+                                      </p>
+                                    </div>
+                                  ) : null}
                                 </fieldset>
                               );
                             })}
@@ -610,6 +740,77 @@ export function CoursePlayerPage() {
             ) : null}
           </div>
         </div>
+
+        {aiDrawerOpen && activeLesson ? (
+          <Card className="border-brand-primary/30 bg-surface-card">
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between border-b border-border-subtle pb-3">
+                <div className="flex items-center gap-2">
+                  <Bot className="h-4 w-4 text-brand-primary" aria-hidden="true" />
+                  <h2 className="text-sm font-bold text-text-main">
+                    Lesson AI Tutor — {activeLesson.title}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close AI Tutor drawer"
+                  onClick={() => setAiDrawerOpen(false)}
+                  className="rounded-lg p-1 text-text-secondary hover:bg-surface-bg hover:text-text-main"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="max-h-60 space-y-2.5 overflow-y-auto rounded-xl border border-border-subtle bg-surface-bg p-3">
+                {aiMessages.length === 0 ? (
+                  <p className="text-xs text-text-secondary">
+                    Ask a question about &ldquo;{activeLesson.title}&rdquo;. Responses stay grounded
+                    in your enrolled curriculum.
+                  </p>
+                ) : (
+                  aiMessages.map((msg, idx) => (
+                    <div
+                      key={`${msg.createdAt}-${idx}`}
+                      className={`rounded-lg p-2.5 text-xs ${
+                        msg.role === "user"
+                          ? "ml-auto max-w-xl bg-brand-primary text-white"
+                          : "mr-auto max-w-xl border border-border-subtle bg-surface-card text-text-main"
+                      }`}
+                    >
+                      <p className="whitespace-pre-line">{msg.content}</p>
+                      {msg.citations && msg.citations.length > 0 ? (
+                        <p className="mt-1 text-[11px] text-text-secondary">
+                          Source: {msg.citations[0]!.sourceTitle}
+                        </p>
+                      ) : null}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <Input
+                    label="Ask lesson AI tutor"
+                    placeholder={`Ask about ${activeLesson.title}...`}
+                    value={aiPrompt}
+                    onChange={(e) => setAiPrompt(e.target.value)}
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  disabled={aiBusy}
+                  onClick={() => void handleAskCourseAi()}
+                >
+                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                  {aiBusy ? "Asking..." : "Ask"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        ) : null}
       </Container>
 
       <Modal

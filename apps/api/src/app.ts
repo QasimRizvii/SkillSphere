@@ -13,6 +13,16 @@ import {
   type AuthNotificationSender,
   LoggingAuthNotificationSender,
 } from "./modules/auth/auth.mailer.js";
+import { type IAiServiceClient, HttpAiServiceClient } from "./modules/ai/ai.client.js";
+import { type IAiRepository, MongoAiRepository } from "./modules/ai/ai.repository.js";
+import {
+  type IAiServiceClient,
+  HttpAiServiceClient,
+} from "./modules/ai/ai.client.js";
+import {
+  type IAiRepository,
+  MongoAiRepository,
+} from "./modules/ai/ai.repository.js";
 import { type IAuthRepository, MongoAuthRepository } from "./modules/auth/auth.repository.js";
 import {
   type ICourseRepository,
@@ -41,7 +51,10 @@ export interface CreateAppOptions {
   courseRepository?: ICourseRepository;
   courseMediaStorage?: DocumentStorageProvider;
   learningRepository?: ILearningRepository;
+  aiRepository?: IAiRepository;
+  aiClient?: IAiServiceClient;
   authLimiter?: RequestHandler;
+  aiLimiter?: RequestHandler;
 }
 
 export function createApp(options: CreateAppOptions = {}): Express {
@@ -67,6 +80,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
   const courseMediaStorage = options.courseMediaStorage ?? new LocalCourseMediaStorage();
   const learningRepository =
     options.learningRepository ?? new MongoLearningRepository(courseRepository);
+  const aiRepository = options.aiRepository ?? new MongoAiRepository();
+  const aiClient = options.aiClient ?? new HttpAiServiceClient();
 
   app.use(
     API_V1_PREFIX,
@@ -78,7 +93,10 @@ export function createApp(options: CreateAppOptions = {}): Express {
       courseRepository,
       courseMediaStorage,
       learningRepository,
+      aiRepository,
+      aiClient,
       authLimiter: options.authLimiter,
+      aiLimiter: options.aiLimiter,
     }),
   );
 

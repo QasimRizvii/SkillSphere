@@ -163,10 +163,25 @@ All responses follow the `ApiResponse<TData, TMeta>` structure from `@skillspher
 | `GET`   | `/api/v1/certificates/me`                                                  | Bearer JWT                        | Lists learner's earned completion certificates.                                                         |
 | `GET`   | `/api/v1/certificates/verify/:certificateNumber`                           | Public                            | Verifies certificate code and snapshot metadata without leaking private user emails/IDs.                |
 
-## 5. Planned Route Modules (M6+)
+### `/api/v1/ai` & `/api/v1/teacher/ai` (Implemented in M6)
 
-The following modules remain planned for future milestones and are **not implemented in M5**:
+| Method | Path                               | Auth / RBAC                    | Purpose                                                                                              |
+| ------ | ---------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `GET`  | `/api/v1/ai/quota`                 | Bearer JWT + `learner`         | Returns active plan tier (`free` \| `pro`), daily request/token counters, and monthly usage cap.     |
+| `POST` | `/api/v1/ai/tutor/chat`            | Bearer JWT + `learner`         | Grounded AI tutor chat; course-scoped questions require enrollment (`403 NOT_ENROLLED` otherwise).   |
+| `POST` | `/api/v1/ai/roadmaps`              | Bearer JWT + `learner`         | Generates a structured multi-step `LearningPlan` with weekly schedule blocks and persists it.        |
+| `GET`  | `/api/v1/ai/roadmaps/me`           | Bearer JWT + `learner`         | Lists learner's persisted AI study roadmaps ordered newest-first.                                    |
+| `POST` | `/api/v1/ai/topics/explain`        | Bearer JWT + `learner`         | Adaptive topic explanation (`beginner` \| `intermediate` \| `advanced`) with 30-min TTL caching.     |
+| `POST` | `/api/v1/ai/assessments/assist`    | Bearer JWT + `learner`         | Quiz `hint` (never leaks answer key) or `explain_mistake` (requires submitted attempt first, `403`). |
+| `GET`  | `/api/v1/ai/recommendations`       | Bearer JWT + `learner`         | Recommends un-enrolled published courses matched to learner plans and interests (15-min TTL cache).  |
+| `GET`  | `/api/v1/ai/insights`              | Bearer JWT + `learner`         | Computes skill-gap readiness score and progress insights for a target role (10-min TTL cache).       |
+| `POST` | `/api/v1/teacher/ai/generate-quiz` | Bearer JWT + `teacher` (owner) | Generates a reviewable quiz draft grounded in teacher-owned course curriculum (`403` IDOR guard).    |
 
-- `/api/v1/ai` — Orchestration proxies to Python AI service (M6+)
+Internal service contract between `apps/api` (`HttpAiServiceClient`) and `apps/ai-service` (`/internal/v1/*`): protected by `X-Internal-Service-Key` constant-time verification (`hmac.compare_digest`), returning `503 AI_SERVICE_UNAVAILABLE` if unreachable.
+
+## 5. Planned Route Modules (M7+)
+
+The following modules remain planned for future milestones and are **not implemented in M6**:
+
 - `/api/v1/bookings` — Live class bookings (M7+)
 - `/api/v1/payments` & `/api/v1/payouts` — Checkout and educator payouts (M8+)

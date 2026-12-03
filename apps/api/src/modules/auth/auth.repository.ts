@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type {
   AccountStatus,
   AdminRole,
+  AiPlanTier,
   AuthSessionDto,
   PublicUserDto,
   TeacherCapabilityStatus,
@@ -24,6 +25,7 @@ export interface StoredUserRecord {
   capabilities: UserCapabilities;
   teacherStatus: TeacherCapabilityStatus;
   adminRole: AdminRole;
+  subscriptionTier?: AiPlanTier;
   isEmailVerified: boolean;
   emailVerifiedAt: Date | null;
   status: AccountStatus;
@@ -72,6 +74,7 @@ export function toPublicUserDto(user: StoredUserRecord): PublicUserDto {
     capabilities: { ...user.capabilities },
     teacherStatus: user.teacherStatus,
     adminRole: user.adminRole,
+    subscriptionTier: user.subscriptionTier ?? "free",
     isEmailVerified: user.isEmailVerified,
     status: user.status,
     headline: user.headline,
@@ -167,6 +170,7 @@ function mapMongoUser(doc: {
   capabilities: UserCapabilities;
   teacherStatus: TeacherCapabilityStatus;
   adminRole: AdminRole;
+  subscriptionTier?: AiPlanTier;
   isEmailVerified: boolean;
   emailVerifiedAt: Date | null;
   status: AccountStatus;
@@ -192,6 +196,7 @@ function mapMongoUser(doc: {
     },
     teacherStatus: doc.teacherStatus,
     adminRole: doc.adminRole,
+    subscriptionTier: doc.subscriptionTier ?? "free",
     isEmailVerified: doc.isEmailVerified,
     emailVerifiedAt: doc.emailVerifiedAt,
     status: doc.status,
@@ -251,6 +256,7 @@ export class MongoAuthRepository implements IAuthRepository {
       capabilities: { learner: true, teacher: false },
       teacherStatus: "none",
       adminRole: "none",
+      subscriptionTier: "free",
       isEmailVerified: false,
       status: "active",
     });
@@ -533,6 +539,7 @@ export class InMemoryAuthRepository implements IAuthRepository {
       capabilities: { learner: true, teacher: false },
       teacherStatus: "none",
       adminRole: "none",
+      subscriptionTier: "free",
       isEmailVerified: false,
       emailVerifiedAt: null,
       status: "active",
