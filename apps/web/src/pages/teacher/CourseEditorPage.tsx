@@ -1,0 +1,914 @@
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import type {
+  CategoryDto,
+  CourseCurrency,
+  CourseDetailDto,
+  CourseLevel,
+  LessonType,
+} from "@skillsphere/shared-types";
+import { createCourseSchema, updateCourseCurriculumSchema } from "@skillsphere/validation";
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ImagePlus,
+  Plus,
+  Save,
+  Send,
+  Trash2,
+} from "lucide-react";
+import { PageMeta } from "@/components/common/PageMeta";
+import { Badge } from "@/components/ui/Badge";
+import { Button, LinkButton } from "@/components/ui/Button";
+import { Card, CardContent } from "@/components/ui/Card";
+import { Container } from "@/components/ui/Container";
+import { Input, Select, Textarea } from "@/components/ui/FormControls";
+import { SectionHeading } from "@/components/ui/SectionHeading";
+import { ApiClientError } from "@/services/apiClient";
+import {
+  createTeacherCourse,
+  getTeacherCourseDetail,
+  listPublicCategories,
+  submitTeacherCourse,
+  updateTeacherCourse,
+  updateTeacherCurriculum,
+  uploadTeacherThumbnail,
+} from "@/services/courseService";
+
+type EditorTab = "basic" | "pricing" | "thumbnail" | "curriculum";
+
+interface DraftLesson {
+  lessonId?: string;
+  title: string;
+  description: string;
+  type: LessonType;
+  durationMinutes: number;
+  isFreePreview: boolean;
+  mediaAssetKey: string;
+}
+
+interface DraftSection {
+  sectionId?: string;
+  title: string;
+  description: string;
+  lessons: DraftLesson[];
+}
+
+function splitCommaOrLines(raw: string): string[] {
+  return raw
+    .split(/[\n,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function CourseEditorPage() {
+  const { courseId } = useParams<{ courseId: string }>();
+  const navigate = useNavigate();
+
+  const [activeTab, setActiveTab] = useState<EditorTab>("basic");
+  const [categories, setCategories] = useState<CategoryDto[]>([]);
+  const [course, setCourse] = useState<CourseDetailDto | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  const [title, setTitle] = useState("");
+  const [subtitle, setSubtitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [level, setLevel] = useState<CourseLevel>("all_levels");
+  const [language, setLanguage] = useState("English");
+  const [outcomesText, setOutcomesText] = useState("");
+  const [prerequisitesText, setPrerequisitesText] = useState("");
+  const [tagsText, setTagsText] = useState("");
+
+  const [isFree, setIsFree] = useState(true);
+  const [amount, setAmount] = useState("0");
+  const [currency, setCurrency] = useState<CourseCurrency>("INR");
+
+  const [selectedThumbnail, setSelectedThumbnail] = useState<File | null>(null);
+  const [thumbnailPreviewUrl, setThumbnailPreviewUrl] = useState<string | null>(null);
+
+  const [sections, setSections] = useState<DraftSection[]>([
+    {
+      title: "Module 1: Introduction",
+      description: "",
+      lessons: [
+        {
+          title: "Course Overview",
+          description: "",
+          type: "video",
+          durationMinutes: 5,
+          isFreePreview: true,
+          mediaAssetKey: "",
+        },
+      ],
+    },
+  ]);
+
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const hydrateCourse = useCallback((loaded: CourseDetailDto) => {
+    setCourse(loaded);
+    setTitle(loaded.title);
+    setSubtitle(loaded.subtitle);
+    setDescription(loaded.description);
+    setCategoryId(loaded.categoryId);
+    setLevel(loaded.level);
+    setLanguage(loaded.language);
+    setOutcomesText(loaded.learningOutcomes.join("\n"));
+    setPrerequisitesText(loaded.prerequisites.join("\n"));
+    setTagsText(loaded.tags.join(", "));
+    setIsFree(loaded.pricing.isFree);
+    setAmount(String(loaded.pricing.amount));
+    setCurrency(loaded.pricing.currency);
+    if (loaded.sections.length > 0) {
+      setSections(
+        loaded.sections.map((sec) => ({
+          sectionId: sec.sectionId,
+          title: sec.title,
+          description: sec.description,
+          lessons: sec.lessons.map((les) => ({
+            lessonId: les.lessonId,
+            title: les.title,
+            description: les.description,
+            type: les.type,
+            durationMinutes: les.durationMinutes,
+            isFreePreview: les.isFreePreview,
+            mediaAssetKey: les.mediaAssetKey ?? "",
+          })),
+        })),
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const shouldFetchCourse = Boolean(courseId && course?.id !== courseId);
+    setIsLoading(true);
+    Promise.all([
+      listPublicCategories(),
+      shouldFetchCourse && courseId ? getTeacherCourseDetail(courseId) : Promise.resolve(null),
+    ])
+      .then(([cats, loadedCourse]) => {
+        if (!active) return;
+        setCategories(cats);
+        if (loadedCourse) {
+          hydrateCourse(loadedCourse);
+        } else if (!course && cats[0]) {
+          setCategoryId(cats[0].id);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof ApiClientError ? err.message : "Unable to load course studio.");
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [course, courseId, hydrateCourse]);
+
+  const isEditable = !course || course.status === "draft" || course.status === "rejected";
+
+  const handleSaveMetadata = async () => {
+    setNotice(null);
+    setError(null);
+    const payload = {
+      title: title.trim(),
+      subtitle: subtitle.trim(),
+      description: description.trim(),
+      categoryId,
+      level,
+      language: language.trim(),
+      pricing: {
+        isFree,
+        amount: isFree ? 0 : Number(amount),
+        currency,
+      },
+      learningOutcomes: splitCommaOrLines(outcomesText),
+      prerequisites: splitCommaOrLines(prerequisitesText),
+      tags: splitCommaOrLines(tagsText),
+    };
+
+    const parsed = createCourseSchema.safeParse(payload);
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? "Please complete required course details.");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      if (!course) {
+        const created = await createTeacherCourse(parsed.data);
+        hydrateCourse(created);
+        setNotice("Course draft created! You can now build your curriculum and upload a cover.");
+        navigate(`/teacher/courses/${created.id}/edit`, { replace: true });
+      } else {
+        const updated = await updateTeacherCourse(course.id, parsed.data);
+        hydrateCourse(updated);
+        setNotice("Course metadata & pricing saved.");
+      }
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Could not save course.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSaveCurriculum = async () => {
+    if (!course) {
+      setError("Save your basic course details first before saving curriculum.");
+      return;
+    }
+    setNotice(null);
+    setError(null);
+
+    const payload = {
+      sections: sections.map((sec, sIdx) => ({
+        ...(sec.sectionId ? { sectionId: sec.sectionId } : {}),
+        title: sec.title.trim(),
+        description: sec.description.trim(),
+        order: sIdx,
+        lessons: sec.lessons.map((les, lIdx) => ({
+          ...(les.lessonId ? { lessonId: les.lessonId } : {}),
+          title: les.title.trim(),
+          description: les.description.trim(),
+          type: les.type,
+          durationMinutes: Number(les.durationMinutes),
+          isFreePreview: les.isFreePreview,
+          mediaAssetKey: les.mediaAssetKey.trim() || null,
+          order: lIdx,
+        })),
+      })),
+    };
+
+    const parsed = updateCourseCurriculumSchema.safeParse(payload);
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? "Review your section and lesson fields.");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const updated = await updateTeacherCurriculum(course.id, parsed.data);
+      hydrateCourse(updated);
+      setNotice("Curriculum saved cleanly.");
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Could not save curriculum.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleUploadThumbnail = async () => {
+    if (!course) {
+      setError("Save your course draft first before uploading a thumbnail.");
+      return;
+    }
+    if (!selectedThumbnail) {
+      setError("Choose a PNG, JPEG, or WEBP image first.");
+      return;
+    }
+    setNotice(null);
+    setError(null);
+    setIsSaving(true);
+    try {
+      const updated = await uploadTeacherThumbnail(course.id, selectedThumbnail);
+      hydrateCourse(updated);
+      setSelectedThumbnail(null);
+      setNotice("Course thumbnail uploaded.");
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Thumbnail upload failed.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSubmitForReview = async () => {
+    if (!course) return;
+    setNotice(null);
+    setError(null);
+    setIsSaving(true);
+    try {
+      const submitted = await submitTeacherCourse(course.id);
+      hydrateCourse(submitted);
+      setNotice("Course submitted to administrators for publication moderation.");
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Ensure course metadata and curriculum are saved before submitting.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const moveSection = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= sections.length) return;
+    setSections((prev) => {
+      const next = [...prev];
+      const temp = next[index]!;
+      next[index] = next[target]!;
+      next[target] = temp;
+      return next;
+    });
+  };
+
+  return (
+    <div className="bg-surface-bg py-10 sm:py-14">
+      <PageMeta
+        title={course ? `Edit: ${course.title}` : "Create Course"}
+        description="Author structured SkillSphere AI courses, curricula, pricing, and submit for moderation."
+      />
+      <Container className="max-w-5xl">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <SectionHeading
+            eyebrow="Course Studio"
+            title={course ? course.title : "Create New Course Draft"}
+            description="Configure course details, pricing, cover artwork, and structured sections before moderation review."
+          />
+          <div className="flex items-center gap-2">
+            {course ? <Badge tone="blue">{course.status.replace("_", " ")}</Badge> : null}
+            <LinkButton to="/teacher/dashboard" variant="outline" size="sm">
+              Back to Studio
+            </LinkButton>
+          </div>
+        </div>
+
+        {course?.moderationNotes &&
+        (course.status === "rejected" || course.status === "suspended") ? (
+          <div
+            role="alert"
+            className="mt-6 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"
+          >
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
+            <div>
+              <p className="font-semibold">Moderation Feedback</p>
+              <p className="mt-1 text-xs">{course.moderationNotes}</p>
+            </div>
+          </div>
+        ) : null}
+
+        {notice ? (
+          <div
+            role="status"
+            className="mt-6 rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm font-medium text-teal-900"
+          >
+            {notice}
+          </div>
+        ) : null}
+        {error ? (
+          <div
+            role="alert"
+            className="mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700"
+          >
+            {error}
+          </div>
+        ) : null}
+
+        {isLoading ? (
+          <Card className="mt-6">
+            <CardContent>
+              <p className="text-sm text-text-secondary">Loading course studio...</p>
+            </CardContent>
+          </Card>
+        ) : (
+          <>
+            {/* Editor Tabs */}
+            <div
+              className="mt-6 flex flex-wrap gap-2"
+              role="tablist"
+              aria-label="Course editor sections"
+            >
+              {(
+                [
+                  { id: "basic", label: "1. Basic Info" },
+                  { id: "pricing", label: "2. Pricing" },
+                  { id: "thumbnail", label: "3. Thumbnail" },
+                  { id: "curriculum", label: "4. Curriculum" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${
+                    activeTab === tab.id
+                      ? "bg-brand-primary text-white"
+                      : "border border-border-subtle bg-surface-card text-text-secondary hover:text-text-main"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {activeTab === "basic" ? (
+              <Card className="mt-4">
+                <CardContent className="space-y-4">
+                  <Input
+                    label="Course Title"
+                    required
+                    disabled={!isEditable}
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="e.g., Full-Stack TypeScript Architecture"
+                  />
+                  <Input
+                    label="Course Subtitle"
+                    required
+                    disabled={!isEditable}
+                    value={subtitle}
+                    onChange={(e) => setSubtitle(e.target.value)}
+                    placeholder="Concise one-sentence value proposition for learners..."
+                  />
+                  <Textarea
+                    label="Full Course Description"
+                    rows={5}
+                    required
+                    disabled={!isEditable}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                  />
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <Select
+                      label="Category"
+                      disabled={!isEditable}
+                      value={categoryId}
+                      onChange={(e) => setCategoryId(e.target.value)}
+                    >
+                      {categories.length === 0 ? (
+                        <option value="">No active categories</option>
+                      ) : null}
+                      {categories.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.name}
+                        </option>
+                      ))}
+                    </Select>
+                    <Select
+                      label="Difficulty Level"
+                      disabled={!isEditable}
+                      value={level}
+                      onChange={(e) => setLevel(e.target.value as CourseLevel)}
+                    >
+                      <option value="all_levels">All Levels</option>
+                      <option value="beginner">Beginner</option>
+                      <option value="intermediate">Intermediate</option>
+                      <option value="advanced">Advanced</option>
+                    </Select>
+                    <Input
+                      label="Language"
+                      disabled={!isEditable}
+                      value={language}
+                      onChange={(e) => setLanguage(e.target.value)}
+                    />
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Textarea
+                      label="Learning Outcomes (one per line)"
+                      rows={3}
+                      disabled={!isEditable}
+                      value={outcomesText}
+                      onChange={(e) => setOutcomesText(e.target.value)}
+                    />
+                    <Textarea
+                      label="Prerequisites (one per line)"
+                      rows={3}
+                      disabled={!isEditable}
+                      value={prerequisitesText}
+                      onChange={(e) => setPrerequisitesText(e.target.value)}
+                    />
+                  </div>
+                  <Input
+                    label="Tags (comma-separated)"
+                    disabled={!isEditable}
+                    value={tagsText}
+                    onChange={(e) => setTagsText(e.target.value)}
+                    placeholder="TypeScript, Node.js, Testing"
+                  />
+                  {isEditable ? (
+                    <div className="flex justify-end pt-2">
+                      <Button
+                        type="button"
+                        variant="primary"
+                        disabled={isSaving}
+                        onClick={() => void handleSaveMetadata()}
+                      >
+                        <Save className="h-4 w-4" aria-hidden="true" />
+                        {isSaving ? "Saving..." : course ? "Save Course Details" : "Create Draft"}
+                      </Button>
+                    </div>
+                  ) : null}
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {activeTab === "pricing" ? (
+              <Card className="mt-4">
+                <CardContent className="space-y-4">
+                  <label className="flex items-center gap-2 text-sm font-medium text-text-main">
+                    <input
+                      type="checkbox"
+                      checked={isFree}
+                      disabled={!isEditable}
+                      onChange={(e) => {
+                        setIsFree(e.target.checked);
+                        if (e.target.checked) setAmount("0");
+                      }}
+                    />
+                    Offer this course for Free
+                  </label>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Input
+                      label="Course Price Amount"
+                      type="number"
+                      min={0}
+                      disabled={!isEditable || isFree}
+                      value={isFree ? "0" : amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                    />
+                    <Select
+                      label="Currency"
+                      disabled={!isEditable || isFree}
+                      value={currency}
+                      onChange={(e) => setCurrency(e.target.value as CourseCurrency)}
+                    >
+                      <option value="INR">INR (₹)</option>
+                      <option value="USD">USD ($)</option>
+                    </Select>
+                  </div>
+                  {isEditable ? (
+                    <div className="flex justify-end pt-2">
+                      <Button
+                        type="button"
+                        variant="primary"
+                        disabled={isSaving}
+                        onClick={() => void handleSaveMetadata()}
+                      >
+                        <Save className="h-4 w-4" aria-hidden="true" />
+                        Save Pricing
+                      </Button>
+                    </div>
+                  ) : null}
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {activeTab === "thumbnail" ? (
+              <Card className="mt-4">
+                <CardContent className="space-y-4">
+                  <div>
+                    <h2 className="text-base font-bold text-text-main">Course Cover Image</h2>
+                    <p className="text-xs text-text-secondary">
+                      Upload a PNG, JPEG, or WEBP image (max 5 MB). Verified via server magic-byte
+                      checks and served publicly once approved.
+                    </p>
+                  </div>
+                  {thumbnailPreviewUrl ? (
+                    <img
+                      src={thumbnailPreviewUrl}
+                      alt="Selected thumbnail preview"
+                      className="max-h-56 rounded-xl border border-border-subtle object-cover"
+                    />
+                  ) : null}
+                  {isEditable ? (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <input
+                        aria-label="Course thumbnail file"
+                        type="file"
+                        accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] ?? null;
+                          setSelectedThumbnail(file);
+                          if (file) {
+                            setThumbnailPreviewUrl(URL.createObjectURL(file));
+                          }
+                        }}
+                        className="text-xs"
+                      />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={isSaving || !selectedThumbnail}
+                        onClick={() => void handleUploadThumbnail()}
+                      >
+                        <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                        Upload Cover
+                      </Button>
+                    </div>
+                  ) : null}
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {activeTab === "curriculum" ? (
+              <Card className="mt-4">
+                <CardContent className="space-y-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-base font-bold text-text-main">Curriculum Builder</h2>
+                      <p className="text-xs text-text-secondary">
+                        Organize sections & lessons. Only lessons flagged Free Preview expose
+                        preview asset keys publicly.
+                      </p>
+                    </div>
+                    {isEditable ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setSections((prev) => [
+                            ...prev,
+                            {
+                              title: `Module ${prev.length + 1}`,
+                              description: "",
+                              lessons: [],
+                            },
+                          ])
+                        }
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        Add Section
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  <div className="space-y-4">
+                    {sections.map((section, sIdx) => (
+                      <div
+                        key={`sec-${sIdx}`}
+                        className="space-y-3 rounded-xl border border-border-subtle bg-surface-bg p-4"
+                      >
+                        <div className="flex flex-wrap items-end justify-between gap-3">
+                          <div className="flex-1">
+                            <Input
+                              label={`Section ${sIdx + 1} Title`}
+                              disabled={!isEditable}
+                              value={section.title}
+                              onChange={(e) =>
+                                setSections((prev) =>
+                                  prev.map((item, idx) =>
+                                    idx === sIdx ? { ...item, title: e.target.value } : item,
+                                  ),
+                                )
+                              }
+                            />
+                          </div>
+                          {isEditable ? (
+                            <div className="flex items-center gap-1">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                aria-label="Move section up"
+                                onClick={() => moveSection(sIdx, -1)}
+                              >
+                                <ArrowUp className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                aria-label="Move section down"
+                                onClick={() => moveSection(sIdx, 1)}
+                              >
+                                <ArrowDown className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                aria-label="Remove section"
+                                onClick={() =>
+                                  setSections((prev) => prev.filter((_, idx) => idx !== sIdx))
+                                }
+                              >
+                                <Trash2 className="h-4 w-4 text-red-600" />
+                              </Button>
+                            </div>
+                          ) : null}
+                        </div>
+
+                        <div className="space-y-2 pl-2">
+                          {section.lessons.map((lesson, lIdx) => (
+                            <div
+                              key={`les-${sIdx}-${lIdx}`}
+                              className="grid gap-3 rounded-lg border border-border-subtle bg-surface-card p-3 sm:grid-cols-12 sm:items-end"
+                            >
+                              <div className="sm:col-span-4">
+                                <Input
+                                  label="Lesson Title"
+                                  disabled={!isEditable}
+                                  value={lesson.title}
+                                  onChange={(e) =>
+                                    setSections((prev) =>
+                                      prev.map((s, si) =>
+                                        si === sIdx
+                                          ? {
+                                              ...s,
+                                              lessons: s.lessons.map((l, li) =>
+                                                li === lIdx ? { ...l, title: e.target.value } : l,
+                                              ),
+                                            }
+                                          : s,
+                                      ),
+                                    )
+                                  }
+                                />
+                              </div>
+                              <div className="sm:col-span-2">
+                                <Select
+                                  label="Type"
+                                  disabled={!isEditable}
+                                  value={lesson.type}
+                                  onChange={(e) =>
+                                    setSections((prev) =>
+                                      prev.map((s, si) =>
+                                        si === sIdx
+                                          ? {
+                                              ...s,
+                                              lessons: s.lessons.map((l, li) =>
+                                                li === lIdx
+                                                  ? { ...l, type: e.target.value as LessonType }
+                                                  : l,
+                                              ),
+                                            }
+                                          : s,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  <option value="video">Video</option>
+                                  <option value="article">Article</option>
+                                  <option value="quiz">Quiz</option>
+                                  <option value="resource">Resource</option>
+                                </Select>
+                              </div>
+                              <div className="sm:col-span-2">
+                                <Input
+                                  label="Minutes"
+                                  type="number"
+                                  min={1}
+                                  disabled={!isEditable}
+                                  value={lesson.durationMinutes}
+                                  onChange={(e) =>
+                                    setSections((prev) =>
+                                      prev.map((s, si) =>
+                                        si === sIdx
+                                          ? {
+                                              ...s,
+                                              lessons: s.lessons.map((l, li) =>
+                                                li === lIdx
+                                                  ? {
+                                                      ...l,
+                                                      durationMinutes: Number(e.target.value),
+                                                    }
+                                                  : l,
+                                              ),
+                                            }
+                                          : s,
+                                      ),
+                                    )
+                                  }
+                                />
+                              </div>
+                              <div className="sm:col-span-3">
+                                <label className="flex items-center gap-2 text-xs font-medium text-text-main">
+                                  <input
+                                    type="checkbox"
+                                    disabled={!isEditable}
+                                    checked={lesson.isFreePreview}
+                                    onChange={(e) =>
+                                      setSections((prev) =>
+                                        prev.map((s, si) =>
+                                          si === sIdx
+                                            ? {
+                                                ...s,
+                                                lessons: s.lessons.map((l, li) =>
+                                                  li === lIdx
+                                                    ? { ...l, isFreePreview: e.target.checked }
+                                                    : l,
+                                                ),
+                                              }
+                                            : s,
+                                        ),
+                                      )
+                                    }
+                                  />
+                                  Free Preview
+                                </label>
+                              </div>
+                              <div className="sm:col-span-1">
+                                {isEditable ? (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    aria-label="Remove lesson"
+                                    onClick={() =>
+                                      setSections((prev) =>
+                                        prev.map((s, si) =>
+                                          si === sIdx
+                                            ? {
+                                                ...s,
+                                                lessons: s.lessons.filter((_, li) => li !== lIdx),
+                                              }
+                                            : s,
+                                        ),
+                                      )
+                                    }
+                                  >
+                                    <Trash2 className="h-4 w-4 text-red-600" />
+                                  </Button>
+                                ) : null}
+                              </div>
+                            </div>
+                          ))}
+
+                          {isEditable ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                setSections((prev) =>
+                                  prev.map((s, si) =>
+                                    si === sIdx
+                                      ? {
+                                          ...s,
+                                          lessons: [
+                                            ...s.lessons,
+                                            {
+                                              title: `Lesson ${s.lessons.length + 1}`,
+                                              description: "",
+                                              type: "video",
+                                              durationMinutes: 10,
+                                              isFreePreview: false,
+                                              mediaAssetKey: "",
+                                            },
+                                          ],
+                                        }
+                                      : s,
+                                  ),
+                                )
+                              }
+                            >
+                              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                              Add Lesson
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {isEditable ? (
+                    <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border-subtle pt-4">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={isSaving}
+                        onClick={() => void handleSaveCurriculum()}
+                      >
+                        <Save className="h-4 w-4" aria-hidden="true" />
+                        Save Curriculum
+                      </Button>
+                    </div>
+                  ) : null}
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {course && isEditable ? (
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-surface-card p-4">
+                <p className="text-xs text-text-secondary">
+                  Ready for publication review? Ensure metadata, pricing, and at least 1 section
+                  with 1 lesson are saved first.
+                </p>
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={isSaving}
+                  onClick={() => void handleSubmitForReview()}
+                >
+                  <Send className="h-4 w-4" aria-hidden="true" />
+                  Submit Course for Review
+                </Button>
+              </div>
+            ) : null}
+          </>
+        )}
+      </Container>
+    </div>
+  );
+}

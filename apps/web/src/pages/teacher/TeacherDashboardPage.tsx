@@ -1,30 +1,59 @@
 import { useEffect, useState } from "react";
-import type { TeacherProfileDto } from "@skillsphere/shared-types";
-import { Award, BookOpen, CalendarClock, CheckCircle2, FileText, Sparkles } from "lucide-react";
+import type { CourseStatus, CourseSummaryDto, TeacherProfileDto } from "@skillsphere/shared-types";
+import {
+  Award,
+  BookOpen,
+  CalendarClock,
+  CheckCircle2,
+  Edit3,
+  ExternalLink,
+  FileText,
+  Plus,
+  Sparkles,
+} from "lucide-react";
 import { PageMeta } from "@/components/common/PageMeta";
+import { formatCoursePrice, formatDuration } from "@/utils/courseFormat";
 import { Badge } from "@/components/ui/Badge";
 import { LinkButton } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
 import { SectionHeading } from "@/components/ui/SectionHeading";
+import { listTeacherCourses } from "@/services/courseService";
 import { getMyTeacherProfile } from "@/services/teacherService";
 import { useAuthStore } from "@/store/authStore";
+
+const COURSE_STATUS_TONE: Record<CourseStatus, "neutral" | "blue" | "teal" | "amber" | "violet"> = {
+  draft: "neutral",
+  pending_review: "blue",
+  published: "teal",
+  rejected: "amber",
+  suspended: "violet",
+};
 
 export function TeacherDashboardPage() {
   const user = useAuthStore((state) => state.user);
   const [profile, setProfile] = useState<TeacherProfileDto | null>(null);
+  const [courses, setCourses] = useState<CourseSummaryDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    getMyTeacherProfile()
-      .then((data) => {
-        if (active) setProfile(data);
-      })
-      .catch((err) => {
-        if (active) {
-          setError(err instanceof Error ? err.message : "Could not load your educator profile.");
+    Promise.allSettled([getMyTeacherProfile(), listTeacherCourses()])
+      .then(([profileRes, coursesRes]) => {
+        if (!active) return;
+        if (profileRes.status === "fulfilled") {
+          setProfile(profileRes.value);
+        } else {
+          setError(
+            profileRes.reason instanceof Error
+              ? profileRes.reason.message
+              : "Could not load your educator profile.",
+          );
+        }
+
+        if (coursesRes.status === "fulfilled") {
+          setCourses(coursesRes.value);
         }
       })
       .finally(() => {
@@ -42,16 +71,20 @@ export function TeacherDashboardPage() {
     <div className="bg-surface-bg py-10 sm:py-14">
       <PageMeta
         title="Teacher Dashboard"
-        description="Your verified SkillSphere AI educator workspace and dual-capability overview."
+        description="Your verified SkillSphere AI educator workspace and course authoring studio."
       />
       <Container>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <SectionHeading
             eyebrow="Educator Studio"
             title={`Welcome, ${profile?.displayName ?? user.fullName}`}
-            description="Your verified educator capability is active while preserving your full learner workspace."
+            description="Manage your course drafts, submit syllabi for moderation, and maintain full learner access."
           />
           <div className="flex flex-wrap items-center gap-2">
+            <LinkButton to="/teacher/courses/new" variant="primary" size="sm">
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Create New Course
+            </LinkButton>
             <LinkButton to="/teach/apply" variant="outline" size="sm">
               <FileText className="h-3.5 w-3.5" aria-hidden="true" />
               View Application
@@ -112,23 +145,86 @@ export function TeacherDashboardPage() {
           </CardContent>
         </Card>
 
-        <div className="mt-6 grid gap-6 md:grid-cols-3">
-          <Card>
-            <CardContent>
-              <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-primary/10 text-brand-primary">
-                <BookOpen className="h-5 w-5" aria-hidden="true" />
+        {/* My Courses Studio Section */}
+        <Card className="mt-6">
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-text-main">My Courses</h2>
+                <p className="text-xs text-text-secondary">
+                  Draft, structure curricula, and submit courses for SkillSphere AI moderation.
+                </p>
               </div>
-              <h3 className="mt-4 text-base font-bold text-text-main">Course Authoring Studio</h3>
-              <p className="mt-2 text-xs leading-relaxed text-text-secondary">
-                Create structured modules, recorded lessons, and assessments once the course
-                marketplace milestone opens.
-              </p>
-              <div className="mt-3">
-                <Badge tone="neutral">Coming in M4</Badge>
-              </div>
-            </CardContent>
-          </Card>
+              <LinkButton to="/teacher/courses/new" variant="outline" size="sm">
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                New Course
+              </LinkButton>
+            </div>
 
+            {courses.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border-subtle bg-surface-bg p-6 text-center">
+                <BookOpen className="mx-auto h-6 w-6 text-brand-primary" aria-hidden="true" />
+                <p className="mt-2 text-sm font-semibold text-text-main">No courses created yet</p>
+                <p className="mt-1 text-xs text-text-secondary">
+                  Launch your first draft with structured sections, preview lessons, and clear
+                  learning outcomes.
+                </p>
+                <div className="mt-4">
+                  <LinkButton to="/teacher/courses/new" variant="primary" size="sm">
+                    Create Your First Course
+                  </LinkButton>
+                </div>
+              </div>
+            ) : (
+              <div className="divide-y divide-border-subtle rounded-xl border border-border-subtle">
+                {courses.map((course) => (
+                  <div
+                    key={course.id}
+                    className="flex flex-wrap items-center justify-between gap-4 p-4"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="truncate text-sm font-bold text-text-main">
+                          {course.title}
+                        </h3>
+                        <Badge tone={COURSE_STATUS_TONE[course.status]}>
+                          {course.status.replace("_", " ")}
+                        </Badge>
+                        <Badge tone={course.pricing.isFree ? "teal" : "amber"}>
+                          {formatCoursePrice(course)}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-xs text-text-secondary">
+                        {course.categoryName ?? "Uncategorized"} • {course.totalLessons} lessons •{" "}
+                        {formatDuration(course.totalDurationMinutes)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {course.status === "published" ? (
+                        <LinkButton to={`/courses/${course.slug}`} variant="ghost" size="sm">
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          View Live
+                        </LinkButton>
+                      ) : null}
+                      <LinkButton
+                        to={`/teacher/courses/${course.id}/edit`}
+                        variant="outline"
+                        size="sm"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                        {course.status === "draft" || course.status === "rejected"
+                          ? "Edit Course"
+                          : "Inspect"}
+                      </LinkButton>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <div className="mt-6 grid gap-6 md:grid-cols-2">
           <Card>
             <CardContent>
               <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-secondary/10 text-brand-secondary">
@@ -136,10 +232,11 @@ export function TeacherDashboardPage() {
               </div>
               <h3 className="mt-4 text-base font-bold text-text-main">Live Cohorts & Sessions</h3>
               <p className="mt-2 text-xs leading-relaxed text-text-secondary">
-                Schedule interactive office hours and live mentoring cohorts for enrolled learners.
+                Schedule interactive office hours and live mentoring cohorts in upcoming milestone
+                M7.
               </p>
               <div className="mt-3">
-                <Badge tone="neutral">Scheduled Milestone</Badge>
+                <Badge tone="neutral">Planned (M7)</Badge>
               </div>
             </CardContent>
           </Card>

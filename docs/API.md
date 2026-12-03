@@ -112,11 +112,45 @@ All responses follow the `ApiResponse<TData, TMeta>` structure from `@skillspher
 | `GET`  | `/api/v1/admin/teacher-applications/:id`        | Bearer JWT + `admin` role | Returns full teacher application detail and associated teacher profile (if approved).                           |
 | `POST` | `/api/v1/admin/teacher-applications/:id/review` | Bearer JWT + `admin` role | Executes `start_review`, `approve`, `request_changes`, or `reject` with mandatory notes for feedback/rejection. |
 
-## 5. Planned Route Modules (M4+)
+### `/api/v1/categories` & `/api/v1/courses` (Implemented in M4)
 
-The following modules remain planned for future milestones and are **not implemented in M3**:
+| Method | Path                                     | Auth / RBAC | Purpose                                                                                                |
+| ------ | ---------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
+| `GET`  | `/api/v1/categories`                     | Public      | Lists active taxonomy categories ordered by `displayOrder`.                                            |
+| `GET`  | `/api/v1/courses`                        | Public      | Paginated search/filter across `published` courses only.                                               |
+| `GET`  | `/api/v1/courses/:slugOrId`              | Public      | Returns published course details, instructor summary, reviews summary, and strips private lesson keys. |
+| `GET`  | `/api/v1/courses/thumbnails/:storageKey` | Public      | Safely streams approved cover images (`nosniff`) exclusively for `published` courses.                  |
+| `POST` | `/api/v1/courses/:courseId/report`       | Bearer JWT  | Submits a moderation report against a published course.                                                |
 
-- `/api/v1/courses` & `/api/v1/lessons` — Course catalog, publishing, content (M4+)
+### `/api/v1/teacher/courses` (Implemented in M4)
+
+| Method  | Path                                           | Auth / RBAC                       | Purpose                                                                      |
+| ------- | ---------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------- |
+| `GET`   | `/api/v1/teacher/courses`                      | Bearer JWT + `teacher` capability | Lists the authenticated educator's own courses across all statuses.          |
+| `POST`  | `/api/v1/teacher/courses`                      | Bearer JWT + `teacher` capability | Creates a new course draft (validates pricing, category, strict schema).     |
+| `GET`   | `/api/v1/teacher/courses/:courseId`            | Bearer JWT + `teacher` (owner)    | Inspects owned course details (`403 FORBIDDEN` for non-owners).              |
+| `PATCH` | `/api/v1/teacher/courses/:courseId`            | Bearer JWT + `teacher` (owner)    | Updates metadata/pricing while `draft` or `rejected`.                        |
+| `PUT`   | `/api/v1/teacher/courses/:courseId/curriculum` | Bearer JWT + `teacher` (owner)    | Replaces ordered sections and lessons while `draft` or `rejected`.           |
+| `POST`  | `/api/v1/teacher/courses/:courseId/thumbnail`  | Bearer JWT + `teacher` (owner)    | Validates magic bytes (`PNG`/`JPEG`/`WEBP`, max 5 MB) and saves cover image. |
+| `POST`  | `/api/v1/teacher/courses/:courseId/submit`     | Bearer JWT + `teacher` (owner)    | Verifies completeness (`>=1 section`, `>=1 lesson`) -> `pending_review`.     |
+
+### `/api/v1/admin/categories`, `/api/v1/admin/courses`, & `/api/v1/admin/course-reports` (Implemented in M4)
+
+| Method  | Path                                       | Auth / RBAC               | Purpose                                                                         |
+| ------- | ------------------------------------------ | ------------------------- | ------------------------------------------------------------------------------- |
+| `GET`   | `/api/v1/admin/categories`                 | Bearer JWT + `admin` role | Lists all categories (active & inactive).                                       |
+| `POST`  | `/api/v1/admin/categories`                 | Bearer JWT + `admin` role | Creates a course category with audit logging.                                   |
+| `PATCH` | `/api/v1/admin/categories/:id`             | Bearer JWT + `admin` role | Updates category metadata or active flag.                                       |
+| `GET`   | `/api/v1/admin/courses`                    | Bearer JWT + `admin` role | Paginated, searchable course moderation queue across all statuses.              |
+| `GET`   | `/api/v1/admin/courses/:courseId`          | Bearer JWT + `admin` role | Full syllabus & moderation detail inspection.                                   |
+| `POST`  | `/api/v1/admin/courses/:courseId/moderate` | Bearer JWT + `admin` role | Applies `publish`, `reject`, `suspend`, or `restore` with mandatory audit logs. |
+| `GET`   | `/api/v1/admin/course-reports`             | Bearer JWT + `admin` role | Lists learner-submitted course content reports.                                 |
+| `PATCH` | `/api/v1/admin/course-reports/:reportId`   | Bearer JWT + `admin` role | Resolves or dismisses a course report with resolution notes.                    |
+
+## 5. Planned Route Modules (M5+)
+
+The following modules remain planned for future milestones and are **not implemented in M4**:
+
 - `/api/v1/enrollments` & `/api/v1/progress` — Course enrollment and tracking (M5+)
 - `/api/v1/ai` — Orchestration proxies to Python AI service (M6+)
 - `/api/v1/bookings` — Live class bookings (M7+)

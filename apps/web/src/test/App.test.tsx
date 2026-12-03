@@ -48,7 +48,7 @@ describe("SkillSphere AI Public Website & Navigation", () => {
     const routes: Array<{ path: string; heading: RegExp }> = [
       { path: "/about", heading: /Building a global home for structured learning/i },
       { path: "/how-it-works", heading: /How SkillSphere AI connects learning/i },
-      { path: "/courses", heading: /Discover courses built for real-world mastery/i },
+      { path: "/courses", heading: /Explore Published Courses/i },
       { path: "/teach", heading: /Teach globally with structured tools/i },
       { path: "/pricing", heading: /Start free\. Upgrade only/i },
       { path: "/faq", heading: /Frequently asked questions/i },

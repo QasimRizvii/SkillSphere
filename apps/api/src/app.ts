@@ -14,6 +14,10 @@ import {
   LoggingAuthNotificationSender,
 } from "./modules/auth/auth.mailer.js";
 import { type IAuthRepository, MongoAuthRepository } from "./modules/auth/auth.repository.js";
+import {
+  type ICourseRepository,
+  MongoCourseRepository,
+} from "./modules/courses/course.repository.js";
 import { createApiV1Router } from "./modules/index.js";
 import {
   type ITeacherRepository,
@@ -21,6 +25,7 @@ import {
 } from "./modules/teachers/teacher.repository.js";
 import {
   type DocumentStorageProvider,
+  LocalCourseMediaStorage,
   LocalPrivateDocumentStorage,
 } from "./utils/documentStorage.js";
 
@@ -29,6 +34,8 @@ export interface CreateAppOptions {
   authNotifier?: AuthNotificationSender;
   teacherRepository?: ITeacherRepository;
   documentStorage?: DocumentStorageProvider;
+  courseRepository?: ICourseRepository;
+  courseMediaStorage?: DocumentStorageProvider;
   authLimiter?: RequestHandler;
 }
 
@@ -51,6 +58,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
   const authNotifier = options.authNotifier ?? new LoggingAuthNotificationSender();
   const teacherRepository = options.teacherRepository ?? new MongoTeacherRepository();
   const documentStorage = options.documentStorage ?? new LocalPrivateDocumentStorage();
+  const courseRepository = options.courseRepository ?? new MongoCourseRepository();
+  const courseMediaStorage = options.courseMediaStorage ?? new LocalCourseMediaStorage();
 
   app.use(
     API_V1_PREFIX,
@@ -59,6 +68,8 @@ export function createApp(options: CreateAppOptions = {}): Express {
       authNotifier,
       teacherRepository,
       documentStorage,
+      courseRepository,
+      courseMediaStorage,
       authLimiter: options.authLimiter,
     }),
   );

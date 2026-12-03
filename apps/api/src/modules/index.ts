@@ -5,6 +5,17 @@ import type { AuthNotificationSender } from "./auth/auth.mailer.js";
 import type { IAuthRepository } from "./auth/auth.repository.js";
 import { createAuthRouter } from "./auth/auth.routes.js";
 import { AuthService } from "./auth/auth.service.js";
+import { CourseController } from "./courses/course.controller.js";
+import type { ICourseRepository } from "./courses/course.repository.js";
+import {
+  createAdminCategoriesRouter,
+  createAdminCourseReportsRouter,
+  createAdminCoursesRouter,
+  createCategoriesRouter,
+  createPublicCoursesRouter,
+  createTeacherCoursesRouter,
+} from "./courses/course.routes.js";
+import { CourseService } from "./courses/course.service.js";
 import { healthRouter } from "./health/health.routes.js";
 import { TeacherController } from "./teachers/teacher.controller.js";
 import type { ITeacherRepository } from "./teachers/teacher.repository.js";
@@ -21,6 +32,8 @@ export interface ApiV1Dependencies {
   authNotifier: AuthNotificationSender;
   teacherRepository: ITeacherRepository;
   documentStorage: DocumentStorageProvider;
+  courseRepository: ICourseRepository;
+  courseMediaStorage: DocumentStorageProvider;
   authLimiter?: RequestHandler;
 }
 
@@ -34,6 +47,13 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
     deps.authNotifier,
   );
   const teacherController = new TeacherController(teacherService);
+  const courseService = new CourseService(
+    deps.courseRepository,
+    deps.authRepository,
+    deps.teacherRepository,
+    deps.courseMediaStorage,
+  );
+  const courseController = new CourseController(courseService);
   const requireAuth = createAuthMiddleware(deps.authRepository);
 
   router.use("/health", healthRouter);
@@ -70,6 +90,47 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
     "/admin/teacher-applications",
     createAdminTeacherApplicationsRouter({
       controller: teacherController,
+      requireAuth,
+    }),
+  );
+  router.use(
+    "/categories",
+    createCategoriesRouter({
+      controller: courseController,
+    }),
+  );
+  router.use(
+    "/courses",
+    createPublicCoursesRouter({
+      controller: courseController,
+      requireAuth,
+    }),
+  );
+  router.use(
+    "/teacher/courses",
+    createTeacherCoursesRouter({
+      controller: courseController,
+      requireAuth,
+    }),
+  );
+  router.use(
+    "/admin/categories",
+    createAdminCategoriesRouter({
+      controller: courseController,
+      requireAuth,
+    }),
+  );
+  router.use(
+    "/admin/courses",
+    createAdminCoursesRouter({
+      controller: courseController,
+      requireAuth,
+    }),
+  );
+  router.use(
+    "/admin/course-reports",
+    createAdminCourseReportsRouter({
+      controller: courseController,
       requireAuth,
     }),
   );

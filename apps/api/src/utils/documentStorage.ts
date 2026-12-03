@@ -6,6 +6,8 @@ import { AppError } from "./appError.js";
 
 export const MAX_VERIFICATION_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
 export const MAX_DOCUMENTS_PER_APPLICATION = 5;
+export const MAX_COURSE_THUMBNAIL_BYTES = 5 * 1024 * 1024; // 5 MB
+export const MAX_COURSE_MEDIA_BYTES = 25 * 1024 * 1024; // 25 MB
 
 export const ALLOWED_DOCUMENT_MIME_TYPES = [
   "application/pdf",
@@ -14,19 +16,47 @@ export const ALLOWED_DOCUMENT_MIME_TYPES = [
   "image/webp",
 ] as const;
 
-export type AllowedDocumentMimeType = (typeof ALLOWED_DOCUMENT_MIME_TYPES)[number];
+export const ALLOWED_IMAGE_MIME_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+export const ALLOWED_COURSE_MEDIA_MIME_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "video/mp4",
+] as const;
 
-const MIME_TO_EXTENSION: Record<AllowedDocumentMimeType, string> = {
+export type AllowedDocumentMimeType = (typeof ALLOWED_DOCUMENT_MIME_TYPES)[number];
+export type AllowedImageMimeType = (typeof ALLOWED_IMAGE_MIME_TYPES)[number];
+export type AllowedCourseMediaMimeType = (typeof ALLOWED_COURSE_MEDIA_MIME_TYPES)[number];
+
+const MIME_TO_EXTENSION: Record<AllowedDocumentMimeType | "video/mp4", string> = {
   "application/pdf": "pdf",
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/webp": "webp",
+  "video/mp4": "mp4",
+};
+
+const EXTENSION_TO_IMAGE_MIME: Record<string, AllowedImageMimeType> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
 };
 
 /**
  * Inspects file magic bytes to determine real content format instead of trusting extensions or headers.
  */
 export function detectMagicMimeType(buffer: Buffer): AllowedDocumentMimeType | null {
+  const media = detectExtendedMagicMimeType(buffer);
+  if (!media || media === "video/mp4") {
+    return null;
+  }
+  return media;
+}
+
+export function detectExtendedMagicMimeType(
+  buffer: Buffer,
+): AllowedDocumentMimeType | "video/mp4" | null {
   if (buffer.length < 12) {
     return null;
   }
@@ -75,7 +105,17 @@ export function detectMagicMimeType(buffer: Buffer): AllowedDocumentMimeType | n
     return "image/webp";
   }
 
+  // MP4: ....ftyp
+  if (buffer[4] === 0x66 && buffer[5] === 0x74 && buffer[6] === 0x79 && buffer[7] === 0x70) {
+    return "video/mp4";
+  }
+
   return null;
+}
+
+export function inferThumbnailMimeType(storageKey: string): AllowedImageMimeType | null {
+  const ext = path.extname(storageKey).toLowerCase();
+  return EXTENSION_TO_IMAGE_MIME[ext] ?? null;
 }
 
 export function sanitizeFilename(originalName: string): string {
@@ -131,6 +171,52 @@ export function validateUploadedDocument(file: {
   };
 }
 
+export function validateUploadedCourseThumbnail(file: {
+  originalname: string;
+  mimetype: string;
+  size: number;
+  buffer: Buffer;
+}): {
+  detectedMimeType: AllowedImageMimeType;
+  extension: string;
+  sanitizedOriginalName: string;
+} {
+  if (file.size <= 0 || file.buffer.length === 0) {
+    throw new AppError("Uploaded thumbnail must not be empty", 400, "EMPTY_FILE");
+  }
+
+  if (file.size > MAX_COURSE_THUMBNAIL_BYTES) {
+    throw new AppError("Thumbnail size must not exceed 5 MB", 400, "FILE_TOO_LARGE");
+  }
+
+  const detectedMimeType = detectMagicMimeType(file.buffer);
+  if (
+    !detectedMimeType ||
+    !ALLOWED_IMAGE_MIME_TYPES.includes(detectedMimeType as AllowedImageMimeType)
+  ) {
+    throw new AppError(
+      "Unsupported thumbnail format. Allowed formats: PNG, JPEG, WEBP",
+      400,
+      "INVALID_FILE_TYPE",
+    );
+  }
+
+  const declaredMime = file.mimetype === "image/jpg" ? "image/jpeg" : file.mimetype;
+  if (declaredMime !== detectedMimeType) {
+    throw new AppError(
+      "Uploaded thumbnail MIME type does not match verified image content",
+      400,
+      "MIME_MISMATCH",
+    );
+  }
+
+  return {
+    detectedMimeType: detectedMimeType as AllowedImageMimeType,
+    extension: MIME_TO_EXTENSION[detectedMimeType],
+    sanitizedOriginalName: sanitizeFilename(file.originalname),
+  };
+}
+
 export interface DocumentStorageProvider {
   saveDocument(input: { buffer: Buffer; extension: string }): Promise<string>;
   readDocument(storageKey: string): Promise<Buffer>;
@@ -180,6 +266,12 @@ export class LocalPrivateDocumentStorage implements DocumentStorageProvider {
     } catch {
       // Ignore if file already removed
     }
+  }
+}
+
+export class LocalCourseMediaStorage extends LocalPrivateDocumentStorage {
+  constructor(baseDir = path.resolve(__dirname, "../../../../storage/course-media")) {
+    super(baseDir);
   }
 }
 

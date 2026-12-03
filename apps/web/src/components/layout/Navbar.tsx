@@ -101,10 +101,15 @@ export function Navbar() {
                 </LinkButton>
               )}
               {user.adminRole === "admin" || user.adminRole === "super_admin" ? (
-                <LinkButton to="/admin/teacher-applications" variant="ghost" size="sm">
-                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  Admin Queue
-                </LinkButton>
+                <>
+                  <LinkButton to="/admin/teacher-applications" variant="ghost" size="sm">
+                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    Teacher Approvals
+                  </LinkButton>
+                  <LinkButton to="/admin/courses" variant="ghost" size="sm">
+                    Course Moderation
+                  </LinkButton>
+                </>
               ) : null}
               <LinkButton to="/profile" variant="outline" size="sm">
                 <User className="h-3.5 w-3.5" aria-hidden="true" />
@@ -185,14 +190,24 @@ export function Navbar() {
                   {user.capabilities.teacher ? "Teacher Studio" : "Apply to Teach"}
                 </LinkButton>
                 {user.adminRole === "admin" || user.adminRole === "super_admin" ? (
-                  <LinkButton
-                    to="/admin/teacher-applications"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setMobileNavOpen(false)}
-                  >
-                    Admin Queue
-                  </LinkButton>
+                  <>
+                    <LinkButton
+                      to="/admin/teacher-applications"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setMobileNavOpen(false)}
+                    >
+                      Teacher Approvals
+                    </LinkButton>
+                    <LinkButton
+                      to="/admin/courses"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setMobileNavOpen(false)}
+                    >
+                      Course Moderation
+                    </LinkButton>
+                  </>
                 ) : null}
                 <Button variant="primary" size="sm" onClick={handleSignOut}>
                   Sign Out

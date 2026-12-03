@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { PageMeta } from "@/components/common/PageMeta";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
+import { Button, LinkButton } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
 import { Input, Textarea } from "@/components/ui/FormControls";
@@ -182,10 +182,15 @@ export function AdminTeacherApplicationsPage() {
             title="Teacher Applications Review"
             description="Inspect applicant credentials, securely download documents, and manage educator approvals."
           />
-          <Button variant="outline" size="sm" onClick={() => void loadList()}>
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            Refresh Queue
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <LinkButton to="/admin/courses" variant="outline" size="sm">
+              Course Moderation
+            </LinkButton>
+            <Button variant="outline" size="sm" onClick={() => void loadList()}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Refresh Queue
+            </Button>
+          </div>
         </div>
 
         <div className="mt-6 flex flex-col gap-4 rounded-2xl border border-border-subtle bg-surface-card p-4 sm:flex-row sm:items-end sm:justify-between">

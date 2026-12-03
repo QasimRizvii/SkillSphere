@@ -16,6 +16,9 @@ const ContactPage = lazy(() =>
 const CoursesPage = lazy(() =>
   import("@/pages/public/CoursesPage").then((m) => ({ default: m.CoursesPage })),
 );
+const CourseDetailPage = lazy(() =>
+  import("@/pages/public/CourseDetailPage").then((m) => ({ default: m.CourseDetailPage })),
+);
 const FaqPage = lazy(() => import("@/pages/public/FaqPage").then((m) => ({ default: m.FaqPage })));
 const HowItWorksPage = lazy(() =>
   import("@/pages/public/HowItWorksPage").then((m) => ({ default: m.HowItWorksPage })),
@@ -57,9 +60,19 @@ const TeacherDashboardPage = lazy(() =>
     default: m.TeacherDashboardPage,
   })),
 );
+const CourseEditorPage = lazy(() =>
+  import("@/pages/teacher/CourseEditorPage").then((m) => ({
+    default: m.CourseEditorPage,
+  })),
+);
 const AdminTeacherApplicationsPage = lazy(() =>
   import("@/pages/admin/AdminTeacherApplicationsPage").then((m) => ({
     default: m.AdminTeacherApplicationsPage,
+  })),
+);
+const AdminCoursesPage = lazy(() =>
+  import("@/pages/admin/AdminCoursesPage").then((m) => ({
+    default: m.AdminCoursesPage,
   })),
 );
 
@@ -72,6 +85,7 @@ export function AppRoutes() {
           <Route path="/about" element={<AboutPage />} />
           <Route path="/how-it-works" element={<HowItWorksPage />} />
           <Route path="/courses" element={<CoursesPage />} />
+          <Route path="/courses/:slug" element={<CourseDetailPage />} />
           <Route path="/teach" element={<TeachPage />} />
           <Route path="/pricing" element={<PricingPage />} />
           <Route path="/faq" element={<FaqPage />} />
@@ -130,10 +144,34 @@ export function AppRoutes() {
             }
           />
           <Route
+            path="/teacher/courses/new"
+            element={
+              <ProtectedRoute requiredCapability="teacher">
+                <CourseEditorPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/teacher/courses/:courseId/edit"
+            element={
+              <ProtectedRoute requiredCapability="teacher">
+                <CourseEditorPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/admin/teacher-applications"
             element={
               <ProtectedRoute requireAdmin>
                 <AdminTeacherApplicationsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/courses"
+            element={
+              <ProtectedRoute requireAdmin>
+                <AdminCoursesPage />
               </ProtectedRoute>
             }
           />

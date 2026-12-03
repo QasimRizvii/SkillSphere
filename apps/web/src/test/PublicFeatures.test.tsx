@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "@/routes/AppRouter";
+import * as courseService from "@/services/courseService";
 import { useAuthStore } from "@/store/authStore";
 
 function renderAt(path: string) {
@@ -19,6 +20,7 @@ function renderAt(path: string) {
 
 describe("SkillSphere AI M1 Interactive Features", () => {
   beforeEach(() => {
+    vi.restoreAllMocks();
     useAuthStore.setState({
       accessToken: null,
       user: null,
@@ -26,39 +28,87 @@ describe("SkillSphere AI M1 Interactive Features", () => {
     });
   });
 
-  it("filters courses, displays empty state, resets filters, and opens course preview modal", async () => {
+  it("queries live published courses, filters by search, and displays empty state + reset", async () => {
     const user = userEvent.setup();
+    vi.spyOn(courseService, "listPublicCategories").mockResolvedValue([
+      {
+        id: "cat-1",
+        name: "Full-Stack Web",
+        slug: "full-stack-web",
+        description: "Modern web engineering",
+        icon: "Code2",
+        isActive: true,
+        displayOrder: 0,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
+    vi.spyOn(courseService, "listPublicCourses").mockImplementation(async (query) => {
+      const all = [
+        {
+          id: "course-1",
+          teacherId: "t-1",
+          teacherProfileId: "tp-1",
+          instructor: {
+            userId: "t-1",
+            displayName: "Amina Rahman",
+            headline: "Staff Engineer",
+            expertiseAreas: ["TypeScript"],
+            isVerifiedEducator: true,
+          },
+          title: "Full-Stack TypeScript: React, Express & MongoDB",
+          slug: "full-stack-typescript",
+          subtitle: "Production TypeScript monorepo patterns.",
+          categoryId: "cat-1",
+          categoryName: "Full-Stack Web",
+          categorySlug: "full-stack-web",
+          level: "intermediate" as const,
+          language: "English",
+          thumbnailUrl: null,
+          pricing: { isFree: false, amount: 499, currency: "INR" as const },
+          tags: ["TypeScript", "MongoDB"],
+          totalDurationMinutes: 180,
+          totalLessons: 12,
+          status: "published" as const,
+          ratingAverage: 4.8,
+          ratingCount: 15,
+          enrollmentCount: 120,
+          publishedAt: new Date().toISOString(),
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      ];
+      const q = (query?.q ?? "").toLowerCase();
+      const filtered = q ? all.filter((c) => c.title.toLowerCase().includes(q)) : all;
+      return {
+        items: filtered,
+        pagination: {
+          page: 1,
+          limit: 9,
+          totalItems: filtered.length,
+          totalPages: filtered.length ? 1 : 0,
+          hasNextPage: false,
+          hasPreviousPage: false,
+        },
+      };
+    });
+
     renderAt("/courses");
 
-    expect(await screen.findByText(/Showing 9 of 9 demo courses/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText("Full-Stack TypeScript: React, Express & MongoDB"),
+    ).toBeInTheDocument();
 
     const searchInput = screen.getByRole("searchbox", { name: /Search courses/i });
-    await user.type(searchInput, "TypeScript");
-    expect(screen.getByText(/Showing 1 of 9 demo courses/i)).toBeInTheDocument();
-    expect(screen.getByText("Full-Stack TypeScript: React, Express & MongoDB")).toBeInTheDocument();
-
-    // Preview modal
-    await user.click(screen.getByRole("button", { name: "Preview" }));
-    const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText(/Sample Syllabus Outline/i)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: /Close Preview/i }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-
-    // Empty state + reset
-    await user.clear(searchInput);
     await user.type(searchInput, "xyznonexistentcourse");
-    expect(screen.getByText(/No courses match those filters/i)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Reset All Filters/i }));
-    expect(screen.getByText(/Showing 9 of 9 demo courses/i)).toBeInTheDocument();
-
-    // Loading and Error state previews
-    await user.click(screen.getByRole("button", { name: "loading" }));
-    expect(screen.getByRole("status")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "error" }));
-    expect(screen.getByRole("alert")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Retry/i }));
-    expect(screen.getByText(/Showing 9 of 9 demo courses/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/No published courses match those filters/i),
+    ).toBeInTheDocument();
+    const resetButtons = screen.getAllByRole("button", { name: /Reset Filters/i });
+    await user.click(resetButtons[0]!);
+    expect(
+      await screen.findByText("Full-Stack TypeScript: React, Express & MongoDB"),
+    ).toBeInTheDocument();
   });
 
   it("switches between Learner and Educator tracks on How It Works page", async () => {

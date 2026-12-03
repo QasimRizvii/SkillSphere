@@ -1,0 +1,505 @@
+import { useCallback, useEffect, useState } from "react";
+import { useParams } from "react-router-dom";
+import type { CourseDetailDto, CourseReportReason } from "@skillsphere/shared-types";
+import { createCourseReportSchema } from "@skillsphere/validation";
+import {
+  Award,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  Eye,
+  Flag,
+  Globe,
+  Lock,
+  Star,
+} from "lucide-react";
+import { PageMeta } from "@/components/common/PageMeta";
+import { ErrorState } from "@/components/common/StateFeedback";
+import { formatCoursePrice, formatDuration, resolveThumbnailSrc } from "@/utils/courseFormat";
+import { CourseThumbnail } from "@/components/courses/CourseThumbnail";
+import { Badge } from "@/components/ui/Badge";
+import { Button, LinkButton } from "@/components/ui/Button";
+import { Card, CardContent } from "@/components/ui/Card";
+import { Container } from "@/components/ui/Container";
+import { Select, Textarea } from "@/components/ui/FormControls";
+import { Modal } from "@/components/ui/Modal";
+import { ApiClientError } from "@/services/apiClient";
+import { getPublicCourseDetail, reportCourse } from "@/services/courseService";
+import { useAuthStore } from "@/store/authStore";
+
+export function CourseDetailPage() {
+  const { slug } = useParams<{ slug: string }>();
+  const user = useAuthStore((state) => state.user);
+
+  const [course, setCourse] = useState<CourseDetailDto | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
+  const [previewMessage, setPreviewMessage] = useState<string | null>(null);
+
+  const [isReportOpen, setIsReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState<CourseReportReason>("inaccurate_content");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportStatus, setReportStatus] = useState<string | null>(null);
+  const [reportError, setReportError] = useState<string | null>(null);
+  const [isSubmittingReport, setIsSubmittingReport] = useState(false);
+
+  const loadCourse = useCallback(async () => {
+    if (!slug) return;
+    setIsLoading(true);
+    setError(null);
+    try {
+      const data = await getPublicCourseDetail(slug);
+      setCourse(data);
+      const firstSection = data.sections[0];
+      if (firstSection) {
+        setExpandedSections({ [firstSection.sectionId]: true });
+      }
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError ? err.message : "Course not found or no longer published.",
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, [slug]);
+
+  useEffect(() => {
+    void loadCourse();
+  }, [loadCourse]);
+
+  const toggleSection = (sectionId: string) => {
+    setExpandedSections((prev) => ({ ...prev, [sectionId]: !prev[sectionId] }));
+  };
+
+  const handleSubmitReport = async () => {
+    if (!course) return;
+    setReportError(null);
+    setReportStatus(null);
+    const parsed = createCourseReportSchema.safeParse({
+      reason: reportReason,
+      details: reportDetails,
+    });
+    if (!parsed.success) {
+      setReportError(parsed.error.issues[0]?.message ?? "Provide detailed report notes.");
+      return;
+    }
+
+    setIsSubmittingReport(true);
+    try {
+      await reportCourse(course.id, parsed.data);
+      setReportStatus("Thank you. Your report has been queued for administrator review.");
+      setReportDetails("");
+    } catch (err) {
+      setReportError(
+        err instanceof ApiClientError ? err.message : "Could not submit your course report.",
+      );
+    } finally {
+      setIsSubmittingReport(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="bg-surface-bg py-14">
+        <Container>
+          <p className="text-sm text-text-secondary">Loading course details...</p>
+        </Container>
+      </div>
+    );
+  }
+
+  if (error || !course) {
+    return (
+      <div className="bg-surface-bg py-14">
+        <Container className="max-w-2xl">
+          <ErrorState
+            description={error ?? "Course not found."}
+            onRetry={() => {
+              void loadCourse();
+            }}
+          />
+          <div className="mt-6 text-center">
+            <LinkButton to="/courses" variant="outline">
+              Browse Published Courses
+            </LinkButton>
+          </div>
+        </Container>
+      </div>
+    );
+  }
+
+  const imageSrc = resolveThumbnailSrc(course.thumbnailUrl);
+
+  return (
+    <div className="bg-surface-bg py-10 sm:py-14">
+      <PageMeta title={course.title} description={course.subtitle} />
+      <Container>
+        <div className="mb-6">
+          <LinkButton to="/courses" variant="ghost" size="sm">
+            ← Back to Courses
+          </LinkButton>
+        </div>
+
+        <div className="grid gap-8 lg:grid-cols-12">
+          {/* Main Course Content */}
+          <div className="space-y-8 lg:col-span-8">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                {course.categoryName ? <Badge tone="blue">{course.categoryName}</Badge> : null}
+                <Badge tone="neutral">{course.level.replace("_", " ")}</Badge>
+                <Badge tone="teal">{course.language}</Badge>
+              </div>
+              <h1 className="text-3xl font-extrabold tracking-tight text-text-main sm:text-4xl">
+                {course.title}
+              </h1>
+              <p className="text-base leading-relaxed text-text-secondary">{course.subtitle}</p>
+
+              <div className="flex flex-wrap items-center gap-5 text-sm text-text-secondary">
+                <span className="inline-flex items-center gap-1.5">
+                  <Star className="h-4 w-4 fill-amber-400 text-amber-400" aria-hidden="true" />
+                  <strong className="text-text-main">{course.ratingAverage.toFixed(1)}</strong>
+                  <span>({course.ratingCount} reviews)</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <BookOpen className="h-4 w-4 text-brand-primary" aria-hidden="true" />
+                  {course.totalLessons} lessons
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="h-4 w-4 text-brand-secondary" aria-hidden="true" />
+                  {formatDuration(course.totalDurationMinutes)} total
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Globe className="h-4 w-4" aria-hidden="true" />
+                  {course.language}
+                </span>
+              </div>
+            </div>
+
+            {course.learningOutcomes.length > 0 ? (
+              <Card>
+                <CardContent className="space-y-3">
+                  <h2 className="text-lg font-bold text-text-main">What You Will Learn</h2>
+                  <ul className="grid gap-2.5 sm:grid-cols-2">
+                    {course.learningOutcomes.map((item) => (
+                      <li key={item} className="flex items-start gap-2 text-sm text-text-secondary">
+                        <CheckCircle2
+                          className="mt-0.5 h-4 w-4 shrink-0 text-teal-600"
+                          aria-hidden="true"
+                        />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+            ) : null}
+
+            <Card>
+              <CardContent className="space-y-3">
+                <h2 className="text-lg font-bold text-text-main">Course Description</h2>
+                <p className="whitespace-pre-line text-sm leading-relaxed text-text-secondary">
+                  {course.description}
+                </p>
+                {course.prerequisites.length > 0 ? (
+                  <div className="border-t border-border-subtle pt-4">
+                    <h3 className="text-sm font-semibold text-text-main">Prerequisites</h3>
+                    <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-text-secondary">
+                      {course.prerequisites.map((req) => (
+                        <li key={req}>{req}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </CardContent>
+            </Card>
+
+            {/* Curriculum Outline */}
+            <Card>
+              <CardContent className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-lg font-bold text-text-main">Course Curriculum</h2>
+                  <span className="text-xs text-text-secondary">
+                    {course.sections.length} section(s) • {course.totalLessons} lesson(s) •{" "}
+                    {formatDuration(course.totalDurationMinutes)}
+                  </span>
+                </div>
+
+                {previewMessage ? (
+                  <div
+                    role="status"
+                    className="rounded-xl border border-brand-primary/25 bg-brand-primary/10 px-4 py-3 text-xs font-medium text-brand-primary"
+                  >
+                    {previewMessage}
+                  </div>
+                ) : null}
+
+                <div className="space-y-3">
+                  {course.sections.map((section) => {
+                    const isOpen = Boolean(expandedSections[section.sectionId]);
+                    return (
+                      <div
+                        key={section.sectionId}
+                        className="overflow-hidden rounded-xl border border-border-subtle bg-surface-bg"
+                      >
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          onClick={() => toggleSection(section.sectionId)}
+                          className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left font-semibold text-text-main hover:bg-surface-muted"
+                        >
+                          <span className="flex items-center gap-2 text-sm">
+                            {isOpen ? (
+                              <ChevronDown className="h-4 w-4 text-text-secondary" />
+                            ) : (
+                              <ChevronRight className="h-4 w-4 text-text-secondary" />
+                            )}
+                            {section.title}
+                          </span>
+                          <span className="text-xs font-normal text-text-secondary">
+                            {section.lessons.length} lesson(s)
+                          </span>
+                        </button>
+
+                        {isOpen ? (
+                          <ul className="divide-y divide-border-subtle border-t border-border-subtle bg-surface-card">
+                            {section.lessons.map((lesson) => (
+                              <li
+                                key={lesson.lessonId}
+                                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
+                              >
+                                <div className="flex items-center gap-2.5">
+                                  {lesson.isFreePreview ? (
+                                    <Eye className="h-4 w-4 text-teal-600" aria-hidden="true" />
+                                  ) : (
+                                    <Lock
+                                      className="h-4 w-4 text-text-secondary"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  <div>
+                                    <p className="font-medium text-text-main">{lesson.title}</p>
+                                    <p className="text-xs text-text-secondary">
+                                      {lesson.type} • {lesson.durationMinutes} min
+                                    </p>
+                                  </div>
+                                </div>
+
+                                {lesson.isFreePreview ? (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() =>
+                                      setPreviewMessage(
+                                        `Free preview metadata unlocked for "${lesson.title}" (${lesson.type}, ${lesson.durationMinutes}m). Interactive streaming player opens in M5.`,
+                                      )
+                                    }
+                                  >
+                                    Free Preview
+                                  </Button>
+                                ) : null}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Instructor Card */}
+            {course.instructor ? (
+              <Card>
+                <CardContent className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-lg font-bold text-text-main">Instructor</h2>
+                    {course.instructor.isVerifiedEducator ? (
+                      <Badge tone="teal">
+                        <Award className="h-3.5 w-3.5" aria-hidden="true" />
+                        Verified Educator
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <p className="text-base font-bold text-text-main">
+                    {course.instructor.displayName}
+                  </p>
+                  {course.instructor.headline ? (
+                    <p className="text-sm text-text-secondary">{course.instructor.headline}</p>
+                  ) : null}
+                  {course.instructor.expertiseAreas.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {course.instructor.expertiseAreas.map((area) => (
+                        <Badge key={area} tone="violet">
+                          {area}
+                        </Badge>
+                      ))}
+                    </div>
+                  ) : null}
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {/* Reviews Summary */}
+            <Card>
+              <CardContent className="space-y-3">
+                <h2 className="text-lg font-bold text-text-main">Learner Reviews</h2>
+                <p className="text-sm text-text-secondary">
+                  Average rating:{" "}
+                  <strong className="text-text-main">
+                    {course.reviewSummary.ratingAverage.toFixed(1)}
+                  </strong>{" "}
+                  ({course.reviewSummary.ratingCount} total review
+                  {course.reviewSummary.ratingCount === 1 ? "" : "s"})
+                </p>
+                {course.reviewSummary.recentReviews.length === 0 ? (
+                  <p className="text-xs text-text-secondary">
+                    No written reviews yet. Reviews become available once learner enrollments launch
+                    in M5.
+                  </p>
+                ) : (
+                  <ul className="space-y-3 pt-2">
+                    {course.reviewSummary.recentReviews.map((review) => (
+                      <li
+                        key={review.id}
+                        className="rounded-xl border border-border-subtle bg-surface-bg p-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between font-semibold text-text-main">
+                          <span>{review.reviewerName}</span>
+                          <span>{review.rating} / 5</span>
+                        </div>
+                        <p className="mt-1 text-text-secondary">{review.comment}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Pricing & Report Sidebar */}
+          <div className="lg:col-span-4">
+            <Card className="sticky top-24 overflow-hidden">
+              {imageSrc ? (
+                <img
+                  src={imageSrc}
+                  alt={`${course.title} cover`}
+                  className="aspect-[16/9] w-full border-b border-border-subtle object-cover"
+                />
+              ) : (
+                <CourseThumbnail
+                  title={course.title}
+                  categoryName={course.categoryName ?? "SkillSphere"}
+                  theme="violet"
+                />
+              )}
+              <CardContent className="space-y-4">
+                <div className="flex items-baseline justify-between">
+                  <span className="text-3xl font-extrabold text-text-main">
+                    {formatCoursePrice(course)}
+                  </span>
+                  <Badge tone={course.pricing.isFree ? "teal" : "amber"}>
+                    {course.pricing.isFree ? "Open Access" : course.pricing.currency}
+                  </Badge>
+                </div>
+
+                <Button type="button" variant="primary" className="w-full" disabled>
+                  Enrollment Launching in M5 / M8
+                </Button>
+                <p className="text-xs leading-relaxed text-text-secondary">
+                  Public catalog browsing and syllabus inspection are active now. Full learner
+                  enrollment and payments unlock in upcoming milestones (M5 & M8).
+                </p>
+
+                {user ? (
+                  <div className="border-t border-border-subtle pt-4">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="w-full justify-center"
+                      onClick={() => {
+                        setReportError(null);
+                        setReportStatus(null);
+                        setIsReportOpen(true);
+                      }}
+                    >
+                      <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+                      Report Course Content
+                    </Button>
+                  </div>
+                ) : null}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      </Container>
+
+      <Modal
+        open={isReportOpen}
+        onClose={() => setIsReportOpen(false)}
+        title="Report Course Content"
+        description="Submit a moderation concern for administrator review."
+      >
+        <div className="space-y-4">
+          {reportStatus ? (
+            <div
+              role="status"
+              className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-900"
+            >
+              {reportStatus}
+            </div>
+          ) : null}
+          {reportError ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+            >
+              {reportError}
+            </div>
+          ) : null}
+
+          <Select
+            label="Reason"
+            value={reportReason}
+            onChange={(e) => setReportReason(e.target.value as CourseReportReason)}
+          >
+            <option value="inaccurate_content">Inaccurate or Misleading Content</option>
+            <option value="copyright">Copyright or Intellectual Property</option>
+            <option value="broken_media">Broken Media / Preview</option>
+            <option value="spam_or_scam">Spam or Promotional Abuse</option>
+            <option value="inappropriate">Inappropriate Content</option>
+            <option value="other">Other Concern</option>
+          </Select>
+
+          <Textarea
+            label="Details"
+            rows={4}
+            placeholder="Describe the specific issue and where it occurs..."
+            value={reportDetails}
+            onChange={(e) => setReportDetails(e.target.value)}
+          />
+
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" size="sm" onClick={() => setIsReportOpen(false)}>
+              Close
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={isSubmittingReport}
+              onClick={() => void handleSubmitReport()}
+            >
+              {isSubmittingReport ? "Submitting..." : "Submit Report"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}

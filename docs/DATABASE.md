@@ -64,13 +64,34 @@ Implemented in `apps/api/src/database/mongo.ts`:
   - `{ actorId: 1 }`
   - `{ targetType: 1, targetId: 1, createdAt: -1 }`
 
-## 4. Planned Collection Architecture (M4+)
+### `categories` (`apps/api/src/database/models/category.model.ts`, M4)
+
+- **Fields:** `name`, `slug`, `description`, `icon`, `isActive`, `displayOrder`, timestamps.
+- **Indexes:**
+  - `{ name: 1 }` (`unique: true`)
+  - `{ slug: 1 }` (`unique: true`)
+  - `{ isActive: 1, displayOrder: 1 }`
+
+### `courses` (`apps/api/src/database/models/course.model.ts`, M4)
+
+- **Fields:** `teacherId` (`ObjectId` ref `User`), `teacherProfileId` (`ObjectId` ref `TeacherProfile`), `title`, `slug`, `subtitle`, `description`, `categoryId` (`ObjectId` ref `Category`), `level`, `language`, `thumbnailStorageKey`, `promoVideoMeta`, `pricing` (`isFree`, `amount`, `currency`), `learningOutcomes`, `prerequisites`, `tags`, embedded ordered `sections` & `lessons` (`lessonId`, `title`, `description`, `type`, `durationMinutes`, `isFreePreview`, `mediaAssetKey`, `order`), `totalDurationMinutes`, `totalLessons`, `status`, `moderationNotes`, `moderatedBy`, `moderatedAt`, `ratingAverage`, `ratingCount`, `enrollmentCount`, `publishedAt`, timestamps.
+- **Indexes:**
+  - `{ slug: 1 }` (`unique: true`)
+  - `{ status: 1, categoryId: 1, publishedAt: -1 }`
+  - `{ teacherId: 1, status: 1 }`
+  - `{ title: "text", subtitle: "text", tags: "text" }`
+
+### `courseReports` (`apps/api/src/database/models/courseReport.model.ts`, M4)
+
+- **Fields:** `courseId` (`ObjectId` ref `Course`), `reporterId` (`ObjectId` ref `User`), `reason`, `details`, `status`, `resolvedBy`, `resolutionNotes`, timestamps.
+- **Indexes:**
+  - `{ status: 1, createdAt: -1 }`
+  - `{ courseId: 1, reporterId: 1 }`
+
+## 4. Planned Collection Architecture (M5+)
 
 | Collection           | Purpose                                                                      | Main Relationships                                                            |
 | -------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `categories`         | Hierarchical course & skill taxonomy                                         | Self-referencing (`parentCategoryId`), referenced by `courses`                |
-| `courses`            | Recorded & structured courses, pricing, publish status, instructor metadata  | Many-to-one with `users`/`teacherProfiles` (`teacherId`) and `categories`     |
-| `lessons`            | Ordered course modules/lessons, media references, duration, preview flags    | Many-to-one with `courses` (`courseId`)                                       |
 | `enrollments`        | Learner access records to courses, status, enrollment source                 | Links `users` (`learnerId`) and `courses` (`courseId`), optional `paymentId`  |
 | `bookings`           | Scheduled 1:1 or group live class reservations and session links             | Links `users` (`learnerId`, `teacherId`), optional `courseId` and `paymentId` |
 | `payments`           | Payment gateway transactions, currency, gross/net amounts, idempotency keys  | Links `users` (`payerId`), `enrollments`/`bookings`                           |

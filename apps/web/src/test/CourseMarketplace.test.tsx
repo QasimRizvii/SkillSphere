@@ -1,0 +1,293 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { CategoryDto, CourseDetailDto, PublicUserDto } from "@skillsphere/shared-types";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AppRoutes } from "@/routes/AppRouter";
+import * as courseService from "@/services/courseService";
+import { useAuthStore } from "@/store/authStore";
+
+function makeUser(overrides: Partial<PublicUserDto> = {}): PublicUserDto {
+  return {
+    id: "user-1",
+    fullName: "Prof. Kavya Rao",
+    email: "kavya@example.com",
+    capabilities: { learner: true, teacher: false },
+    teacherStatus: "none",
+    adminRole: "none",
+    isEmailVerified: true,
+    status: "active",
+    headline: "Educator",
+    bio: "",
+    timezone: "UTC",
+    preferredLanguage: "en",
+    avatarUrl: null,
+    lastLoginAt: null,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    ...overrides,
+  };
+}
+
+const SAMPLE_CATEGORY: CategoryDto = {
+  id: "cat-ai",
+  name: "AI Engineering",
+  slug: "ai-engineering",
+  description: "Applied AI systems and tooling.",
+  icon: "Brain",
+  isActive: true,
+  displayOrder: 0,
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+};
+
+const SAMPLE_DETAIL: CourseDetailDto = {
+  id: "course-1",
+  teacherId: "user-1",
+  teacherProfileId: "tp-1",
+  instructor: {
+    userId: "user-1",
+    displayName: "Prof. Kavya Rao",
+    headline: "Principal AI Architect",
+    expertiseAreas: ["RAG", "LLMs"],
+    isVerifiedEducator: true,
+  },
+  title: "Applied RAG Systems",
+  slug: "applied-rag-systems",
+  subtitle: "Design retrieval pipelines that perform accurately in production.",
+  description:
+    "Comprehensive hands-on course teaching vector indexing, reranking, evaluation harnesses, and latency tuning.",
+  categoryId: "cat-ai",
+  categoryName: "AI Engineering",
+  categorySlug: "ai-engineering",
+  level: "intermediate",
+  language: "English",
+  thumbnailUrl: null,
+  promoVideoMeta: null,
+  pricing: { isFree: false, amount: 149, currency: "INR" },
+  learningOutcomes: ["Build production retrieval pipelines"],
+  prerequisites: ["Basic Python"],
+  tags: ["RAG", "AI"],
+  sections: [
+    {
+      sectionId: "sec-1",
+      title: "Module 1: Architecture",
+      description: "",
+      order: 0,
+      lessons: [
+        {
+          lessonId: "les-1",
+          title: "Welcome & Course Blueprint",
+          description: "",
+          type: "video",
+          durationMinutes: 8,
+          isFreePreview: true,
+          mediaAssetKey: "preview.mp4",
+          order: 0,
+        },
+        {
+          lessonId: "les-2",
+          title: "Chunking & Embedding Tradeoffs",
+          description: "",
+          type: "video",
+          durationMinutes: 20,
+          isFreePreview: false,
+          mediaAssetKey: null,
+          order: 1,
+        },
+      ],
+    },
+  ],
+  totalDurationMinutes: 28,
+  totalLessons: 2,
+  status: "published",
+  ratingAverage: 4.9,
+  ratingCount: 12,
+  enrollmentCount: 84,
+  publishedAt: new Date().toISOString(),
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+  reviewSummary: {
+    ratingAverage: 4.9,
+    ratingCount: 12,
+    recentReviews: [],
+  },
+};
+
+function renderAt(path: string) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[path]}>
+        <AppRoutes />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe("SkillSphere AI M4 Marketplace, Authoring Studio & Admin Moderation UI", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    useAuthStore.setState({
+      accessToken: "token",
+      user: makeUser(),
+      isInitialized: true,
+    });
+  });
+
+  it("renders course detail outline, free-preview affordance, and submits a content report", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(courseService, "getPublicCourseDetail").mockResolvedValue(SAMPLE_DETAIL);
+    const reportSpy = vi.spyOn(courseService, "reportCourse").mockResolvedValue({
+      id: "rep-1",
+      courseId: "course-1",
+      reporterId: "user-1",
+      reason: "broken_media",
+      details: "Sample video captions were out of sync in lesson 1.",
+      status: "open",
+      resolvedBy: null,
+      resolutionNotes: "",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    renderAt("/courses/applied-rag-systems");
+
+    expect(await screen.findByRole("heading", { name: "Applied RAG Systems" })).toBeInTheDocument();
+    expect(screen.getByText("Welcome & Course Blueprint")).toBeInTheDocument();
+    expect(screen.getByText("Chunking & Embedding Tradeoffs")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Free Preview/i }));
+    expect(await screen.findByText(/Free preview metadata unlocked/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Report Course Content/i }));
+    await user.type(
+      screen.getByLabelText(/Details/i),
+      "Sample video captions were out of sync in lesson 1.",
+    );
+    await user.click(screen.getByRole("button", { name: /Submit Report/i }));
+
+    expect(reportSpy).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/queued for administrator review/i)).toBeInTheDocument();
+  });
+
+  it("guards teacher course editor and lets approved teachers create, build curriculum, and submit", async () => {
+    const user = userEvent.setup();
+    renderAt("/teacher/courses/new");
+    expect(await screen.findByRole("heading", { name: /Access Restricted/i })).toBeInTheDocument();
+    cleanup();
+
+    useAuthStore.setState({
+      accessToken: "teacher-token",
+      user: makeUser({ capabilities: { learner: true, teacher: true }, teacherStatus: "approved" }),
+      isInitialized: true,
+    });
+
+    const draftCourse: CourseDetailDto = {
+      ...SAMPLE_DETAIL,
+      status: "draft",
+      sections: [],
+      totalLessons: 0,
+      totalDurationMinutes: 0,
+    };
+    const withCurriculum: CourseDetailDto = {
+      ...SAMPLE_DETAIL,
+      status: "draft",
+    };
+    const submittedCourse: CourseDetailDto = {
+      ...SAMPLE_DETAIL,
+      status: "pending_review",
+    };
+
+    vi.spyOn(courseService, "listPublicCategories").mockResolvedValue([SAMPLE_CATEGORY]);
+    vi.spyOn(courseService, "getTeacherCourseDetail").mockResolvedValue(draftCourse);
+    const createSpy = vi.spyOn(courseService, "createTeacherCourse").mockResolvedValue(draftCourse);
+    const currSpy = vi
+      .spyOn(courseService, "updateTeacherCurriculum")
+      .mockResolvedValue(withCurriculum);
+    const submitSpy = vi
+      .spyOn(courseService, "submitTeacherCourse")
+      .mockResolvedValue(submittedCourse);
+
+    renderAt("/teacher/courses/new");
+
+    await user.type(await screen.findByLabelText(/Course Title/i), "Applied RAG Systems");
+    await user.type(
+      screen.getByLabelText(/Course Subtitle/i),
+      "Design retrieval pipelines that perform accurately in production.",
+    );
+    await user.type(
+      screen.getByLabelText(/Full Course Description/i),
+      "Comprehensive hands-on course teaching vector indexing, reranking, and evaluation harnesses.",
+    );
+    await user.click(screen.getByRole("button", { name: /Create Draft/i }));
+
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Course draft created/i)).toBeInTheDocument();
+
+    // Switch to Curriculum tab & save
+    await user.click(screen.getByRole("tab", { name: /4\. Curriculum/i }));
+    await user.click(screen.getByRole("button", { name: /Save Curriculum/i }));
+    expect(currSpy).toHaveBeenCalledTimes(1);
+
+    // Submit for review
+    await user.click(screen.getByRole("button", { name: /Submit Course for Review/i }));
+    expect(submitSpy).toHaveBeenCalledWith("course-1");
+    expect(await screen.findByText(/submitted to administrators/i)).toBeInTheDocument();
+  });
+
+  it("guards /admin/courses and lets admins moderate courses and create categories", async () => {
+    const user = userEvent.setup();
+    renderAt("/admin/courses");
+    expect(await screen.findByRole("heading", { name: /Access Restricted/i })).toBeInTheDocument();
+    cleanup();
+
+    useAuthStore.setState({
+      accessToken: "admin-token",
+      user: makeUser({ adminRole: "admin" }),
+      isInitialized: true,
+    });
+
+    const pendingCourse: CourseDetailDto = { ...SAMPLE_DETAIL, status: "pending_review" };
+    const publishedCourse: CourseDetailDto = { ...SAMPLE_DETAIL, status: "published" };
+
+    vi.spyOn(courseService, "listAdminCourses").mockResolvedValue({
+      items: [pendingCourse],
+      pagination: {
+        page: 1,
+        limit: 25,
+        totalItems: 1,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
+    vi.spyOn(courseService, "getAdminCourseDetail").mockResolvedValue(pendingCourse);
+    const moderateSpy = vi
+      .spyOn(courseService, "moderateAdminCourse")
+      .mockResolvedValue(publishedCourse);
+    vi.spyOn(courseService, "listAdminCategories").mockResolvedValue([SAMPLE_CATEGORY]);
+    const createCatSpy = vi
+      .spyOn(courseService, "createAdminCategory")
+      .mockResolvedValue({ ...SAMPLE_CATEGORY, id: "cat-cloud", name: "Cloud & DevOps" });
+
+    renderAt("/admin/courses");
+
+    expect(await screen.findByRole("heading", { name: "Applied RAG Systems" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Publish Course/i }));
+    expect(moderateSpy).toHaveBeenCalledWith("course-1", { action: "publish", notes: "" });
+    expect(await screen.findByText(/Status is now "published"/i)).toBeInTheDocument();
+
+    // Categories tab
+    await user.click(screen.getByRole("tab", { name: /Categories/i }));
+    await user.type(await screen.findByLabelText(/Category Name/i), "Cloud & DevOps");
+    await user.type(
+      screen.getByLabelText(/Description/i),
+      "Containers, Kubernetes, and observability.",
+    );
+    await user.click(screen.getByRole("button", { name: /Create Category/i }));
+    expect(createCatSpy).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Category "Cloud & DevOps" created/i)).toBeInTheDocument();
+  });
+});

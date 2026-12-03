@@ -38,3 +38,10 @@
 - **Private Document Storage & Magic-Byte Validation:** Uploaded files are processed via memory Multer buffer limits (`5 MB`, max `5` files per application), inspected via magic-byte signatures (`%PDF`, PNG header, JPEG SOI), filename-sanitized, and stored with UUID keys inside `apps/api/storage/teacher-documents` (outside `apps/web/public/` and Git-ignored).
 - **IDOR Prevention & Safe Downloads:** `/api/v1/teacher-applications/:id/documents/:documentId` enforces owner-or-admin checks (`403 FORBIDDEN` otherwise) and sets `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, and `Cache-Control: private, no-store`.
 - **Audit Trail:** Application creation, edits, document uploads/removals, submissions, and admin review actions are recorded in `auditLogs`.
+
+## 6. Course Authoring, Moderation & Media Privacy (Implemented in M4)
+
+- **Teacher Capability & Ownership (IDOR) Guard:** Course creation, metadata updates, curriculum edits, thumbnail uploads, and review submissions enforce both `requireCapability("teacher")` (`teacherStatus === "approved"`) and strict owner verification (`course.teacherId === req.auth.userId`).
+- **Publication Moderation Gate:** Teachers cannot directly publish courses; courses transition through `draft` -> `pending_review` -> `published | rejected | suspended` exclusively via `requireAdmin()` moderation endpoints with `auditLogs` persistence.
+- **Public Catalog Isolation & Private Media Protection:** Public catalog/detail routes (`GET /api/v1/courses`, `GET /api/v1/courses/:slugOrId`, `GET /api/v1/courses/thumbnails/:storageKey`) filter strictly to `status === "published"`, strip `mediaAssetKey` (`null`) on all non-preview lessons (`isFreePreview === false`), validate thumbnails with magic-byte checks (`PNG`/`JPEG`/`WEBP`), and serve approved thumbnails with `X-Content-Type-Options: nosniff`.
+- **Stat Integrity:** `.strict()` Zod schemas reject client-supplied `ratingAverage`, `ratingCount`, `enrollmentCount`, `status`, or `moderatedBy` fields during creation or updates.
