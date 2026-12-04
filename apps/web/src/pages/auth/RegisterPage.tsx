@@ -73,7 +73,7 @@ export function RegisterPage() {
               </div>
               <h1 className="text-2xl font-bold text-text-main">Create your account</h1>
               <p className="mt-1 text-sm text-text-secondary">
-                Start as a learner; apply to teach in upcoming milestones
+                Start as a learner; apply from your verified account anytime to teach
               </p>
             </div>
 

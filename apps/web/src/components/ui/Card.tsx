@@ -10,9 +10,9 @@ export function Card({ interactive = false, className, children, ...props }: Car
   return (
     <div
       className={cn(
-        "rounded-2xl border border-border-subtle bg-surface-card shadow-xs",
+        "rounded-2xl border border-border-subtle bg-surface-card shadow-[0_1px_3px_rgba(15,23,42,0.04)]",
         interactive &&
-          "transition duration-200 hover:-translate-y-0.5 hover:border-brand-primary/35 hover:shadow-md",
+          "transition duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-[0_10px_24px_-12px_rgba(15,23,42,0.14)]",
         className,
       )}
       {...props}

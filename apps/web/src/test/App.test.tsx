@@ -42,6 +42,16 @@ describe("SkillSphere AI Public Website & Navigation", () => {
     expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
     expect(screen.getByRole("link", { name: /Skip to main content/i })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: /Primary navigation/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Log In$/i })).toHaveAttribute("href", "/login");
+    expect(screen.getByRole("link", { name: /^Sign Up Free$/i })).toHaveAttribute(
+      "href",
+      "/register",
+    );
+
+    const footer = screen.getByRole("contentinfo");
+    expect(footer.className).toContain("bg-[#0B0B0B]");
+    expect(footer).toHaveTextContent(/Privacy Policy/i);
+    expect(footer).toHaveTextContent(/Terms of Service/i);
   });
 
   it("navigates across all M1 public pages with exactly one h1 per route", async () => {

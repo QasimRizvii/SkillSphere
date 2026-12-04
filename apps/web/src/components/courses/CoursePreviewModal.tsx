@@ -73,7 +73,7 @@ export function CoursePreviewModal({ course, onClose }: CoursePreviewModalProps)
           </ul>
         </div>
 
-        <DemoNoticeBanner message="Demo Catalog Notice: Account enrollment, video streaming, and live booking checkout will become active in upcoming milestones." />
+        <DemoNoticeBanner message="Sample Preview Outline: Open Course Discovery (/courses) to browse live published courses, enroll, watch lessons, and earn verified certificates." />
 
         <div className="flex flex-wrap justify-end gap-2.5 pt-2">
           <Button variant="outline" onClick={onClose}>

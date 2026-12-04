@@ -10,28 +10,28 @@ const MISSION_PRINCIPLES = [
   {
     title: "Learn Anything, Anywhere",
     description:
-      "Accessible web-first experiences with clear typography, low-friction free courses, and structured study roadmaps.",
+      "Accessible web-first courses combining free starter access, structured modules, weekly AI roadmaps, and mobile-friendly progress syncing.",
     icon: Globe2,
     tone: "bg-brand-primary/10 text-brand-primary",
   },
   {
     title: "Unified Learner & Teacher Identity",
     description:
-      "Continuous growth means today's learner can become tomorrow's verified mentor using one cohesive account.",
+      "Every user starts as a learner and can apply from the same account to publish courses, keeping completed enrollments and certificates intact.",
     icon: Users,
     tone: "bg-brand-secondary/10 text-brand-secondary",
   },
   {
     title: "Separated Administrative Governance",
     description:
-      "Teacher approvals, moderation, and platform oversight remain isolated from public roles with transparent auditability.",
+      "Teacher credential approvals, course moderation, content reports, and refund/payout ledgers remain strictly isolated behind admin review controls.",
     icon: ShieldCheck,
     tone: "bg-brand-accent/10 text-teal-700",
   },
   {
-    title: "Human Educators + Practical AI",
+    title: "Human Educators + Grounded AI",
     description:
-      "AI accelerates planning, tutoring, and practice—while real teachers bring craft, nuance, and live mentorship.",
+      "AI accelerates roadmaps, syllabus-grounded doubt solving, and quiz practice—while human instructors deliver deep expertise, live mentoring, and community Q&A.",
     icon: Sparkles,
     tone: "bg-brand-primary/10 text-brand-primary",
   },
@@ -42,7 +42,7 @@ export function AboutPage() {
     <>
       <PageMeta
         title="About SkillSphere AI"
-        description="Learn about SkillSphere AI's mission to connect global learners, verified educators, and institutions through human instruction and practical AI."
+        description="Learn about SkillSphere AI's mission to connect global learners, verified educators, and institutions through human instruction and grounded AI tools."
       />
 
       <section className="border-b border-border-subtle bg-surface-card py-14 sm:py-20">
@@ -52,15 +52,15 @@ export function AboutPage() {
             eyebrow="About SkillSphere AI"
             eyebrowTone="violet"
             title="Building a global home for structured learning and teaching"
-            description={`${BRAND.name} (“${BRAND.tagline}”) is designed to remove geographic and format barriers between motivated learners and great educators.`}
+            description={`${BRAND.name} (“${BRAND.tagline}”) removes barriers between motivated learners and vetted educators through transparent workflows and practical AI guidance.`}
           />
 
           <div className="mt-8 flex flex-wrap gap-3">
             <LinkButton to="/courses" variant="primary">
-              Explore Demo Courses
+              Browse Courses
             </LinkButton>
             <LinkButton to="/teach" variant="outline">
-              For Teachers & Institutions
+              For Teachers &amp; Institutions
             </LinkButton>
           </div>
         </Container>
@@ -72,7 +72,7 @@ export function AboutPage() {
             {MISSION_PRINCIPLES.map((principle) => {
               const Icon = principle.icon;
               return (
-                <Card key={principle.title}>
+                <Card key={principle.title} className="h-full">
                   <CardContent>
                     <div
                       className={`inline-flex h-11 w-11 items-center justify-center rounded-xl ${principle.tone}`}
@@ -89,21 +89,21 @@ export function AboutPage() {
             })}
           </div>
 
-          <Card className="mt-10 p-8">
+          <Card className="mt-10 p-7 sm:p-8">
             <div className="grid gap-6 lg:grid-cols-12 lg:items-center">
               <div className="lg:col-span-8">
                 <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-brand-secondary">
                   <Layers className="h-4 w-4" aria-hidden="true" />
-                  Platform Architecture & Rollout
+                  Platform Architecture &amp; Security Design
                 </div>
                 <h2 className="mt-2 text-2xl font-bold text-text-main">
-                  Designed for reliability from day one
+                  Built on isolated services and server-authoritative trust
                 </h2>
                 <p className="mt-2.5 text-sm leading-relaxed text-text-secondary">
-                  SkillSphere AI is being built milestone by milestone—starting with a type-safe
-                  monorepo foundation (M0) and this public design system & demo catalog (M1),
-                  followed by accounts, courses, live classes, payments, and AI services in
-                  subsequent releases.
+                  SkillSphere AI separates the React frontend, Express + Socket.IO API, and Python
+                  FastAPI AI microservice so personal credentials and payment keys never touch the
+                  browser. Quiz grading, certificate verification, usage quotas, and sandbox payment
+                  webhooks are validated strictly on the backend.
                 </p>
               </div>
               <div className="flex flex-wrap gap-3 lg:col-span-4 lg:justify-end">

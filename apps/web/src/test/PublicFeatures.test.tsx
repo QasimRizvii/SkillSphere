@@ -127,7 +127,7 @@ describe("SkillSphere AI M1 Interactive Features", () => {
     renderAt("/pricing");
 
     expect(await screen.findByText("₹99")).toBeInTheDocument();
-    expect(screen.getByText(/Demo \/ Proposed Pricing \(M1\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sandbox Checkout Mode/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Monthly/i }));
     expect(screen.getByText("₹149")).toBeInTheDocument();
   });

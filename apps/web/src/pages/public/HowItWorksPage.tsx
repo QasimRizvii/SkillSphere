@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  ArrowRight,
   Award,
   BookOpen,
   Bot,
@@ -23,68 +24,69 @@ type AudienceTrack = "learner" | "educator";
 const TRACK_CONTENT = {
   learner: {
     heading: "Learner Journey",
-    subheading: "Move smoothly from skill discovery to guided practice and verified completion.",
+    subheading: "Every step from discovering courses to earning publicly verifiable certificates.",
     steps: [
       {
         step: "Step 1",
         title: "Discover Free & Paid Courses",
         description:
-          "Filter by topic, difficulty, and recorded or live cohort delivery to find the right fit.",
+          "Search and filter courses by category, difficulty level, language, or price. Preview sample lessons before enrolling, and start any free published course immediately.",
         icon: Compass,
       },
       {
         step: "Step 2",
         title: "Generate a Personalized AI Roadmap",
         description:
-          "Map your weekly schedule and goals into clear sequential milestones (launches in AI milestones).",
+          "Open the AI Learning Hub, enter your target role, skill level, and weekly study hours, and receive an organized multi-step roadmap paired with study schedule blocks.",
         icon: Bot,
       },
       {
         step: "Step 3",
-        title: "Learn Through Video, Live Classes & Quizzes",
+        title: "Study Videos, Live Classes & Graded Quizzes",
         description:
-          "Combine self-paced lessons with interactive instructor sessions and adaptive comprehension checks.",
+          "Follow lessons at your own pace, ask syllabus-grounded questions to the AI Tutor, join scheduled live classes, and validate mastery with server-checked quizzes and explanations.",
         icon: Video,
       },
       {
         step: "Step 4",
-        title: "Track Progress & Earn Certificates",
+        title: "Track Analytics & Earn Verifiable Certificates",
         description:
-          "Monitor completion across courses, review feedback, and showcase verified certificates.",
+          "Review completion percentages, skill-gap readiness, and quiz averages in one dashboard. Finish required coursework and assessments to receive a public verification certificate.",
         icon: Award,
       },
     ],
   },
   educator: {
     heading: "Teacher & Institution Journey",
-    subheading: "Share knowledge globally with transparent review and modern teaching tools.",
+    subheading:
+      "From applying with your existing learner account to publishing courses, running live classes, and tracking earnings.",
     steps: [
       {
         step: "Step 1",
-        title: "Apply from Your Existing Account",
+        title: "Apply from Your Verified Account",
         description:
-          "Use your SkillSphere AI account to submit teaching credentials for separated admin review.",
+          "Verify your email address, complete your educator profile, and upload supporting credentials privately on /teach/apply for isolated administrator review.",
         icon: ClipboardCheck,
       },
       {
         step: "Step 2",
-        title: "Structure Courses & Live Sessions",
+        title: "Author Curricula & AI-Assisted Quizzes",
         description:
-          "Organize recorded modules, attach assessments, and publish live class availability.",
+          "Use the Course Studio to structure sections, flag free-preview lessons, draft quizzes manually or with AI assistance, set pricing, and submit for quality moderation.",
         icon: BookOpen,
       },
       {
         step: "Step 3",
-        title: "Host Live Classes & Mentor Learners",
+        title: "Host Live Sessions & Answer Doubts",
         description:
-          "Connect with students across time zones through scheduled bookings and cohort discussions.",
+          "Schedule open or enrolled-only live classes from the Teacher Dashboard, mark sessions live when teaching begins, and answer student Q&A threads inside lessons.",
         icon: CalendarClock,
       },
       {
         step: "Step 4",
-        title: "Measure Outcomes & Receive Payouts",
+        title: "Monitor Engagement & 80/20 Payout Ledger",
         description:
-          "Track learner engagement, reviews, and transparent payout summaries on paid offerings.",
+          "View enrollment progress and quiz averages per course alongside transparent gross revenue, 20% platform fees, net 80% teacher earnings, and payout history.",
         icon: LineChart,
       },
     ],
@@ -99,7 +101,7 @@ export function HowItWorksPage() {
     <>
       <PageMeta
         title="How SkillSphere AI Works"
-        description="Explore the step-by-step experience for learners, independent teachers, and educational institutions on SkillSphere AI."
+        description="Explore the step-by-step workflow for learners, verified teachers, and institutions across SkillSphere AI."
       />
 
       <section className="border-b border-border-subtle bg-surface-card py-14 sm:py-20">
@@ -109,7 +111,7 @@ export function HowItWorksPage() {
             eyebrow="Platform Workflow"
             eyebrowTone="blue"
             title="How SkillSphere AI connects learning and teaching"
-            description="Switch between the learner and educator views below to inspect how the platform supports every stage of skill growth."
+            description="Switch between the learner and educator views below to see exactly how accounts, AI study tools, live classes, and verified credentials work together."
           />
 
           <div
@@ -163,7 +165,7 @@ export function HowItWorksPage() {
             {active.steps.map((item) => {
               const Icon = item.icon;
               return (
-                <Card key={item.title}>
+                <Card key={item.title} className="h-full">
                   <CardContent>
                     <div className="flex items-center justify-between">
                       <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-primary/10 text-brand-primary">
@@ -184,15 +186,17 @@ export function HowItWorksPage() {
           </div>
 
           <div className="mt-12 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border-subtle bg-surface-card p-6 sm:p-8">
-            <div>
-              <h3 className="text-lg font-bold text-text-main">Ready to explore the catalog?</h3>
+            <div className="max-w-xl">
+              <h3 className="text-lg font-bold text-text-main">Ready to try SkillSphere AI?</h3>
               <p className="mt-1 text-sm text-text-secondary">
-                Inspect sample courses, categories, and freemium pricing plans in this M1 preview.
+                Create a free learner account to enroll in community courses and use daily AI study
+                tools, or inspect our transparent plans (checkout currently runs in sandbox mode).
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
               <LinkButton to="/courses" variant="primary">
-                Explore Demo Courses
+                Browse Live Courses
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </LinkButton>
               <LinkButton to="/pricing" variant="outline">
                 View Pricing

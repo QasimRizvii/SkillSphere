@@ -1,5 +1,13 @@
-import { Building2, Calendar, CheckCircle2, Globe, ShieldCheck, Video, Wallet } from "lucide-react";
-import { DemoNoticeBanner } from "@/components/common/DemoNoticeBanner";
+import {
+  ArrowRight,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  Globe,
+  ShieldCheck,
+  Video,
+  Wallet,
+} from "lucide-react";
 import { PageMeta } from "@/components/common/PageMeta";
 import { LinkButton } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
@@ -10,28 +18,28 @@ const EDUCATOR_BENEFITS = [
   {
     title: "Dual-Capability Unified Account",
     description:
-      "Learn new disciplines and publish your own teaching under a single account once approved.",
+      "Keep all your learner enrollments and certificates intact while unlocking the Course Studio and Live Classes tools once an administrator approves your educator application.",
     icon: Globe,
     tone: "bg-brand-primary/10 text-brand-primary",
   },
   {
-    title: "Recorded & Live Cohort Delivery",
+    title: "Self-Paced & Live Cohort Delivery",
     description:
-      "Publish evergreen video modules or schedule interactive live classes and 1:1 mentoring.",
+      "Author multi-section recorded courses with free-preview lessons and server-graded quizzes, or schedule open and enrolled-only live sessions with automatic attendance tracking.",
     icon: Video,
     tone: "bg-brand-secondary/10 text-brand-secondary",
   },
   {
-    title: "Zero Monthly Studio Fee",
+    title: "Zero Monthly Fee · 80 / 20 Revenue Split",
     description:
-      "Publish free community courses or monetize paid enrollments with transparent payout tracking.",
+      "Publish free or paid courses with zero recurring educator fee. You keep 80% of net paid course revenue while SkillSphere AI retains a 20% platform commission.",
     icon: Wallet,
     tone: "bg-brand-accent/10 text-teal-700",
   },
   {
-    title: "Quality Review & Trust",
+    title: "Credential Review & Content Governance",
     description:
-      "Every teacher application undergoes separated admin verification to protect learner confidence.",
+      "Every instructor application and new course submission passes administrator moderation with audit trails, maintaining learner trust and preventing spam or copyright misuse.",
     icon: ShieldCheck,
     tone: "bg-brand-primary/10 text-brand-primary",
   },
@@ -42,7 +50,7 @@ export function TeachPage() {
     <>
       <PageMeta
         title="For Teachers & Institutions"
-        description="Discover how educators, mentors, and institutions teach global learners on SkillSphere AI."
+        description="Learn how educators apply, build interactive courses with AI quiz tools, host live classes, and earn 80% net revenue on SkillSphere AI."
       />
 
       <section className="border-b border-border-subtle bg-surface-card py-14 sm:py-20">
@@ -52,19 +60,19 @@ export function TeachPage() {
             eyebrow="Teachers & Institutions"
             eyebrowTone="teal"
             title="Teach globally with structured tools and verified trust"
-            description="Reach learners worldwide through recorded courses and live classes—backed by transparent payouts and institutional cohort options."
+            description="Apply from any verified learner account to publish courses, draft quizzes with AI, run live workshops, and track transparent 80/20 earnings."
           />
 
-          <div className="mt-6">
-            <DemoNoticeBanner message="M1 Preview Notice: Teacher applications and admin approval workflows launch in upcoming milestones. Explore our educator model or contact us for early partnerships." />
-          </div>
-
           <div className="mt-8 flex flex-wrap gap-3">
-            <LinkButton to="/contact" variant="primary">
-              Express Educator Interest
+            <LinkButton to="/teach/apply" variant="primary" size="lg">
+              Apply to Teach
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </LinkButton>
-            <LinkButton to="/pricing" variant="outline">
-              Review Educator Pricing
+            <LinkButton to="/teacher-agreement" variant="outline" size="lg">
+              Read 80/20 Teacher Agreement
+            </LinkButton>
+            <LinkButton to="/pricing" variant="ghost" size="lg">
+              Compare Plans
             </LinkButton>
           </div>
         </Container>
@@ -76,7 +84,7 @@ export function TeachPage() {
             {EDUCATOR_BENEFITS.map((item) => {
               const Icon = item.icon;
               return (
-                <Card key={item.title}>
+                <Card key={item.title} className="h-full">
                   <CardContent>
                     <div
                       className={`inline-flex h-11 w-11 items-center justify-center rounded-xl ${item.tone}`}
@@ -93,12 +101,12 @@ export function TeachPage() {
             })}
           </div>
 
-          <Card className="mt-10 p-8">
+          <Card className="mt-10 p-7 sm:p-8">
             <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
               <div className="lg:col-span-7">
                 <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-brand-secondary">
                   <Building2 className="h-4 w-4" aria-hidden="true" />
-                  Institutions, Bootcamps & Teams
+                  Institutions, Bootcamps &amp; Teams
                 </div>
                 <h2 className="mt-2 text-2xl font-bold text-text-main">
                   Scale cohort training with separated administrative governance
@@ -109,27 +117,32 @@ export function TeachPage() {
                       className="mt-0.5 h-4 w-4 shrink-0 text-brand-accent"
                       aria-hidden="true"
                     />
-                    <span>Curated instructor rosters and structured cohort schedules</span>
+                    <span>
+                      Verified educator rosters and moderated course quality across cohorts
+                    </span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <CheckCircle2
                       className="mt-0.5 h-4 w-4 shrink-0 text-brand-accent"
                       aria-hidden="true"
                     />
-                    <span>Seat provisioning and completion tracking across departments</span>
+                    <span>Bulk Learner Pro AI quota seats and verifiable skill certificates</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Calendar
                       className="mt-0.5 h-4 w-4 shrink-0 text-brand-primary"
                       aria-hidden="true"
                     />
-                    <span>Dedicated onboarding support for universities and academies</span>
+                    <span>Custom institutional quotes submitted directly via Pricing</span>
                   </li>
                 </ul>
               </div>
               <div className="flex flex-wrap gap-3 lg:col-span-5 lg:justify-end">
-                <LinkButton to="/contact" variant="primary" size="lg">
-                  Contact Partnerships
+                <LinkButton to="/institutional" variant="primary" size="lg">
+                  Institutional Overview
+                </LinkButton>
+                <LinkButton to="/pricing" variant="outline" size="lg">
+                  Request Cohort Quote
                 </LinkButton>
               </div>
             </div>

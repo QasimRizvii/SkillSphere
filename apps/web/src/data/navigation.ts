@@ -18,37 +18,38 @@ export const FOOTER_COLUMNS = [
     links: [
       { label: "Course Discovery", to: "/courses" },
       { label: "How It Works", to: "/how-it-works" },
+      { label: "Live Classes", to: "/live-classes" },
       { label: "Pricing & Learner Pro", to: "/pricing" },
-      { label: "For Teachers", to: "/teach" },
       { label: "Institutional Plans", to: "/institutional" },
     ],
   },
   {
-    title: "Company",
+    title: "Learning & Teaching",
     links: [
-      { label: "About SkillSphere AI", to: "/about" },
-      { label: "Frequently Asked Questions", to: "/faq" },
+      { label: "AI & Machine Learning", to: "/courses?category=ai-ml" },
+      { label: "Software Engineering", to: "/courses?category=software-engineering" },
+      { label: "Product & UI Design", to: "/courses?category=product-design" },
+      { label: "For Teachers", to: "/teach" },
       { label: "Verify Certificate", to: "/verify" },
-      { label: "Contact & Partnerships", to: "/contact" },
     ],
   },
   {
-    title: "Legal & Governance",
+    title: "Company & Support",
+    links: [
+      { label: "About SkillSphere AI", to: "/about" },
+      { label: "Frequently Asked Questions", to: "/faq" },
+      { label: "Apply to Teach", to: "/teach/apply" },
+      { label: "Contact & Support", to: "/contact" },
+    ],
+  },
+  {
+    title: "Legal",
     links: [
       { label: "Terms of Service", to: "/terms" },
       { label: "Privacy Policy", to: "/privacy" },
       { label: "Refund Policy", to: "/refund-policy" },
       { label: "Teacher Agreement", to: "/teacher-agreement" },
       { label: "Copyright & DMCA", to: "/copyright-policy" },
-    ],
-  },
-  {
-    title: "Popular Categories",
-    links: [
-      { label: "AI & Machine Learning", to: "/courses?category=ai-ml" },
-      { label: "Software Engineering", to: "/courses?category=software-engineering" },
-      { label: "Product & UI Design", to: "/courses?category=product-design" },
-      { label: "Cloud & DevOps", to: "/courses?category=cloud-devops" },
     ],
   },
 ] as const;

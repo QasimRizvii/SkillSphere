@@ -30,7 +30,7 @@ export function SectionHeading({
       className={cn(
         "flex flex-col gap-4",
         align === "center"
-          ? "mx-auto max-w-2xl items-center text-center"
+          ? "mx-auto max-w-3xl items-center text-center"
           : "sm:flex-row sm:items-end sm:justify-between",
         className,
       )}
@@ -44,13 +44,17 @@ export function SectionHeading({
         <HeadingTag
           className={cn(
             "font-bold tracking-tight text-text-main",
-            as === "h1" ? "text-3xl sm:text-4xl lg:text-5xl" : "text-2xl sm:text-3xl",
+            as === "h1"
+              ? "text-3xl leading-[1.15] sm:text-4xl lg:text-[2.75rem]"
+              : "text-2xl leading-[1.2] sm:text-3xl",
           )}
         >
           {title}
         </HeadingTag>
         {description ? (
-          <p className="mt-3 text-base leading-relaxed text-text-secondary">{description}</p>
+          <p className="mt-3 text-base leading-relaxed text-text-secondary sm:text-[17px]">
+            {description}
+          </p>
         ) : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}

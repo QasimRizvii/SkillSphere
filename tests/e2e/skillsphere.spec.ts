@@ -55,12 +55,43 @@ test.describe("SkillSphere AI M9 End-to-End Critical User Journeys", () => {
       page.getByRole("heading", { name: /Learn Anything\. Teach Everything\./i }),
     ).toBeVisible();
 
+    await expect(page.getByRole("banner").getByRole("link", { name: /^Log In$/i })).toBeVisible();
+    await expect(
+      page.getByRole("banner").getByRole("link", { name: /^Sign Up Free$/i }),
+    ).toBeVisible();
+
+    const footerBg = await page
+      .getByRole("contentinfo")
+      .evaluate((el) => window.getComputedStyle(el).backgroundColor);
+    expect(footerBg).toBe("rgb(11, 11, 11)");
+
+    const publicRoutes = ["/", "/how-it-works", "/teach", "/pricing", "/about", "/faq", "/contact"];
+    for (const route of publicRoutes) {
+      await page.goto(route);
+      const hasOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth,
+      );
+      expect(hasOverflow).toBe(false);
+    }
+
     await page.goto("/courses");
     await expect(page.getByRole("heading", { name: /Explore.*Courses/i })).toBeVisible();
 
     await page.goto("/pricing");
     await expect(page.getByText(/₹99/i).first()).toBeVisible();
     await expect(page.getByText(/Learner Pro/i).first()).toBeVisible();
+
+    // Verify responsive mobile layout (390x844) & hamburger drawer
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    const mobileOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    expect(mobileOverflow).toBe(false);
+    await page.getByRole("button", { name: /Open navigation menu/i }).click();
+    await expect(page.getByRole("navigation", { name: /Mobile navigation/i })).toBeVisible();
+    await page.getByRole("button", { name: /Close navigation menu/i }).click();
+    await page.setViewportSize({ width: 1280, height: 720 });
 
     const legalRoutes = [
       { path: "/terms", heading: /Terms of Service/i },

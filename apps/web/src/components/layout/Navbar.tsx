@@ -2,18 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import type { NotificationDto } from "@skillsphere/shared-types";
 import {
+  ArrowRight,
   Award,
   Bell,
-  CreditCard,
+  ChevronDown,
   GraduationCap,
-  LayoutDashboard,
   LogOut,
   Menu,
-  MessageSquare,
   ShieldCheck,
-  Sparkles,
   User,
-  Video,
   X,
 } from "lucide-react";
 import brandMark from "@/assets/brand-mark.svg";
@@ -31,6 +28,15 @@ import { useAuthStore } from "@/store/authStore";
 import { useUiStore } from "@/store/uiStore";
 import { cn } from "@/utils/cn";
 
+const AUTH_NAV_ITEMS = [
+  { label: "Courses", to: "/courses" },
+  { label: "Dashboard", to: "/dashboard" },
+  { label: "AI Hub", to: "/ai-hub" },
+  { label: "Live", to: "/live-classes" },
+  { label: "Messages", to: "/messages" },
+  { label: "Billing", to: "/billing" },
+] as const;
+
 export function Navbar() {
   const navigate = useNavigate();
   const isMobileNavOpen = useUiStore((state) => state.isMobileNavOpen);
@@ -43,6 +49,17 @@ export function Navbar() {
   const [notifications, setNotifications] = useState<NotificationDto[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [adminMenuOpen, setAdminMenuOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setIsScrolled(window.scrollY > 8);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   const refreshNotifications = useCallback(async () => {
     if (!user) return;
@@ -81,12 +98,24 @@ export function Navbar() {
     } finally {
       clearSession();
       setMobileNavOpen(false);
+      setAdminMenuOpen(false);
+      setNotifOpen(false);
       navigate("/login");
     }
   };
 
+  const isAdmin = user?.adminRole === "admin" || user?.adminRole === "super_admin";
+  const desktopNavItems = user ? AUTH_NAV_ITEMS : PRIMARY_NAV_ITEMS;
+
   return (
-    <header className="sticky top-0 z-40 border-b border-border-subtle bg-surface-card/95 backdrop-blur-md">
+    <header
+      className={cn(
+        "sticky top-0 z-40 border-b transition-all duration-200",
+        isScrolled
+          ? "border-slate-200/90 bg-white/95 shadow-[0_4px_16px_-8px_rgba(15,23,42,0.12)] backdrop-blur-md"
+          : "border-border-subtle bg-surface-card/95 backdrop-blur-sm",
+      )}
+    >
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-brand-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
@@ -94,31 +123,26 @@ export function Navbar() {
         Skip to main content
       </a>
 
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         <Link
           to="/"
           onClick={() => setMobileNavOpen(false)}
-          className="flex shrink-0 items-center gap-3 rounded-lg focus:outline-none"
+          className="flex shrink-0 items-center gap-2.5 rounded-lg focus:outline-none"
         >
-          <img src={brandMark} alt="SkillSphere AI logo" className="h-9 w-9 rounded-lg" />
-          <div className="flex flex-col">
-            <span className="text-base font-bold tracking-tight text-text-main">{BRAND.name}</span>
-            <span className="hidden text-[11px] font-medium text-text-secondary xl:block">
-              {BRAND.tagline}
-            </span>
-          </div>
+          <img src={brandMark} alt="SkillSphere AI logo" className="h-9 w-9 rounded-lg shadow-xs" />
+          <span className="text-[17px] font-bold tracking-tight text-text-main">{BRAND.name}</span>
         </Link>
 
-        <nav aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
-          {PRIMARY_NAV_ITEMS.map((item) => (
+        <nav aria-label="Primary navigation" className="hidden items-center gap-0.5 lg:flex">
+          {desktopNavItems.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
               className={({ isActive }) =>
                 cn(
-                  "rounded-lg px-3 py-2 text-sm font-medium transition",
+                  "rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors duration-150",
                   isActive
-                    ? "bg-brand-primary/10 text-brand-primary"
+                    ? "bg-brand-primary/8 font-semibold text-brand-primary"
                     : "text-text-secondary hover:bg-surface-muted hover:text-text-main",
                 )
               }
@@ -128,35 +152,16 @@ export function Navbar() {
           ))}
         </nav>
 
-        <div className="hidden items-center gap-2 lg:flex">
+        <div className="hidden shrink-0 items-center gap-2 lg:flex">
           {user ? (
             <>
-              <LinkButton to="/dashboard" variant="ghost" size="sm">
-                <LayoutDashboard className="h-3.5 w-3.5" aria-hidden="true" />
-                Dashboard
-              </LinkButton>
-              <LinkButton to="/ai-hub" variant="ghost" size="sm">
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                AI Hub
-              </LinkButton>
-              <LinkButton to="/live-classes" variant="ghost" size="sm">
-                <Video className="h-3.5 w-3.5" aria-hidden="true" />
-                Live
-              </LinkButton>
-              <LinkButton to="/messages" variant="ghost" size="sm">
-                <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                Messages
-              </LinkButton>
-              <LinkButton to="/billing" variant="ghost" size="sm">
-                <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
-                Billing
-              </LinkButton>
               <div className="relative">
                 <button
                   type="button"
                   aria-label="Notifications"
                   aria-expanded={notifOpen}
                   onClick={() => {
+                    setAdminMenuOpen(false);
                     setNotifOpen((open) => !open);
                     if (!notifOpen) void refreshNotifications();
                   }}
@@ -174,7 +179,7 @@ export function Navbar() {
                   <div
                     role="region"
                     aria-label="Notifications list"
-                    className="absolute right-0 z-50 mt-2 w-80 rounded-2xl border border-border-subtle bg-surface-card p-3 shadow-lg"
+                    className="absolute right-0 z-50 mt-2 w-80 rounded-2xl border border-border-subtle bg-surface-card p-3 shadow-xl"
                   >
                     <div className="flex items-center justify-between border-b border-border-subtle pb-2">
                       <span className="text-xs font-bold text-text-main">Notifications</span>
@@ -234,6 +239,7 @@ export function Navbar() {
                   </div>
                 ) : null}
               </div>
+
               {user.capabilities.teacher ? (
                 <LinkButton to="/teacher/dashboard" variant="ghost" size="sm">
                   <Award className="h-3.5 w-3.5" aria-hidden="true" />
@@ -242,41 +248,80 @@ export function Navbar() {
               ) : (
                 <LinkButton to="/teach/apply" variant="ghost" size="sm">
                   <GraduationCap className="h-3.5 w-3.5" aria-hidden="true" />
-                  Teach on SkillSphere
+                  Teach
                 </LinkButton>
               )}
-              {user.adminRole === "admin" || user.adminRole === "super_admin" ? (
-                <>
-                  <LinkButton to="/admin/teacher-applications" variant="ghost" size="sm">
-                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                    Teacher Approvals
-                  </LinkButton>
-                  <LinkButton to="/admin/courses" variant="ghost" size="sm">
-                    Course Moderation
-                  </LinkButton>
-                  <LinkButton to="/admin/billing" variant="ghost" size="sm">
-                    Billing &amp; Payouts
-                  </LinkButton>
-                </>
+
+              {isAdmin ? (
+                <div className="relative">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-expanded={adminMenuOpen}
+                    onClick={() => {
+                      setNotifOpen(false);
+                      setAdminMenuOpen((open) => !open);
+                    }}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 text-brand-primary" aria-hidden="true" />
+                    Admin
+                    <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                  </Button>
+                  {adminMenuOpen ? (
+                    <div
+                      role="menu"
+                      aria-label="Administrator navigation"
+                      className="absolute right-0 z-50 mt-2 w-52 rounded-xl border border-border-subtle bg-surface-card p-1.5 shadow-xl"
+                    >
+                      <Link
+                        to="/admin/teacher-applications"
+                        onClick={() => setAdminMenuOpen(false)}
+                        className="block rounded-lg px-3 py-2 text-xs font-medium text-text-main hover:bg-surface-muted"
+                      >
+                        Teacher Approvals
+                      </Link>
+                      <Link
+                        to="/admin/courses"
+                        onClick={() => setAdminMenuOpen(false)}
+                        className="block rounded-lg px-3 py-2 text-xs font-medium text-text-main hover:bg-surface-muted"
+                      >
+                        Course Moderation
+                      </Link>
+                      <Link
+                        to="/admin/billing"
+                        onClick={() => setAdminMenuOpen(false)}
+                        className="block rounded-lg px-3 py-2 text-xs font-medium text-text-main hover:bg-surface-muted"
+                      >
+                        Billing &amp; Payouts
+                      </Link>
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
-              <LinkButton to="/profile" variant="outline" size="sm">
-                <User className="h-3.5 w-3.5" aria-hidden="true" />
-                Profile
-              </LinkButton>
+
+              <Link
+                to="/profile"
+                aria-label="Profile"
+                title="Profile"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border-subtle text-text-secondary transition hover:bg-surface-bg hover:text-text-main"
+              >
+                <User className="h-4 w-4" aria-hidden="true" />
+              </Link>
               <Button variant="outline" size="sm" onClick={handleSignOut}>
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 Sign Out
               </Button>
             </>
           ) : (
-            <>
-              <LinkButton to="/login" variant="outline" size="sm">
-                Sign In
+            <div className="flex items-center gap-2.5 pl-2">
+              <LinkButton to="/login" variant="ghost" size="sm" className="text-text-main">
+                Log In
               </LinkButton>
-              <LinkButton to="/register" variant="primary" size="sm">
-                Get Started
+              <LinkButton to="/register" variant="primary" size="sm" className="px-4">
+                Sign Up Free
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </LinkButton>
-            </>
+            </div>
           )}
         </div>
 
@@ -296,7 +341,7 @@ export function Navbar() {
         <nav
           id="mobile-navigation-drawer"
           aria-label="Mobile navigation"
-          className="border-t border-border-subtle bg-surface-card px-4 py-4 shadow-sm lg:hidden"
+          className="border-t border-border-subtle bg-surface-card px-4 py-4 shadow-lg lg:hidden"
         >
           <p className="mb-3 text-xs font-medium text-text-secondary">{BRAND.tagline}</p>
           <div className="flex flex-col gap-1">
@@ -309,7 +354,7 @@ export function Navbar() {
                   cn(
                     "rounded-lg px-3 py-2.5 text-sm font-medium transition",
                     isActive
-                      ? "bg-brand-primary/10 text-brand-primary"
+                      ? "bg-brand-primary/10 font-semibold text-brand-primary"
                       : "text-text-main hover:bg-surface-muted",
                   )
                 }
@@ -369,7 +414,7 @@ export function Navbar() {
                 >
                   {user.capabilities.teacher ? "Teacher Studio" : "Apply to Teach"}
                 </LinkButton>
-                {user.adminRole === "admin" || user.adminRole === "super_admin" ? (
+                {isAdmin ? (
                   <>
                     <LinkButton
                       to="/admin/teacher-applications"
@@ -387,8 +432,24 @@ export function Navbar() {
                     >
                       Course Moderation
                     </LinkButton>
+                    <LinkButton
+                      to="/admin/billing"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setMobileNavOpen(false)}
+                    >
+                      Billing &amp; Payouts
+                    </LinkButton>
                   </>
                 ) : null}
+                <LinkButton
+                  to="/profile"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setMobileNavOpen(false)}
+                >
+                  Profile
+                </LinkButton>
                 <Button variant="primary" size="sm" onClick={handleSignOut}>
                   Sign Out
                 </Button>
@@ -401,7 +462,7 @@ export function Navbar() {
                   size="sm"
                   onClick={() => setMobileNavOpen(false)}
                 >
-                  Sign In
+                  Log In
                 </LinkButton>
                 <LinkButton
                   to="/register"
@@ -409,7 +470,7 @@ export function Navbar() {
                   size="sm"
                   onClick={() => setMobileNavOpen(false)}
                 >
-                  Get Started
+                  Sign Up Free
                 </LinkButton>
               </>
             )}

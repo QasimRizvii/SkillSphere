@@ -4,7 +4,7 @@ import { CheckCircle2, Clock, Globe2, Mail, Send } from "lucide-react";
 import { z } from "zod";
 import { DemoNoticeBanner } from "@/components/common/DemoNoticeBanner";
 import { PageMeta } from "@/components/common/PageMeta";
-import { Button } from "@/components/ui/Button";
+import { Button, LinkButton } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
 import { Input, Select, Textarea } from "@/components/ui/FormControls";
@@ -58,8 +58,8 @@ export function ContactPage() {
   return (
     <>
       <PageMeta
-        title="Contact & Partnerships"
-        description="Contact the SkillSphere AI team regarding learner support, teacher onboarding, or institutional cohorts."
+        title="Contact & Support"
+        description="Contact SkillSphere AI support regarding learner help, educator verification, copyright notices, or institutional partnerships."
       />
 
       <section className="border-b border-border-subtle bg-surface-card py-14 sm:py-20">
@@ -69,11 +69,11 @@ export function ContactPage() {
             eyebrow="Contact SkillSphere AI"
             eyebrowTone="teal"
             title="Start a conversation with our team"
-            description="Reach out for learner questions, educator interest, or institutional cohort partnerships."
+            description="Reach out for learner support, teacher onboarding questions, copyright inquiries, or institutional partnerships."
           />
 
           <div className="mt-6">
-            <DemoNoticeBanner message="M1 Client-Side Preview Only: This form validates your entries locally in the browser using React Hook Form + Zod. Submitting does not send or store messages—live backend delivery launches in a later milestone." />
+            <DemoNoticeBanner message="Client-Side Validation Preview: This general inquiry form validates entries locally in your browser without sending automated emails. For direct inquiries email support@skillsphere-ai.example, or submit institutional seat quotes directly from the Pricing page." />
           </div>
         </Container>
       </section>
@@ -89,8 +89,13 @@ export function ContactPage() {
                       <Mail className="h-5 w-5" aria-hidden="true" />
                     </div>
                     <div>
-                      <h2 className="text-base font-bold text-text-main">Direct Inquiries</h2>
-                      <p className="mt-1 text-sm text-text-secondary">{BRAND.supportEmail}</p>
+                      <h2 className="text-base font-bold text-text-main">Direct Support Desk</h2>
+                      <a
+                        href={`mailto:${BRAND.supportEmail}`}
+                        className="mt-1 inline-block text-sm font-medium text-brand-primary hover:underline"
+                      >
+                        {BRAND.supportEmail}
+                      </a>
                     </div>
                   </div>
 
@@ -101,7 +106,7 @@ export function ContactPage() {
                     <div>
                       <h2 className="text-base font-bold text-text-main">Target Response Window</h2>
                       <p className="mt-1 text-sm text-text-secondary">
-                        Within 1–2 business days for educator and institutional requests.
+                        Within 1–2 business days for educator, compliance, and campus requests.
                       </p>
                     </div>
                   </div>
@@ -111,10 +116,16 @@ export function ContactPage() {
                       <Globe2 className="h-5 w-5" aria-hidden="true" />
                     </div>
                     <div>
-                      <h2 className="text-base font-bold text-text-main">Global Coverage</h2>
+                      <h2 className="text-base font-bold text-text-main">
+                        Institutional Onboarding
+                      </h2>
                       <p className="mt-1 text-sm text-text-secondary">
-                        Supporting asynchronous and multi-timezone live instruction worldwide.
+                        Looking for bulk cohort seats? Submit your campus inquiry directly to our
+                        billing desk on the Pricing page.
                       </p>
+                      <LinkButton to="/pricing" variant="outline" size="sm" className="mt-3">
+                        Request Institutional Quote
+                      </LinkButton>
                     </div>
                   </div>
                 </CardContent>
@@ -133,10 +144,16 @@ export function ContactPage() {
                     </h2>
                     <p className="text-sm leading-relaxed text-text-secondary">
                       Your <strong>{submittedValues.inquiryType}</strong> entry for{" "}
-                      <strong>{submittedValues.fullName}</strong> passed client-side validation.{" "}
-                      <strong>No message was sent or stored</strong>—backend contact delivery will
-                      be enabled in a future milestone. For direct inquiries right now, use{" "}
-                      <span className="font-medium text-text-main">{BRAND.supportEmail}</span>.
+                      <strong>{submittedValues.fullName}</strong> passed validation.{" "}
+                      <strong>No message was sent or stored</strong> from this general contact form.
+                      To reach our team directly, write to{" "}
+                      <a
+                        href={`mailto:${BRAND.supportEmail}`}
+                        className="font-medium text-brand-primary hover:underline"
+                      >
+                        {BRAND.supportEmail}
+                      </a>
+                      .
                     </p>
                     <Button
                       variant="outline"
@@ -184,14 +201,14 @@ export function ContactPage() {
                       label="How can we help?"
                       rows={5}
                       required
-                      placeholder="Share your learning goals, teaching topic, or cohort details…"
+                      placeholder="Share your learning goals, teaching topic, or support details…"
                       error={errors.message?.message}
                       {...register("message")}
                     />
 
-                    <div className="flex items-center justify-between gap-4 pt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
                       <p className="text-xs text-text-secondary">
-                        Client-side validation preview only · No data stored in M1
+                        Client-side validation preview · Direct email: {BRAND.supportEmail}
                       </p>
                       <Button type="submit" variant="primary">
                         <Send className="h-4 w-4" aria-hidden="true" />

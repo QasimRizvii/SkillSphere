@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import type {
   AiAssessmentAssistDto,
@@ -59,6 +59,10 @@ import {
 export function CoursePlayerPage() {
   const { courseSlug } = useParams<{ courseSlug: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
+  const searchParamsRef = useRef(searchParams);
+  useEffect(() => {
+    searchParamsRef.current = searchParams;
+  }, [searchParams]);
 
   const [course, setCourse] = useState<CourseDetailDto | null>(null);
   const [enrollment, setEnrollment] = useState<EnrollmentDto | null>(null);
@@ -118,7 +122,7 @@ export function CoursePlayerPage() {
       }
       setProgressMap(map);
 
-      const requestedLesson = searchParams.get("lesson");
+      const requestedLesson = searchParamsRef.current.get("lesson");
       const firstLesson = payload.course.sections[0]?.lessons[0]?.lessonId ?? null;
       const resumeLesson = requestedLesson ?? payload.enrollment.lastLessonId ?? firstLesson;
       setActiveLessonId(resumeLesson);
@@ -134,7 +138,7 @@ export function CoursePlayerPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [courseSlug, searchParams]);
+  }, [courseSlug]);
 
   useEffect(() => {
     void loadPlayer();

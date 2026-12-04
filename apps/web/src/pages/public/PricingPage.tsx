@@ -81,10 +81,10 @@ export function PricingPage() {
           <SectionHeading
             as="h1"
             align="center"
-            eyebrow="Demo & Proposed Freemium Pricing"
+            eyebrow="Transparent Freemium Pricing"
             eyebrowTone="violet"
             title="Start free. Upgrade only for what accelerates your growth."
-            description="Access free community courses at ₹0, or explore our proposed ₹99–149/month Learner Pro AI plan—with zero upfront subscription fees for approved teachers."
+            description="Enroll in free community courses at ₹0, unlock expanded Learner Pro AI capacity from ₹99–149/month, or teach globally with zero monthly educator fee."
           />
 
           <div className="mt-8 flex justify-center">
@@ -133,7 +133,7 @@ export function PricingPage() {
           </div>
 
           <div className="mt-8">
-            <DemoNoticeBanner message="Demo / Proposed Pricing (M1) — Live Sandbox Checkout (M8) is enabled below with zero real-money charges." />
+            <DemoNoticeBanner message="Sandbox Checkout Mode — Server-verified pricing, Pro subscription upgrades, and downloadable invoices run end-to-end with zero real-money charges until live gateway activation." />
           </div>
         </Container>
       </section>
@@ -160,12 +160,15 @@ export function PricingPage() {
                   )}
                 >
                   <CardContent className="flex flex-1 flex-col">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-start justify-between gap-2">
                       <span className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
                         {tier.audience}
                       </span>
                       {tier.badge ? (
-                        <Badge tone={tier.highlighted ? "violet" : "teal"}>
+                        <Badge
+                          tone={tier.highlighted ? "violet" : "teal"}
+                          className="shrink-0 whitespace-nowrap"
+                        >
                           {tier.highlighted ? (
                             <Sparkles className="h-3 w-3" aria-hidden="true" />
                           ) : null}
@@ -182,7 +185,11 @@ export function PricingPage() {
                       ) : activePrice === 0 ? (
                         <>
                           <span className="text-3xl font-extrabold text-text-main">₹0</span>
-                          <span className="text-xs text-text-secondary">proposed free tier</span>
+                          <span className="text-xs text-text-secondary">
+                            {tier.id === "educator-studio"
+                              ? "/ monthly platform fee"
+                              : "free forever"}
+                          </span>
                         </>
                       ) : (
                         <>
@@ -272,12 +279,10 @@ export function PricingPage() {
           {/* Comparison Table */}
           <div className="mt-16 overflow-hidden rounded-2xl border border-border-subtle bg-surface-card shadow-xs">
             <div className="border-b border-border-subtle px-6 py-5">
-              <h2 className="text-lg font-bold text-text-main">
-                Proposed Plan Capability Comparison (Demo)
-              </h2>
+              <h2 className="text-lg font-bold text-text-main">Plan Capability Comparison</h2>
               <p className="mt-1 text-sm text-text-secondary">
-                Side-by-side preview of how SkillSphere AI balances free access with the proposed
-                ₹99–149/month Learner Pro subscription and educator capabilities.
+                Side-by-side breakdown of free Starter access, Learner Pro (₹99/mo billed annually
+                or ₹149/mo monthly), Educator Studio, and Institutional options.
               </p>
             </div>
             <div className="overflow-x-auto">
