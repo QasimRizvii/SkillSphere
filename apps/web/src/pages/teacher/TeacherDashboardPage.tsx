@@ -23,7 +23,6 @@ import {
   Users,
   Video,
 } from "lucide-react";
-import { SkillSphereSymbol } from "@/components/brand/SkillSphereLogo";
 import { PageMeta } from "@/components/common/PageMeta";
 import { formatCoursePrice, formatDuration } from "@/utils/courseFormat";
 import { Badge } from "@/components/ui/Badge";
@@ -144,10 +143,6 @@ export function TeacherDashboardPage() {
         description="Your verified SkillSphere educator workspace and course authoring studio."
       />
       <Container>
-        <div className="mb-3 inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface-card px-3 py-1.5">
-          <SkillSphereSymbol variant="light" size={22} alt="SkillSphere Educator Studio" />
-          <span className="text-xs font-semibold text-text-main">SkillSphere Educator Studio</span>
-        </div>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <SectionHeading
             eyebrow="Educator Studio"

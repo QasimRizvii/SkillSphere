@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { CourseCurrency, PaymentRecordDto, TeacherPayoutDto } from "@skillsphere/shared-types";
 import { Banknote, RefreshCw, Settings2 } from "lucide-react";
-import { SkillSphereSymbol } from "@/components/brand/SkillSphereLogo";
 import { PageMeta } from "@/components/common/PageMeta";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -129,10 +128,6 @@ export function AdminBillingPage() {
         description="Configure Pro pricing, platform commission rates, issue refunds, and record teacher payouts."
       />
       <Container className="space-y-6">
-        <div className="inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface-card px-3 py-1.5">
-          <SkillSphereSymbol variant="light" size={22} alt="SkillSphere Admin Billing" />
-          <span className="text-xs font-semibold text-text-main">SkillSphere Admin Operations</span>
-        </div>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <SectionHeading
             eyebrow="Financial Operations"

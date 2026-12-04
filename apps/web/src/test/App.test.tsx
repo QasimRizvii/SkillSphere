@@ -36,7 +36,9 @@ describe("SkillSphere Public Website & Navigation", () => {
     render(<App />);
     const heading = screen.getByRole("heading", { level: 1, name: /SkillSphere/i });
     expect(heading).toBeInTheDocument();
-    expect(screen.getAllByText("Learn • Practice • Grow").length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText("Learn Anything. Teach Everything. Grow Everywhere.").length,
+    ).toBeGreaterThan(0);
     expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
     expect(screen.getByRole("link", { name: /Skip to main content/i })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: /Primary navigation/i })).toBeInTheDocument();

@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Globe2, Mail, ShieldCheck } from "lucide-react";
-import { SkillSphereLogo } from "@/components/brand/SkillSphereLogo";
+import brandMark from "@/assets/brand-mark.svg";
 import { Container } from "@/components/ui/Container";
 import { BRAND } from "@/constants/brand";
 import { FOOTER_COLUMNS } from "@/data/navigation";
@@ -11,8 +11,9 @@ export function Footer() {
       <Container className="py-14 sm:py-16">
         <div className="grid gap-12 lg:grid-cols-12">
           <div className="lg:col-span-4">
-            <Link to="/" className="inline-flex items-center rounded-lg focus:outline-none">
-              <SkillSphereLogo theme="dark" size="md" />
+            <Link to="/" className="inline-flex items-center gap-3 rounded-lg focus:outline-none">
+              <img src={brandMark} alt="SkillSphere logo" className="h-9 w-9 rounded-lg" />
+              <span className="text-lg font-bold tracking-tight text-white">{BRAND.name}</span>
             </Link>
             <p className="mt-3 text-sm font-semibold text-teal-400">{BRAND.tagline}</p>
             <p className="mt-3 max-w-sm text-sm leading-relaxed text-neutral-400">

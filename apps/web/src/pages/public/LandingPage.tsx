@@ -245,7 +245,7 @@ export function LandingPage() {
   return (
     <>
       <PageMeta
-        title="Learn • Practice • Grow"
+        title="Learn Anything. Teach Everything. Grow Everywhere."
         description="SkillSphere is an AI-powered learning and teaching platform combining self-paced courses, live instructor-led classes, graded quizzes, verified certificates, and study roadmaps."
       />
 

@@ -2,8 +2,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { loginSchema, type LoginInput } from "@skillsphere/validation";
-import { Eye, EyeOff, LogIn } from "lucide-react";
-import { SkillSphereSymbol } from "@/components/brand/SkillSphereLogo";
+import { Eye, EyeOff, LogIn, ShieldCheck } from "lucide-react";
 import { PageMeta } from "@/components/common/PageMeta";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
@@ -74,8 +73,8 @@ export function LoginPage() {
         <Card className="p-6 sm:p-8">
           <CardContent className="p-0">
             <div className="mb-6 text-center">
-              <div className="mx-auto mb-3 inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-border-subtle bg-surface-bg p-1.5">
-                <SkillSphereSymbol variant="light" size={36} alt="SkillSphere brand mark" />
+              <div className="mx-auto mb-3 inline-flex h-11 w-11 items-center justify-center rounded-xl bg-brand-primary/10 text-brand-primary">
+                <ShieldCheck className="h-5 w-5" aria-hidden="true" />
               </div>
               <h1 className="text-2xl font-bold text-text-main">Welcome back</h1>
               <p className="mt-1 text-sm text-text-secondary">

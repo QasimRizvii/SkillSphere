@@ -51,7 +51,9 @@ test.describe("SkillSphere M9 End-to-End Critical User Journeys", () => {
     page.on("pageerror", (err) => pageErrors.push(err.message));
 
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: /Learn • Practice • Grow/i })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /Learn Anything\. Teach Everything\./i }),
+    ).toBeVisible();
 
     await expect(page.getByRole("banner").getByRole("link", { name: /^Log In$/i })).toBeVisible();
     await expect(

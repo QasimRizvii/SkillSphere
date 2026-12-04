@@ -13,8 +13,9 @@ import {
   User,
   X,
 } from "lucide-react";
-import { SkillSphereLogo } from "@/components/brand/SkillSphereLogo";
+import brandMark from "@/assets/brand-mark.svg";
 import { Button, LinkButton } from "@/components/ui/Button";
+import { BRAND } from "@/constants/brand";
 import { PRIMARY_NAV_ITEMS } from "@/data/navigation";
 import { useRealtimeSocket } from "@/hooks/useRealtimeSocket";
 import { logoutUser } from "@/services/authService";
@@ -126,9 +127,10 @@ export function Navbar() {
         <Link
           to="/"
           onClick={() => setMobileNavOpen(false)}
-          className="flex shrink-0 items-center rounded-lg focus:outline-none"
+          className="flex shrink-0 items-center gap-2.5 rounded-lg focus:outline-none"
         >
-          <SkillSphereLogo theme="light" size="md" />
+          <img src={brandMark} alt="SkillSphere logo" className="h-9 w-9 rounded-lg shadow-xs" />
+          <span className="text-[17px] font-bold tracking-tight text-text-main">{BRAND.name}</span>
         </Link>
 
         <nav aria-label="Primary navigation" className="hidden items-center gap-0.5 lg:flex">
@@ -341,9 +343,7 @@ export function Navbar() {
           aria-label="Mobile navigation"
           className="border-t border-border-subtle bg-surface-card px-4 py-4 shadow-lg lg:hidden"
         >
-          <div className="mb-3 border-b border-border-subtle pb-3">
-            <SkillSphereLogo theme="light" size="sm" showTagline />
-          </div>
+          <p className="mb-3 text-xs font-medium text-text-secondary">{BRAND.tagline}</p>
           <div className="flex flex-col gap-1">
             {PRIMARY_NAV_ITEMS.map((item) => (
               <NavLink
