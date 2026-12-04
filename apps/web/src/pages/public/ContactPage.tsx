@@ -59,14 +59,14 @@ export function ContactPage() {
     <>
       <PageMeta
         title="Contact & Support"
-        description="Contact SkillSphere AI support regarding learner help, educator verification, copyright notices, or institutional partnerships."
+        description="Contact SkillSphere support regarding learner help, educator verification, copyright notices, or institutional partnerships."
       />
 
       <section className="border-b border-border-subtle bg-surface-card py-14 sm:py-20">
         <Container>
           <SectionHeading
             as="h1"
-            eyebrow="Contact SkillSphere AI"
+            eyebrow="Contact SkillSphere"
             eyebrowTone="teal"
             title="Start a conversation with our team"
             description="Reach out for learner support, teacher onboarding questions, copyright inquiries, or institutional partnerships."

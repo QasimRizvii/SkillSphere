@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Globe2, Mail, ShieldCheck } from "lucide-react";
-import brandMark from "@/assets/brand-mark.svg";
+import { SkillSphereLogo } from "@/components/brand/SkillSphereLogo";
 import { Container } from "@/components/ui/Container";
 import { BRAND } from "@/constants/brand";
 import { FOOTER_COLUMNS } from "@/data/navigation";
@@ -11,9 +11,8 @@ export function Footer() {
       <Container className="py-14 sm:py-16">
         <div className="grid gap-12 lg:grid-cols-12">
           <div className="lg:col-span-4">
-            <Link to="/" className="inline-flex items-center gap-3 rounded-lg focus:outline-none">
-              <img src={brandMark} alt="SkillSphere AI logo" className="h-9 w-9 rounded-lg" />
-              <span className="text-lg font-bold tracking-tight text-white">{BRAND.name}</span>
+            <Link to="/" className="inline-flex items-center rounded-lg focus:outline-none">
+              <SkillSphereLogo theme="dark" size="md" />
             </Link>
             <p className="mt-3 text-sm font-semibold text-teal-400">{BRAND.tagline}</p>
             <p className="mt-3 max-w-sm text-sm leading-relaxed text-neutral-400">
@@ -65,7 +64,7 @@ export function Footer() {
         </div>
 
         <div className="mt-12 flex flex-col items-start justify-between gap-4 border-t border-white/10 pt-8 text-xs text-neutral-400 sm:flex-row sm:items-center">
-          <p>© {new Date().getFullYear()} SkillSphere AI. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} SkillSphere. All rights reserved.</p>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <Link to="/privacy" className="transition-colors hover:text-white">
               Privacy Policy

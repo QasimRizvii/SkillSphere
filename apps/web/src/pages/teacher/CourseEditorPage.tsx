@@ -461,7 +461,7 @@ export function CourseEditorPage() {
     <div className="bg-surface-bg py-10 sm:py-14">
       <PageMeta
         title={course ? `Edit: ${course.title}` : "Create Course"}
-        description="Author structured SkillSphere AI courses, curricula, pricing, and submit for moderation."
+        description="Author structured SkillSphere courses, curricula, pricing, and submit for moderation."
       />
       <Container className="max-w-5xl">
         <div className="flex flex-wrap items-center justify-between gap-4">

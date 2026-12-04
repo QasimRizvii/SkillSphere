@@ -8,7 +8,7 @@ export function NotFoundPage() {
     <>
       <PageMeta
         title="Page Not Found"
-        description="The requested SkillSphere AI page could not be found."
+        description="The requested SkillSphere page could not be found."
       />
       <Container className="flex min-h-[65vh] max-w-lg flex-col items-center justify-center py-16 text-center">
         <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-secondary/10 text-brand-secondary">

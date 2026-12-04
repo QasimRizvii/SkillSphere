@@ -9,6 +9,7 @@ import {
   Shield,
   UserCheck,
 } from "lucide-react";
+import { SkillSphereSymbol } from "@/components/brand/SkillSphereLogo";
 import { PageMeta } from "@/components/common/PageMeta";
 import { Badge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
@@ -74,6 +75,10 @@ export function DashboardPage() {
 
       <section className="border-b border-border-subtle bg-surface-card py-12">
         <Container>
+          <div className="mb-4 inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface-bg px-3 py-1.5">
+            <SkillSphereSymbol variant="light" size={22} alt="SkillSphere Learner Workspace" />
+            <span className="text-xs font-semibold text-text-main">SkillSphere Student Portal</span>
+          </div>
           <SectionHeading
             as="h1"
             eyebrow="Learner Command Center"

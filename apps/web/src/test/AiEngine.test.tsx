@@ -154,7 +154,7 @@ function renderAt(path: string) {
   );
 }
 
-describe("SkillSphere AI M6 Engine: AI Hub, Topic Explainer, Tutor Drawer & Quiz Hints", () => {
+describe("SkillSphere M6 Engine: AI Hub, Topic Explainer, Tutor Drawer & Quiz Hints", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     useAuthStore.setState({
@@ -311,7 +311,7 @@ describe("SkillSphere AI M6 Engine: AI Hub, Topic Explainer, Tutor Drawer & Quiz
     expect(await screen.findByText(/Distributed Caching Patterns/i)).toBeInTheDocument();
   });
 
-  it("supports course-scoped Ask SkillSphere AI drawer and quiz Get Hint inside CoursePlayerPage", async () => {
+  it("supports course-scoped Ask SkillSphere drawer and quiz Get Hint inside CoursePlayerPage", async () => {
     const user = userEvent.setup();
 
     vi.spyOn(learningService, "getCoursePlayer").mockResolvedValue({
@@ -382,7 +382,7 @@ describe("SkillSphere AI M6 Engine: AI Hub, Topic Explainer, Tutor Drawer & Quiz
     expect(await screen.findByText(/Think about prompt injection isolation/i)).toBeInTheDocument();
 
     // Open in-player AI Tutor drawer
-    await user.click(screen.getByRole("button", { name: /Ask SkillSphere AI/i }));
+    await user.click(screen.getByRole("button", { name: /Ask SkillSphere/i }));
     await user.type(screen.getByLabelText(/Ask lesson AI tutor/i), "Explain delimiter safety");
     await user.click(screen.getByRole("button", { name: /^Ask$/i }));
 

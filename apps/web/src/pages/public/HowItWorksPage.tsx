@@ -100,8 +100,8 @@ export function HowItWorksPage() {
   return (
     <>
       <PageMeta
-        title="How SkillSphere AI Works"
-        description="Explore the step-by-step workflow for learners, verified teachers, and institutions across SkillSphere AI."
+        title="How SkillSphere Works"
+        description="Explore the step-by-step workflow for learners, verified teachers, and institutions across SkillSphere."
       />
 
       <section className="border-b border-border-subtle bg-surface-card py-14 sm:py-20">
@@ -110,7 +110,7 @@ export function HowItWorksPage() {
             as="h1"
             eyebrow="Platform Workflow"
             eyebrowTone="blue"
-            title="How SkillSphere AI connects learning and teaching"
+            title="How SkillSphere connects learning and teaching"
             description="Switch between the learner and educator views below to see exactly how accounts, AI study tools, live classes, and verified credentials work together."
           />
 
@@ -187,7 +187,7 @@ export function HowItWorksPage() {
 
           <div className="mt-12 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border-subtle bg-surface-card p-6 sm:p-8">
             <div className="max-w-xl">
-              <h3 className="text-lg font-bold text-text-main">Ready to try SkillSphere AI?</h3>
+              <h3 className="text-lg font-bold text-text-main">Ready to try SkillSphere?</h3>
               <p className="mt-1 text-sm text-text-secondary">
                 Create a free learner account to enroll in community courses and use daily AI study
                 tools, or inspect our transparent plans (checkout currently runs in sandbox mode).

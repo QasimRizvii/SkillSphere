@@ -128,7 +128,7 @@ function renderAt(path: string) {
   );
 }
 
-describe("SkillSphere AI M7 Live Classes, Inbox, Notifications, Discussions & Reviews UI", () => {
+describe("SkillSphere M7 Live Classes, Inbox, Notifications, Discussions & Reviews UI", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     useAuthStore.setState({

@@ -106,7 +106,7 @@ export function CoursesPage() {
     <div className="bg-surface-bg py-12 sm:py-16">
       <PageMeta
         title="Courses"
-        description="Explore published courses taught by verified SkillSphere AI educators across engineering, AI, product, design, and leadership."
+        description="Explore published courses taught by verified SkillSphere educators across engineering, AI, product, design, and leadership."
       />
 
       <Container>

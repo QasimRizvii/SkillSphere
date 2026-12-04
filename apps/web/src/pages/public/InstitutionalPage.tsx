@@ -31,7 +31,7 @@ export function InstitutionalPage() {
     <>
       <PageMeta
         title="Institutional & Campus Onboarding"
-        description="Bring SkillSphere AI to universities, coding academies, and enterprise L&D teams with bulk seats, AI study tools, and verified completion certificates."
+        description="Bring SkillSphere to universities, coding academies, and enterprise L&D teams with bulk seats, AI study tools, and verified completion certificates."
       />
 
       <section className="border-b border-border-subtle bg-surface-card py-14 sm:py-20">
@@ -41,7 +41,7 @@ export function InstitutionalPage() {
             eyebrow="Institutional & Campus Plans"
             eyebrowTone="teal"
             title="Empower entire campuses and cohorts with structured AI learning"
-            description="Partner with SkillSphere AI for bulk Learner Pro seats, educator-led cohorts, live classrooms, and verifiable skill credentials."
+            description="Partner with SkillSphere for bulk Learner Pro seats, educator-led cohorts, live classrooms, and verifiable skill credentials."
           />
 
           <div className="mt-8 flex flex-wrap gap-3">

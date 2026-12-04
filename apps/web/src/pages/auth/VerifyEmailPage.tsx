@@ -69,10 +69,7 @@ export function VerifyEmailPage() {
 
   return (
     <>
-      <PageMeta
-        title="Verify Email"
-        description="Verify your SkillSphere AI account email address."
-      />
+      <PageMeta title="Verify Email" description="Verify your SkillSphere account email address." />
       <Container className="flex min-h-[70vh] max-w-md flex-col justify-center py-12">
         <Card className="p-6 sm:p-8">
           <CardContent className="p-0">

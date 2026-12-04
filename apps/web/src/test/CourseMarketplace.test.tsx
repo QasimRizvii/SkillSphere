@@ -126,7 +126,7 @@ function renderAt(path: string) {
   );
 }
 
-describe("SkillSphere AI M4 Marketplace, Authoring Studio & Admin Moderation UI", () => {
+describe("SkillSphere M4 Marketplace, Authoring Studio & Admin Moderation UI", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     useAuthStore.setState({

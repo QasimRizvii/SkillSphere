@@ -18,7 +18,7 @@ function renderAt(path: string) {
   );
 }
 
-describe("SkillSphere AI M1 Interactive Features", () => {
+describe("SkillSphere M1 Interactive Features", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     useAuthStore.setState({
@@ -136,11 +136,11 @@ describe("SkillSphere AI M1 Interactive Features", () => {
     const user = userEvent.setup();
     renderAt("/faq");
 
-    const firstTrigger = await screen.findByRole("button", { name: /What is SkillSphere AI\?/i });
+    const firstTrigger = await screen.findByRole("button", { name: /What is SkillSphere\?/i });
     expect(firstTrigger).toHaveAttribute("aria-expanded", "true");
 
     const secondTrigger = screen.getByRole("button", {
-      name: /Can I start learning on SkillSphere AI for free\?/i,
+      name: /Can I start learning on SkillSphere for free\?/i,
     });
     expect(secondTrigger).toHaveAttribute("aria-expanded", "false");
     await user.click(secondTrigger);
@@ -160,7 +160,7 @@ describe("SkillSphere AI M1 Interactive Features", () => {
     await user.type(screen.getByLabelText(/Email address/i), "amina@example.com");
     await user.type(
       screen.getByLabelText(/How can we help\?/i),
-      "Interested in launching an engineering cohort on SkillSphere AI.",
+      "Interested in launching an engineering cohort on SkillSphere.",
     );
 
     await user.click(screen.getByRole("button", { name: /Validate Inquiry/i }));

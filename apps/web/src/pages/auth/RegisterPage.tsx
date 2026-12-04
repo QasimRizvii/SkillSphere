@@ -3,6 +3,7 @@ import { useForm } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
 import { registerSchema, type RegisterInput } from "@skillsphere/validation";
 import { Eye, EyeOff, UserPlus } from "lucide-react";
+import { SkillSphereSymbol } from "@/components/brand/SkillSphereLogo";
 import { PageMeta } from "@/components/common/PageMeta";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
@@ -62,14 +63,14 @@ export function RegisterPage() {
     <>
       <PageMeta
         title="Create Account"
-        description="Create your SkillSphere AI account to start learning and unlock future platform capabilities."
+        description="Create your SkillSphere account to start learning and unlock future platform capabilities."
       />
       <Container className="flex min-h-[75vh] max-w-md flex-col justify-center py-12">
         <Card className="p-6 sm:p-8">
           <CardContent className="p-0">
             <div className="mb-6 text-center">
-              <div className="mx-auto mb-3 inline-flex h-11 w-11 items-center justify-center rounded-xl bg-brand-primary/10 text-brand-primary">
-                <UserPlus className="h-5 w-5" aria-hidden="true" />
+              <div className="mx-auto mb-3 inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-border-subtle bg-surface-bg p-1.5">
+                <SkillSphereSymbol variant="light" size={36} alt="SkillSphere brand mark" />
               </div>
               <h1 className="text-2xl font-bold text-text-main">Create your account</h1>
               <p className="mt-1 text-sm text-text-secondary">

@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { loginSchema, type LoginInput } from "@skillsphere/validation";
-import { Eye, EyeOff, LogIn, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff, LogIn } from "lucide-react";
+import { SkillSphereSymbol } from "@/components/brand/SkillSphereLogo";
 import { PageMeta } from "@/components/common/PageMeta";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
@@ -67,18 +68,18 @@ export function LoginPage() {
     <>
       <PageMeta
         title="Sign In"
-        description="Sign in to your SkillSphere AI learner or educator account."
+        description="Sign in to your SkillSphere learner or educator account."
       />
       <Container className="flex min-h-[75vh] max-w-md flex-col justify-center py-12">
         <Card className="p-6 sm:p-8">
           <CardContent className="p-0">
             <div className="mb-6 text-center">
-              <div className="mx-auto mb-3 inline-flex h-11 w-11 items-center justify-center rounded-xl bg-brand-primary/10 text-brand-primary">
-                <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+              <div className="mx-auto mb-3 inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-border-subtle bg-surface-bg p-1.5">
+                <SkillSphereSymbol variant="light" size={36} alt="SkillSphere brand mark" />
               </div>
               <h1 className="text-2xl font-bold text-text-main">Welcome back</h1>
               <p className="mt-1 text-sm text-text-secondary">
-                Sign in to access your SkillSphere AI account
+                Sign in to access your SkillSphere account
               </p>
             </div>
 
@@ -143,7 +144,7 @@ export function LoginPage() {
             </form>
 
             <p className="mt-6 text-center text-sm text-text-secondary">
-              New to SkillSphere AI?{" "}
+              New to SkillSphere?{" "}
               <Link to="/register" className="font-semibold text-brand-primary hover:underline">
                 Create an account
               </Link>

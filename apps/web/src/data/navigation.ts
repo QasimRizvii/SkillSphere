@@ -36,7 +36,7 @@ export const FOOTER_COLUMNS = [
   {
     title: "Company & Support",
     links: [
-      { label: "About SkillSphere AI", to: "/about" },
+      { label: "About SkillSphere", to: "/about" },
       { label: "Frequently Asked Questions", to: "/faq" },
       { label: "Apply to Teach", to: "/teach/apply" },
       { label: "Contact & Support", to: "/contact" },

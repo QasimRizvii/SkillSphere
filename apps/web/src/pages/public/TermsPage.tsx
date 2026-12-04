@@ -5,7 +5,7 @@ const TERMS_SECTIONS: readonly LegalSection[] = [
     id: "eligibility",
     heading: "1. Accounts & Unified Role Governance",
     paragraphs: [
-      "SkillSphere AI accounts start with learner access by default. Teacher authoring and publication capabilities are granted only after an authenticated, email-verified user submits a teacher application and receives explicit administrator approval.",
+      "SkillSphere accounts start with learner access by default. Teacher authoring and publication capabilities are granted only after an authenticated, email-verified user submits a teacher application and receives explicit administrator approval.",
       "You are responsible for keeping your password confidential and maintaining accurate profile information. Administrator moderation privileges remain strictly isolated from public accounts.",
     ],
   },
@@ -41,10 +41,10 @@ export function TermsPage() {
   return (
     <LegalDocumentLayout
       title="Terms of Service"
-      description="Read SkillSphere AI's Terms of Service covering account eligibility, teacher governance, acceptable use, and server-verified billing."
+      description="Read SkillSphere's Terms of Service covering account eligibility, teacher governance, acceptable use, and server-verified billing."
       eyebrow="Legal & Governance"
       headline="Terms of Service"
-      summary="Clear rules governing learner accounts, educator publishing, AI tools, and platform safety on SkillSphere AI."
+      summary="Clear rules governing learner accounts, educator publishing, AI tools, and platform safety on SkillSphere."
       sections={TERMS_SECTIONS}
     />
   );

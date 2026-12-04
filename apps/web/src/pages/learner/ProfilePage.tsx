@@ -160,7 +160,7 @@ export function ProfilePage() {
     <>
       <PageMeta
         title="Profile & Security Settings"
-        description="Update your SkillSphere AI profile, change your password, and manage active sessions."
+        description="Update your SkillSphere profile, change your password, and manage active sessions."
       />
 
       <section className="border-b border-border-subtle bg-surface-card py-12">

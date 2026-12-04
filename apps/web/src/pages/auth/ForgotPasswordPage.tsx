@@ -53,7 +53,7 @@ export function ForgotPasswordPage() {
     <>
       <PageMeta
         title="Forgot Password"
-        description="Request a password reset link for your SkillSphere AI account."
+        description="Request a password reset link for your SkillSphere account."
       />
       <Container className="flex min-h-[70vh] max-w-md flex-col justify-center py-12">
         <Card className="p-6 sm:p-8">

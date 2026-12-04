@@ -39,7 +39,7 @@ function renderAt(path: string) {
   );
 }
 
-describe("SkillSphere AI M2 Authentication & Protected Routes", () => {
+describe("SkillSphere M2 Authentication & Protected Routes", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     useAuthStore.setState({

@@ -17,6 +17,7 @@ import {
   ShieldAlert,
   XCircle,
 } from "lucide-react";
+import { SkillSphereSymbol } from "@/components/brand/SkillSphereLogo";
 import { PageMeta } from "@/components/common/PageMeta";
 import { formatCoursePrice } from "@/utils/courseFormat";
 import { Badge } from "@/components/ui/Badge";
@@ -246,6 +247,10 @@ export function AdminCoursesPage() {
         description="Moderate submitted courses, manage marketplace categories, and resolve content reports."
       />
       <Container>
+        <div className="mb-3 inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface-card px-3 py-1.5">
+          <SkillSphereSymbol variant="light" size={22} alt="SkillSphere Admin Console" />
+          <span className="text-xs font-semibold text-text-main">SkillSphere Admin Console</span>
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <SectionHeading
             eyebrow="Administrator Moderation"

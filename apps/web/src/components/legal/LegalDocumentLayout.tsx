@@ -47,7 +47,7 @@ export function LegalDocumentLayout({
             description={summary}
           />
           <p className="mt-4 text-xs font-medium text-text-secondary">
-            {effectiveDate} · Applies across SkillSphere AI web, API, and AI learning services
+            {effectiveDate} · Applies across SkillSphere web, API, and AI learning services
           </p>
         </Container>
       </section>

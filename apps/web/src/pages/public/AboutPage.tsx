@@ -41,15 +41,15 @@ export function AboutPage() {
   return (
     <>
       <PageMeta
-        title="About SkillSphere AI"
-        description="Learn about SkillSphere AI's mission to connect global learners, verified educators, and institutions through human instruction and grounded AI tools."
+        title="About SkillSphere"
+        description="Learn about SkillSphere's mission to connect global learners, verified educators, and institutions through human instruction and grounded AI tools."
       />
 
       <section className="border-b border-border-subtle bg-surface-card py-14 sm:py-20">
         <Container>
           <SectionHeading
             as="h1"
-            eyebrow="About SkillSphere AI"
+            eyebrow="About SkillSphere"
             eyebrowTone="violet"
             title="Building a global home for structured learning and teaching"
             description={`${BRAND.name} (“${BRAND.tagline}”) removes barriers between motivated learners and vetted educators through transparent workflows and practical AI guidance.`}
@@ -100,7 +100,7 @@ export function AboutPage() {
                   Built on isolated services and server-authoritative trust
                 </h2>
                 <p className="mt-2.5 text-sm leading-relaxed text-text-secondary">
-                  SkillSphere AI separates the React frontend, Express + Socket.IO API, and Python
+                  SkillSphere separates the React frontend, Express + Socket.IO API, and Python
                   FastAPI AI microservice so personal credentials and payment keys never touch the
                   browser. Quiz grading, certificate verification, usage quotas, and sandbox payment
                   webhooks are validated strictly on the backend.

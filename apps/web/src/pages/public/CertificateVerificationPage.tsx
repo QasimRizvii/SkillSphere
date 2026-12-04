@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import type { CertificateVerificationDto } from "@skillsphere/shared-types";
 import { Award, CheckCircle2, Printer, Search, ShieldAlert } from "lucide-react";
+import { SkillSphereLogo } from "@/components/brand/SkillSphereLogo";
 import { PageMeta } from "@/components/common/PageMeta";
 import { Badge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
@@ -57,13 +58,13 @@ export function CertificateVerificationPage() {
     <div className="bg-surface-bg py-12 sm:py-16">
       <PageMeta
         title="Verify Certificate"
-        description="Publicly verify an official SkillSphere AI course completion certificate."
+        description="Publicly verify an official SkillSphere course completion certificate."
       />
       <Container className="max-w-3xl space-y-8">
         <SectionHeading
           as="h1"
           eyebrow="Credential Verification"
-          title="SkillSphere AI Certificate Registry"
+          title="SkillSphere Certificate Registry"
           description="Verify certificate authenticity using its unique SkillSphere credential code."
         />
 
@@ -101,9 +102,13 @@ export function CertificateVerificationPage() {
         ) : certificate ? (
           <Card className="border-2 border-brand-primary/30 bg-surface-card">
             <CardContent className="space-y-6 p-8 text-center">
+              <div className="flex flex-col items-center gap-3 border-b border-border-subtle pb-5">
+                <SkillSphereLogo theme="light" size="md" showTagline />
+              </div>
+
               <div className="flex justify-center">
-                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-primary/10 text-brand-primary">
-                  <Award className="h-8 w-8" aria-hidden="true" />
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-primary/10 text-brand-primary">
+                  <Award className="h-6 w-6" aria-hidden="true" />
                 </div>
               </div>
 

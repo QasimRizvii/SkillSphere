@@ -32,6 +32,7 @@ import {
   Video,
   X,
 } from "lucide-react";
+import { SkillSphereLogo } from "@/components/brand/SkillSphereLogo";
 import { PageMeta } from "@/components/common/PageMeta";
 import { ErrorState } from "@/components/common/StateFeedback";
 import { Badge } from "@/components/ui/Badge";
@@ -458,7 +459,7 @@ export function CoursePlayerPage() {
               onClick={() => setAiDrawerOpen((open) => !open)}
             >
               <Sparkles className="h-4 w-4" aria-hidden="true" />
-              Ask SkillSphere AI
+              Ask SkillSphere
             </Button>
             <Button
               type="button"
@@ -1034,12 +1035,15 @@ export function CoursePlayerPage() {
         open={Boolean(celebrationCert)}
         onClose={() => setCelebrationCert(null)}
         title="Course Completed!"
-        description="Your SkillSphere AI completion certificate has been generated."
+        description="Your SkillSphere completion certificate has been generated."
       >
         {celebrationCert ? (
           <div className="space-y-4">
             <div className="rounded-2xl border border-teal-200 bg-teal-50 p-5 text-center">
-              <Award className="mx-auto h-10 w-10 text-teal-700" aria-hidden="true" />
+              <div className="mb-3 flex justify-center">
+                <SkillSphereLogo theme="light" size="sm" />
+              </div>
+              <Award className="mx-auto h-9 w-9 text-teal-700" aria-hidden="true" />
               <p className="mt-3 text-lg font-bold text-text-main">
                 {celebrationCert.courseTitleSnapshot}
               </p>

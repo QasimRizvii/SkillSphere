@@ -366,13 +366,13 @@ export function TeacherApplicationPage() {
     <div className="bg-surface-bg py-10 sm:py-14">
       <PageMeta
         title="Apply to Teach"
-        description="Submit your educator profile and verification credentials to teach on SkillSphere AI."
+        description="Submit your educator profile and verification credentials to teach on SkillSphere."
       />
       <Container className="max-w-5xl">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <SectionHeading
             eyebrow="Educator Onboarding"
-            title="Apply to Teach on SkillSphere AI"
+            title="Apply to Teach on SkillSphere"
             description="Keep your learner account intact while unlocking verified educator access once reviewed by our team."
           />
           <LinkButton to="/dashboard" variant="outline" size="sm">

@@ -136,7 +136,7 @@ export function MessagesPage() {
     <>
       <PageMeta
         title="Messages & Inbox"
-        description="Direct messaging between learners and SkillSphere AI instructors."
+        description="Direct messaging between learners and SkillSphere instructors."
       />
 
       <section className="border-b border-border-subtle bg-surface-card py-8">

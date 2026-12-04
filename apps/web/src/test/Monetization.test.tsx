@@ -122,7 +122,7 @@ function renderAt(path: string) {
   );
 }
 
-describe("SkillSphere AI M8 Monetization: Pricing Checkout, Course Purchase, Billing/Invoices, Teacher Earnings & Admin Billing UI", () => {
+describe("SkillSphere M8 Monetization: Pricing Checkout, Course Purchase, Billing/Invoices, Teacher Earnings & Admin Billing UI", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     useAuthStore.setState({

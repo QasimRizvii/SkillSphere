@@ -32,7 +32,7 @@ const EDUCATOR_BENEFITS = [
   {
     title: "Zero Monthly Fee · 80 / 20 Revenue Split",
     description:
-      "Publish free or paid courses with zero recurring educator fee. You keep 80% of net paid course revenue while SkillSphere AI retains a 20% platform commission.",
+      "Publish free or paid courses with zero recurring educator fee. You keep 80% of net paid course revenue while SkillSphere retains a 20% platform commission.",
     icon: Wallet,
     tone: "bg-brand-accent/10 text-teal-700",
   },
@@ -50,7 +50,7 @@ export function TeachPage() {
     <>
       <PageMeta
         title="For Teachers & Institutions"
-        description="Learn how educators apply, build interactive courses with AI quiz tools, host live classes, and earn 80% net revenue on SkillSphere AI."
+        description="Learn how educators apply, build interactive courses with AI quiz tools, host live classes, and earn 80% net revenue on SkillSphere."
       />
 
       <section className="border-b border-border-subtle bg-surface-card py-14 sm:py-20">

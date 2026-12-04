@@ -73,7 +73,7 @@ export function PricingPage() {
     <>
       <PageMeta
         title="Pricing & Freemium Model"
-        description="Explore SkillSphere AI's proposed freemium pricing model—free community courses, ₹99–149/month Learner Pro AI subscription target, zero-subscription Educator Studio, and institutional options."
+        description="Explore SkillSphere's proposed freemium pricing model—free community courses, ₹99–149/month Learner Pro AI subscription target, zero-subscription Educator Studio, and institutional options."
       />
 
       <section className="border-b border-border-subtle bg-surface-card py-14 sm:py-20">

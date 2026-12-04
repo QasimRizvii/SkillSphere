@@ -84,7 +84,7 @@ function renderAt(path: string) {
   );
 }
 
-describe("SkillSphere AI M3 Teacher Onboarding & Admin Review UI", () => {
+describe("SkillSphere M3 Teacher Onboarding & Admin Review UI", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     useAuthStore.setState({

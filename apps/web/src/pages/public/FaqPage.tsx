@@ -41,7 +41,7 @@ export function FaqPage() {
     <>
       <PageMeta
         title="Frequently Asked Questions"
-        description="Answers to common questions about SkillSphere AI, free and paid courses, AI study tools, teaching, and pricing."
+        description="Answers to common questions about SkillSphere, free and paid courses, AI study tools, teaching, and pricing."
       />
 
       <section className="border-b border-border-subtle bg-surface-card py-14 sm:py-20">
@@ -51,7 +51,7 @@ export function FaqPage() {
             eyebrow="Help & FAQ"
             eyebrowTone="blue"
             title="Frequently asked questions"
-            description="Learn how SkillSphere AI works for learners, educators, and institutional partners."
+            description="Learn how SkillSphere works for learners, educators, and institutional partners."
           />
 
           <div className="mt-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

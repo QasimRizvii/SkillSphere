@@ -148,7 +148,7 @@ function renderAt(path: string) {
   );
 }
 
-describe("SkillSphere AI M5 LMS: Dashboard, Player, Quizzes & Certificates UI", () => {
+describe("SkillSphere M5 LMS: Dashboard, Player, Quizzes & Certificates UI", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     useAuthStore.setState({

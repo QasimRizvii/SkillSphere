@@ -5,7 +5,7 @@ const PRIVACY_SECTIONS: readonly LegalSection[] = [
     id: "data-collected",
     heading: "1. Data We Collect",
     paragraphs: [
-      "We collect account identity details (name, email, hashed password), learning progress, quiz attempts, issued certificates, course reviews, and verified payment ledger metadata required to operate SkillSphere AI.",
+      "We collect account identity details (name, email, hashed password), learning progress, quiz attempts, issued certificates, course reviews, and verified payment ledger metadata required to operate SkillSphere.",
     ],
     bullets: [
       "Passwords are hashed with Argon2id and never stored in plaintext.",
@@ -25,7 +25,7 @@ const PRIVACY_SECTIONS: readonly LegalSection[] = [
     id: "payment-security",
     heading: "3. Payment & Financial Security",
     paragraphs: [
-      "SkillSphere AI never stores raw credit card numbers, CVVs, or UPI PINs. Payment transactions are processed through gateway order creation, callback signature verification, and idempotent HMAC-SHA256 webhooks.",
+      "SkillSphere never stores raw credit card numbers, CVVs, or UPI PINs. Payment transactions are processed through gateway order creation, callback signature verification, and idempotent HMAC-SHA256 webhooks.",
     ],
   },
   {
@@ -42,7 +42,7 @@ export function PrivacyPage() {
   return (
     <LegalDocumentLayout
       title="Privacy Policy"
-      description="Understand how SkillSphere AI protects learner records, isolates AI prompts, and handles encrypted sessions and payment metadata."
+      description="Understand how SkillSphere protects learner records, isolates AI prompts, and handles encrypted sessions and payment metadata."
       eyebrow="Privacy & Data Protection"
       headline="Privacy Policy"
       summary="Privacy-by-design safeguards for learners, educators, AI interactions, and financial records."

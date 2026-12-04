@@ -240,7 +240,7 @@ export function AiHubPage() {
           <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
             <SectionHeading
               as="h1"
-              eyebrow="SkillSphere AI Engine"
+              eyebrow="SkillSphere Engine"
               eyebrowTone="violet"
               title="AI Learning Hub"
               description="Grounded study assistance, adaptive concept breakdowns, personalized roadmaps, and skill-gap guidance."
@@ -335,7 +335,7 @@ export function AiHubPage() {
                   <h2 className="text-lg font-bold text-text-main">Interactive AI Tutor</h2>
                   <p className="text-xs text-text-secondary">
                     Ask conceptual, debugging, or study-strategy questions. For lesson-cited help,
-                    you can also open Ask SkillSphere AI inside any enrolled course player.
+                    you can also open Ask SkillSphere inside any enrolled course player.
                   </p>
                 </div>
 

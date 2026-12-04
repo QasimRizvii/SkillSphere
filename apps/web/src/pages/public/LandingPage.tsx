@@ -147,7 +147,7 @@ const LEARNER_AND_AI_FEATURES = [
     title: "AI Personal Tutor",
     description:
       "Learn at your own pace with a conversational assistant inside the AI Hub and course player. Ask debugging or concept questions while studying and receive cited answers grounded strictly in the curriculum you are allowed to access.",
-    usageHint: "Open AI Hub or click Ask SkillSphere AI inside any lesson",
+    usageHint: "Open AI Hub or click Ask SkillSphere inside any lesson",
     icon: Bot,
     tone: "bg-brand-primary/10 text-brand-primary",
   },
@@ -162,7 +162,7 @@ const LEARNER_AND_AI_FEATURES = [
   {
     title: "AI Course Recommendations",
     description:
-      "Stop guessing what to study next. SkillSphere AI compares your active enrollments, completed lessons, and quiz outcomes against published courses to rank next steps with transparent match reasons.",
+      "Stop guessing what to study next. SkillSphere compares your active enrollments, completed lessons, and quiz outcomes against published courses to rank next steps with transparent match reasons.",
     usageHint: "Review ranked next-course picks inside Recommendations",
     icon: Layers,
     tone: "bg-brand-accent/10 text-teal-700",
@@ -225,7 +225,7 @@ const COMMUNITY_AND_EDUCATOR_FEATURES = [
   {
     title: "Teacher Registration & Approval",
     description:
-      "One unified SkillSphere AI account supports both learning and teaching. Verify your email, upload supporting credentials securely, and undergo isolated administrator review before publishing.",
+      "One unified SkillSphere account supports both learning and teaching. Verify your email, upload supporting credentials securely, and undergo isolated administrator review before publishing.",
     icon: UserCheck,
   },
   {
@@ -245,8 +245,8 @@ export function LandingPage() {
   return (
     <>
       <PageMeta
-        title="Learn Anything. Teach Everything. Grow Everywhere."
-        description="SkillSphere AI is an AI-powered learning and teaching platform combining self-paced courses, live instructor-led classes, graded quizzes, verified certificates, and study roadmaps."
+        title="Learn • Practice • Grow"
+        description="SkillSphere is an AI-powered learning and teaching platform combining self-paced courses, live instructor-led classes, graded quizzes, verified certificates, and study roadmaps."
       />
 
       {/* Hero Section */}
@@ -407,7 +407,7 @@ export function LandingPage() {
       <section className="py-16 sm:py-20">
         <Container>
           <SectionHeading
-            eyebrow="How SkillSphere AI Works"
+            eyebrow="How SkillSphere Works"
             eyebrowTone="blue"
             title="From choosing a course to earning verified mastery"
             description="Every workflow is structured step by step so learners focus on practice while educators maintain high academic standards."
@@ -451,7 +451,7 @@ export function LandingPage() {
             eyebrow="Implemented Platform Features"
             eyebrowTone="violet"
             title="Practical AI assistance built around real courses and assessments"
-            description="Understand what each SkillSphere AI capability actually does, how you interact with it, and how it accelerates real skill retention."
+            description="Understand what each SkillSphere capability actually does, how you interact with it, and how it accelerates real skill retention."
             action={
               <LinkButton to="/ai-hub" variant="primary" size="sm">
                 Try AI Learning Hub

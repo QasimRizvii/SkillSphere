@@ -23,7 +23,7 @@ function renderRoute(initialEntry: string) {
   );
 }
 
-describe("SkillSphere AI Public Website & Navigation", () => {
+describe("SkillSphere Public Website & Navigation", () => {
   beforeEach(() => {
     useAuthStore.setState({
       accessToken: null,
@@ -34,11 +34,9 @@ describe("SkillSphere AI Public Website & Navigation", () => {
 
   it("renders the landing page with hero heading, tagline, and primary landmarks", () => {
     render(<App />);
-    const heading = screen.getByRole("heading", { level: 1, name: /SkillSphere AI/i });
+    const heading = screen.getByRole("heading", { level: 1, name: /SkillSphere/i });
     expect(heading).toBeInTheDocument();
-    expect(
-      screen.getAllByText("Learn Anything. Teach Everything. Grow Everywhere.").length,
-    ).toBeGreaterThan(0);
+    expect(screen.getAllByText("Learn • Practice • Grow").length).toBeGreaterThan(0);
     expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
     expect(screen.getByRole("link", { name: /Skip to main content/i })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: /Primary navigation/i })).toBeInTheDocument();
@@ -57,7 +55,7 @@ describe("SkillSphere AI Public Website & Navigation", () => {
   it("navigates across all M1 public pages with exactly one h1 per route", async () => {
     const routes: Array<{ path: string; heading: RegExp }> = [
       { path: "/about", heading: /Building a global home for structured learning/i },
-      { path: "/how-it-works", heading: /How SkillSphere AI connects learning/i },
+      { path: "/how-it-works", heading: /How SkillSphere connects learning/i },
       { path: "/courses", heading: /Explore Published Courses/i },
       { path: "/teach", heading: /Teach globally with structured tools/i },
       { path: "/pricing", heading: /Start free\. Upgrade only/i },

@@ -23,6 +23,7 @@ import {
   Users,
   Video,
 } from "lucide-react";
+import { SkillSphereSymbol } from "@/components/brand/SkillSphereLogo";
 import { PageMeta } from "@/components/common/PageMeta";
 import { formatCoursePrice, formatDuration } from "@/utils/courseFormat";
 import { Badge } from "@/components/ui/Badge";
@@ -140,9 +141,13 @@ export function TeacherDashboardPage() {
     <div className="bg-surface-bg py-10 sm:py-14">
       <PageMeta
         title="Teacher Dashboard"
-        description="Your verified SkillSphere AI educator workspace and course authoring studio."
+        description="Your verified SkillSphere educator workspace and course authoring studio."
       />
       <Container>
+        <div className="mb-3 inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface-card px-3 py-1.5">
+          <SkillSphereSymbol variant="light" size={22} alt="SkillSphere Educator Studio" />
+          <span className="text-xs font-semibold text-text-main">SkillSphere Educator Studio</span>
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <SectionHeading
             eyebrow="Educator Studio"
@@ -221,7 +226,7 @@ export function TeacherDashboardPage() {
               <div>
                 <h2 className="text-lg font-bold text-text-main">My Courses</h2>
                 <p className="text-xs text-text-secondary">
-                  Draft, structure curricula, and submit courses for SkillSphere AI moderation.
+                  Draft, structure curricula, and submit courses for SkillSphere moderation.
                 </p>
               </div>
               <LinkButton to="/teacher/courses/new" variant="outline" size="sm">

@@ -15,7 +15,7 @@ function renderRoute(path: string) {
   );
 }
 
-describe("SkillSphere AI M9 Legal, Governance & Institutional Pages", () => {
+describe("SkillSphere M9 Legal, Governance & Institutional Pages", () => {
   it("renders all legal, copyright, teacher agreement, refund, privacy, and institutional routes cleanly", async () => {
     const cases = [
       { path: "/terms", heading: /Terms of Service/i },

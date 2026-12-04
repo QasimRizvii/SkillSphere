@@ -6,7 +6,7 @@ const COPYRIGHT_SECTIONS: readonly LegalSection[] = [
     id: "respect-ip",
     heading: "1. Respecting Intellectual Property",
     paragraphs: [
-      "Instructors may publish only content they created themselves or possess explicit legal authorization to distribute on SkillSphere AI.",
+      "Instructors may publish only content they created themselves or possess explicit legal authorization to distribute on SkillSphere.",
       "Uploading pirated textbooks, third-party paid courses, or unauthorized trademarked material violates platform policy and results in immediate course suspension.",
     ],
   },
@@ -25,7 +25,7 @@ const COPYRIGHT_SECTIONS: readonly LegalSection[] = [
     id: "takedown-notices",
     heading: "3. Submitting a Formal DMCA / Copyright Notice",
     paragraphs: [
-      "Copyright holders or authorized agents may submit formal takedown notices identifying the copyrighted work, the specific course URL or resource on SkillSphere AI, and contact verification via our Contact & Partnerships desk.",
+      "Copyright holders or authorized agents may submit formal takedown notices identifying the copyrighted work, the specific course URL or resource on SkillSphere, and contact verification via our Contact & Partnerships desk.",
     ],
   },
 ];
@@ -34,7 +34,7 @@ export function CopyrightPolicyPage() {
   return (
     <LegalDocumentLayout
       title="Copyright & DMCA Policy"
-      description="Learn how SkillSphere AI protects intellectual property through in-app content reporting and DMCA takedown workflows."
+      description="Learn how SkillSphere protects intellectual property through in-app content reporting and DMCA takedown workflows."
       eyebrow="Intellectual Property"
       headline="Copyright & DMCA / Content Reporting Policy"
       summary="How rights holders, learners, and educators report infringing material and protect original work."

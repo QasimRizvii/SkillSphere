@@ -4,21 +4,21 @@ export const FAQ_ITEMS: FaqItem[] = [
   {
     id: "faq-1",
     category: "General",
-    question: "What is SkillSphere AI?",
+    question: "What is SkillSphere?",
     answer:
-      "SkillSphere AI is an AI-powered learning and teaching platform combining self-paced courses, scheduled live instructor classes, server-validated quizzes, publicly verifiable certificates, and a syllabus-grounded AI study engine.",
+      "SkillSphere is an AI-powered learning and teaching platform combining self-paced courses, scheduled live instructor classes, server-validated quizzes, publicly verifiable certificates, and a syllabus-grounded AI study engine.",
   },
   {
     id: "faq-2",
     category: "General",
-    question: "Which SkillSphere AI features are active right now vs. sandbox mode?",
+    question: "Which SkillSphere features are active right now vs. sandbox mode?",
     answer:
       "Account registration, email verification, teacher onboarding & admin approval, course authoring & moderation, free enrollment, course player progress, graded quizzes, public certificate verification, AI Hub (with external LLM or built-in deterministic fallback), live classes, and real-time messaging are all implemented. Payment checkout operates in safe Sandbox Mode with HMAC-signed verification and zero live money charges until platform owner activation.",
   },
   {
     id: "faq-3",
     category: "Learners",
-    question: "Can I start learning on SkillSphere AI for free?",
+    question: "Can I start learning on SkillSphere for free?",
     answer:
       "Yes. You can create an account at ₹0, enroll immediately in any free published course, use up to 10 daily AI study requests, attend open live classes, and earn verifiable completion certificates.",
   },
@@ -39,7 +39,7 @@ export const FAQ_ITEMS: FaqItem[] = [
   {
     id: "faq-6",
     category: "Teachers & Institutions",
-    question: "Can one account both learn and teach on SkillSphere AI?",
+    question: "Can one account both learn and teach on SkillSphere?",
     answer:
       "Yes. Every user starts with learner access and can apply from /teach/apply using the same account. Verified credentials undergo isolated administrator review before educator course authoring and live class scheduling unlock—leaving your learner enrollments untouched.",
   },

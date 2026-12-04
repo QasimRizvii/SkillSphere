@@ -34,7 +34,7 @@ export function RefundPolicyPage() {
   return (
     <LegalDocumentLayout
       title="Refund & Cancellation Policy"
-      description="SkillSphere AI's transparent cancellation and refund policy for Learner Pro subscriptions and paid courses."
+      description="SkillSphere's transparent cancellation and refund policy for Learner Pro subscriptions and paid courses."
       eyebrow="Commercial Terms"
       headline="Refund & Cancellation Policy"
       summary="Predictable rules for subscription renewals, course refunds, and automated ledger reconciliation."
