@@ -13,7 +13,6 @@ import {
   User,
   X,
 } from "lucide-react";
-import brandMark from "@/assets/brand-mark.svg";
 import { Button, LinkButton } from "@/components/ui/Button";
 import { BRAND } from "@/constants/brand";
 import { PRIMARY_NAV_ITEMS } from "@/data/navigation";
@@ -127,10 +126,11 @@ export function Navbar() {
         <Link
           to="/"
           onClick={() => setMobileNavOpen(false)}
-          className="flex shrink-0 items-center gap-2.5 rounded-lg focus:outline-none"
+          className="flex shrink-0 items-center rounded-lg focus:outline-none"
         >
-          <img src={brandMark} alt="SkillSphere logo" className="h-9 w-9 rounded-lg shadow-xs" />
-          <span className="text-[17px] font-bold tracking-tight text-text-main">{BRAND.name}</span>
+          <span className="text-[18px] font-extrabold tracking-tight text-text-main">
+            {BRAND.name}
+          </span>
         </Link>
 
         <nav aria-label="Primary navigation" className="hidden items-center gap-0.5 lg:flex">
