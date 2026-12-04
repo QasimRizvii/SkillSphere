@@ -37,12 +37,23 @@ export async function loginUser(input: LoginInput): Promise<AuthSessionPayload> 
   return response.data.data;
 }
 
+let inFlightRefresh: Promise<AuthSessionPayload> | null = null;
+
 export async function refreshSession(): Promise<AuthSessionPayload> {
-  const response = await apiClient.post<AuthSessionApiResponse>("/auth/refresh", {});
-  if (!response.data.data) {
-    throw new Error("Refresh did not return a session payload");
+  if (!inFlightRefresh) {
+    inFlightRefresh = apiClient
+      .post<AuthSessionApiResponse>("/auth/refresh", {})
+      .then((response) => {
+        if (!response.data.data) {
+          throw new Error("Refresh did not return a session payload");
+        }
+        return response.data.data;
+      })
+      .finally(() => {
+        inFlightRefresh = null;
+      });
   }
-  return response.data.data;
+  return inFlightRefresh;
 }
 
 export async function logoutUser(): Promise<void> {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useSearchParams } from "react-router-dom";
 import { verifyEmailSchema, type VerifyEmailInput } from "@skillsphere/validation";
@@ -21,6 +21,7 @@ export function VerifyEmailPage() {
   const [verified, setVerified] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const autoSubmittedTokenRef = useRef<string | null>(null);
 
   const {
     register,
@@ -59,7 +60,8 @@ export function VerifyEmailPage() {
   };
 
   useEffect(() => {
-    if (queryToken.length >= 16) {
+    if (queryToken.length >= 16 && autoSubmittedTokenRef.current !== queryToken) {
+      autoSubmittedTokenRef.current = queryToken;
       void submitToken(queryToken);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

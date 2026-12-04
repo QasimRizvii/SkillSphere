@@ -33,6 +33,9 @@ const institutionalInquirySchema = new Schema<InstitutionalInquiryDocument>(
   },
 );
 
+institutionalInquirySchema.index({ status: 1, createdAt: -1 });
+institutionalInquirySchema.index({ contactEmail: 1 });
+
 export const InstitutionalInquiryModel: Model<InstitutionalInquiryDocument> =
   (mongoose.models.InstitutionalInquiry as Model<InstitutionalInquiryDocument> | undefined) ??
   mongoose.model<InstitutionalInquiryDocument>("InstitutionalInquiry", institutionalInquirySchema);

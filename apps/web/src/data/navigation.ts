@@ -18,8 +18,9 @@ export const FOOTER_COLUMNS = [
     links: [
       { label: "Course Discovery", to: "/courses" },
       { label: "How It Works", to: "/how-it-works" },
-      { label: "Pricing & Freemium", to: "/pricing" },
-      { label: "For Teachers & Institutions", to: "/teach" },
+      { label: "Pricing & Learner Pro", to: "/pricing" },
+      { label: "For Teachers", to: "/teach" },
+      { label: "Institutional Plans", to: "/institutional" },
     ],
   },
   {
@@ -27,11 +28,22 @@ export const FOOTER_COLUMNS = [
     links: [
       { label: "About SkillSphere AI", to: "/about" },
       { label: "Frequently Asked Questions", to: "/faq" },
+      { label: "Verify Certificate", to: "/verify" },
       { label: "Contact & Partnerships", to: "/contact" },
     ],
   },
   {
-    title: "Categories (Demo)",
+    title: "Legal & Governance",
+    links: [
+      { label: "Terms of Service", to: "/terms" },
+      { label: "Privacy Policy", to: "/privacy" },
+      { label: "Refund Policy", to: "/refund-policy" },
+      { label: "Teacher Agreement", to: "/teacher-agreement" },
+      { label: "Copyright & DMCA", to: "/copyright-policy" },
+    ],
+  },
+  {
+    title: "Popular Categories",
     links: [
       { label: "AI & Machine Learning", to: "/courses?category=ai-ml" },
       { label: "Software Engineering", to: "/courses?category=software-engineering" },

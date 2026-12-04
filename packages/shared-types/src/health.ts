@@ -30,3 +30,19 @@ export interface DatabaseHealthData {
   latencyMs: number | null;
   details?: string;
 }
+
+/**
+ * Payload for GET /api/v1/health/ready.
+ */
+export interface ReadinessCheckData {
+  service: string;
+  status: ServiceHealthStatus;
+  environment: string;
+  version: string;
+  uptimeSeconds: number;
+  database: DatabaseHealthData;
+  aiService: {
+    status: "healthy" | "unreachable";
+    latencyMs: number | null;
+  };
+}

@@ -21,11 +21,11 @@ export function Footer() {
             </p>
             <div className="mt-4 inline-flex items-center gap-2 rounded-full border border-border-subtle bg-surface-bg px-3 py-1.5 text-xs font-medium text-text-secondary">
               <Globe2 className="h-3.5 w-3.5 text-brand-accent" aria-hidden="true" />
-              Global EdTech Platform · Public Preview (M1)
+              Global AI-Powered Learning & Teaching Platform
             </div>
           </div>
 
-          <div className="grid gap-8 sm:grid-cols-3 lg:col-span-8">
+          <div className="grid gap-8 sm:grid-cols-2 lg:col-span-8 lg:grid-cols-4">
             {FOOTER_COLUMNS.map((column) => (
               <div key={column.title}>
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-text-main">
@@ -51,8 +51,8 @@ export function Footer() {
         <div className="mt-10 flex flex-col items-start justify-between gap-3 border-t border-border-subtle pt-6 text-xs text-text-secondary sm:flex-row sm:items-center">
           <p>© {new Date().getFullYear()} SkillSphere AI. All rights reserved.</p>
           <p>
-            Public M1 Design System & Demo Catalog · Authentication and live payments launch in
-            later milestones.
+            Verified Educator Studio, AI Study Engine & Sandbox Payment Mode · Never share real
+            credentials in test environments.
           </p>
         </div>
       </Container>

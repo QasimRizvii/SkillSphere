@@ -49,7 +49,14 @@ export default tseslint.config(
     },
   },
   {
-    files: ["apps/api/**/*.ts", "packages/**/*.ts", "infrastructure/scripts/**/*.mjs"],
+    files: [
+      "apps/api/**/*.ts",
+      "packages/**/*.ts",
+      "infrastructure/scripts/**/*.mjs",
+      "tests/**/*.mjs",
+      "tests/**/*.ts",
+      "playwright.config.ts",
+    ],
     languageOptions: {
       ecmaVersion: 2022,
       globals: globals.node,

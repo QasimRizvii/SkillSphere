@@ -37,6 +37,28 @@ const PricingPage = lazy(() =>
 const TeachPage = lazy(() =>
   import("@/pages/public/TeachPage").then((m) => ({ default: m.TeachPage })),
 );
+const TermsPage = lazy(() =>
+  import("@/pages/public/TermsPage").then((m) => ({ default: m.TermsPage })),
+);
+const PrivacyPage = lazy(() =>
+  import("@/pages/public/PrivacyPage").then((m) => ({ default: m.PrivacyPage })),
+);
+const RefundPolicyPage = lazy(() =>
+  import("@/pages/public/RefundPolicyPage").then((m) => ({ default: m.RefundPolicyPage })),
+);
+const TeacherAgreementPage = lazy(() =>
+  import("@/pages/public/TeacherAgreementPage").then((m) => ({
+    default: m.TeacherAgreementPage,
+  })),
+);
+const CopyrightPolicyPage = lazy(() =>
+  import("@/pages/public/CopyrightPolicyPage").then((m) => ({
+    default: m.CopyrightPolicyPage,
+  })),
+);
+const InstitutionalPage = lazy(() =>
+  import("@/pages/public/InstitutionalPage").then((m) => ({ default: m.InstitutionalPage })),
+);
 const LoginPage = lazy(() =>
   import("@/pages/auth/LoginPage").then((m) => ({ default: m.LoginPage })),
 );
@@ -118,6 +140,12 @@ export function AppRoutes() {
           <Route path="/pricing" element={<PricingPage />} />
           <Route path="/faq" element={<FaqPage />} />
           <Route path="/contact" element={<ContactPage />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/refund-policy" element={<RefundPolicyPage />} />
+          <Route path="/teacher-agreement" element={<TeacherAgreementPage />} />
+          <Route path="/copyright-policy" element={<CopyrightPolicyPage />} />
+          <Route path="/institutional" element={<InstitutionalPage />} />
 
           <Route
             path="/login"

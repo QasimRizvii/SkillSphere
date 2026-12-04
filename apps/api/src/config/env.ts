@@ -104,6 +104,21 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
       .join("; ");
     throw new Error(`Invalid environment configuration: ${formatted}`);
   }
+
+  const corsList = parsed.data.CORS_ORIGINS.split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  if (corsList.some((origin) => origin === "*")) {
+    throw new Error(
+      "Invalid environment configuration: CORS_ORIGINS cannot contain wildcard '*' when credentials are enabled",
+    );
+  }
+  if (parsed.data.NODE_ENV === "production" && corsList.length === 0) {
+    throw new Error(
+      "Invalid environment configuration: CORS_ORIGINS must specify at least one explicit origin in production",
+    );
+  }
+
   return parsed.data;
 }
 

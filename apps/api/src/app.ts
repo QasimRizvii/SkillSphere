@@ -4,7 +4,7 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import express, { type Express, type RequestHandler } from "express";
 import helmet from "helmet";
-import { corsOptions } from "./config/cors.js";
+import { corsOptions, parseCorsOrigins } from "./config/cors.js";
 import { env } from "./config/env.js";
 import {
   ConfigurableLiveRoomProvider,
@@ -18,6 +18,7 @@ import { errorHandler } from "./middleware/errorHandler.js";
 import { notFoundHandler } from "./middleware/notFound.js";
 import { apiRateLimiter } from "./middleware/rateLimiter.js";
 import { attachRequestId, requestLogger } from "./middleware/requestLogger.js";
+import { sanitizeMongoInput } from "./middleware/sanitizeInput.js";
 import { type IAiServiceClient, HttpAiServiceClient } from "./modules/ai/ai.client.js";
 import { type IAiRepository, MongoAiRepository } from "./modules/ai/ai.repository.js";
 import {
@@ -85,7 +86,31 @@ export function createAppWithRealtime(options: CreateAppOptions = {}): {
 
   app.use(attachRequestId);
   app.use(requestLogger);
-  app.use(helmet());
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          baseUri: ["'self'"],
+          objectSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+          imgSrc: ["'self'", "data:", "blob:"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          connectSrc: ["'self'", env.WEB_URL, env.API_URL, ...parseCorsOrigins(env.CORS_ORIGINS)],
+          formAction: ["'self'"],
+          upgradeInsecureRequests: env.NODE_ENV === "production" ? [] : null,
+        },
+      },
+      strictTransportSecurity:
+        env.NODE_ENV === "production"
+          ? { maxAge: 31_536_000, includeSubDomains: true, preload: false }
+          : false,
+      referrerPolicy: { policy: "strict-origin-when-cross-origin" },
+      xContentTypeOptions: true,
+      xFrameOptions: { action: "deny" },
+    }),
+  );
   app.use(cors(corsOptions));
   app.use(cookieParser());
   app.use(
@@ -97,6 +122,7 @@ export function createAppWithRealtime(options: CreateAppOptions = {}): {
     }),
   );
   app.use(express.urlencoded({ extended: true, limit: env.BODY_LIMIT }));
+  app.use(sanitizeMongoInput);
   app.use(API_V1_PREFIX, apiRateLimiter);
 
   const authRepository = options.authRepository ?? new MongoAuthRepository();

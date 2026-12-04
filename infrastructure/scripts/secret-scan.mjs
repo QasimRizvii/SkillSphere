@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -11,6 +12,20 @@ const IGNORE_DIRS = new Set([
   "build",
   "__pycache__",
   ".pytest_cache",
+  "playwright-report",
+  "test-results",
+]);
+
+const BINARY_EXTENSIONS = new Set([
+  ".png",
+  ".ico",
+  ".lock",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".pdf",
+  ".woff",
+  ".woff2",
 ]);
 
 const SECRET_PATTERNS = [
@@ -20,26 +35,66 @@ const SECRET_PATTERNS = [
   { name: "OpenAI-style key", regex: /\bsk-[A-Za-z0-9]{20,}\b/ },
 ];
 
+function getTrackedFileSet() {
+  try {
+    const out = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" });
+    return new Set(
+      out
+        .split("\0")
+        .filter(Boolean)
+        .map((item) => item.replaceAll("\\", "/")),
+    );
+  } catch {
+    return null;
+  }
+}
+
+const trackedFiles = getTrackedFileSet();
 const findings = [];
+const skippedLocalEnvFiles = [];
+
+function isEnvTemplateLine(line) {
+  return (
+    line.includes("<username>:<password>") || line.includes("=<") || /=replace_with_/i.test(line)
+  );
+}
 
 function walk(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (IGNORE_DIRS.has(entry.name)) continue;
     const fullPath = path.join(dir, entry.name);
+    const relPath = path.relative(ROOT, fullPath).replaceAll("\\", "/");
+
     if (entry.isDirectory()) {
       walk(fullPath);
-    } else if (entry.isFile()) {
-      if (
-        entry.name.endsWith(".png") ||
-        entry.name.endsWith(".ico") ||
-        entry.name.endsWith(".lock")
-      ) {
+      continue;
+    }
+
+    if (!entry.isFile()) continue;
+
+    if (BINARY_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+      continue;
+    }
+
+    const isLocalEnvFile =
+      entry.name === ".env" || (/^\.env\..+/.test(entry.name) && entry.name !== ".env.example");
+    if (isLocalEnvFile && trackedFiles !== null && !trackedFiles.has(relPath)) {
+      skippedLocalEnvFiles.push(relPath);
+      continue;
+    }
+
+    const content = fs.readFileSync(fullPath, "utf8");
+    const lines = content.split(/\r?\n/);
+
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index] ?? "";
+      if (entry.name === ".env.example" && isEnvTemplateLine(line)) {
         continue;
       }
-      const content = fs.readFileSync(fullPath, "utf8");
+
       for (const pattern of SECRET_PATTERNS) {
-        if (pattern.regex.test(content)) {
-          findings.push(`${pattern.name} matched in ${path.relative(ROOT, fullPath)}`);
+        if (pattern.regex.test(line)) {
+          findings.push(`${pattern.name} matched in ${relPath}:${index + 1}`);
         }
       }
     }
@@ -47,6 +102,12 @@ function walk(dir) {
 }
 
 walk(ROOT);
+
+if (skippedLocalEnvFiles.length > 0) {
+  console.log(
+    `[secret-scan] Skipped untracked gitignored local env file(s): ${skippedLocalEnvFiles.join(", ")}`,
+  );
+}
 
 if (findings.length > 0) {
   console.error("Potential secrets detected:");

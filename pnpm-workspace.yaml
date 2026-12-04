@@ -7,3 +7,6 @@ allowBuilds:
   argon2: true
   esbuild: true
   "@tailwindcss/oxide": true
+
+overrides:
+  ws: ">=8.23.1"
