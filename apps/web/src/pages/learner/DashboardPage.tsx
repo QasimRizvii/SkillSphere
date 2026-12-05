@@ -4,6 +4,7 @@ import {
   Award,
   BookOpen,
   CheckCircle2,
+  Download,
   MailWarning,
   PlayCircle,
   Shield,
@@ -16,7 +17,11 @@ import { Card, CardContent } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { resendVerificationEmail } from "@/services/authService";
-import { listMyCertificates, listMyEnrollments } from "@/services/learningService";
+import {
+  downloadCertificatePdf,
+  listMyCertificates,
+  listMyEnrollments,
+} from "@/services/learningService";
 import { useAuthStore } from "@/store/authStore";
 
 type DashboardTab = "in_progress" | "completed" | "certificates";
@@ -234,8 +239,21 @@ export function DashboardPage() {
                             <Badge tone="blue">{item.progressPercent}%</Badge>
                           </div>
                           <p className="mt-1 text-xs text-text-secondary">
-                            {item.completedLessonsCount} / {item.totalLessonsSnapshot} lessons
-                            completed
+                            {item.completedRequiredLessonsCount ?? item.completedLessonsCount} /{" "}
+                            {item.requiredLessonsCount ?? item.totalLessonsSnapshot} required
+                            lessons
+                            {" • "}
+                            {item.remainingRequiredLessonsCount ??
+                              Math.max(
+                                0,
+                                (item.requiredLessonsCount ?? item.totalLessonsSnapshot) -
+                                  (item.completedRequiredLessonsCount ??
+                                    item.completedLessonsCount),
+                              )}{" "}
+                            remaining
+                            {item.totalModulesCount !== undefined
+                              ? ` • ${item.completedModulesCount ?? 0}/${item.totalModulesCount} modules`
+                              : ""}
                           </p>
                           <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-surface-muted">
                             <div
@@ -279,15 +297,26 @@ export function DashboardPage() {
                             Completed • 100% ({item.totalLessonsSnapshot} lessons)
                           </p>
                         </div>
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2">
                           {item.certificateNumber ? (
-                            <LinkButton
-                              to={`/certificates/${item.certificateNumber}`}
-                              variant="outline"
-                              size="sm"
-                            >
-                              Certificate
-                            </LinkButton>
+                            <>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => void downloadCertificatePdf(item.certificateNumber!)}
+                              >
+                                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                PDF
+                              </Button>
+                              <LinkButton
+                                to={`/certificates/${item.certificateNumber}`}
+                                variant="outline"
+                                size="sm"
+                              >
+                                Verify
+                              </LinkButton>
+                            </>
                           ) : null}
                           <LinkButton
                             to={`/learn/${item.courseSlug ?? item.courseId}`}
@@ -328,13 +357,26 @@ export function DashboardPage() {
                             {new Date(cert.issuedAt).toLocaleDateString()}
                           </p>
                         </div>
-                        <LinkButton
-                          to={`/certificates/${cert.certificateNumber}`}
-                          variant="outline"
-                          size="sm"
-                        >
-                          Verify / Print
-                        </LinkButton>
+                        <div className="flex flex-wrap gap-2">
+                          {cert.isValid ? (
+                            <Button
+                              type="button"
+                              variant="primary"
+                              size="sm"
+                              onClick={() => void downloadCertificatePdf(cert.certificateNumber)}
+                            >
+                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                              Download PDF
+                            </Button>
+                          ) : null}
+                          <LinkButton
+                            to={`/certificates/${cert.certificateNumber}`}
+                            variant="outline"
+                            size="sm"
+                          >
+                            Verify / Print
+                          </LinkButton>
+                        </div>
                       </div>
                     ))}
                   </div>

@@ -16,6 +16,14 @@ export interface EnrollmentDto {
   progressPercent: number;
   completedLessonsCount: number;
   totalLessonsSnapshot: number;
+  requiredLessonsCount?: number;
+  completedRequiredLessonsCount?: number;
+  remainingRequiredLessonsCount?: number;
+  completedModulesCount?: number;
+  totalModulesCount?: number;
+  mandatoryQuizzesCount?: number;
+  passedMandatoryQuizzesCount?: number;
+  certificateEligible?: boolean;
   completedAt: string | null;
   certificateId: string | null;
   certificateNumber?: string | null;

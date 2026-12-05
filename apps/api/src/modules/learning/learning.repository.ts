@@ -39,6 +39,14 @@ export interface StoredEnrollmentRecord {
   progressPercent: number;
   completedLessonsCount: number;
   totalLessonsSnapshot: number;
+  requiredLessonsCount?: number;
+  completedRequiredLessonsCount?: number;
+  remainingRequiredLessonsCount?: number;
+  completedModulesCount?: number;
+  totalModulesCount?: number;
+  mandatoryQuizzesCount?: number;
+  passedMandatoryQuizzesCount?: number;
+  certificateEligible?: boolean;
   completedAt: Date | null;
   certificateId: string | null;
   certificateNumber?: string | null;
@@ -114,6 +122,30 @@ export function toEnrollmentDto(record: StoredEnrollmentRecord): EnrollmentDto {
     progressPercent: record.progressPercent,
     completedLessonsCount: record.completedLessonsCount,
     totalLessonsSnapshot: record.totalLessonsSnapshot,
+    ...(record.requiredLessonsCount !== undefined
+      ? { requiredLessonsCount: record.requiredLessonsCount }
+      : {}),
+    ...(record.completedRequiredLessonsCount !== undefined
+      ? { completedRequiredLessonsCount: record.completedRequiredLessonsCount }
+      : {}),
+    ...(record.remainingRequiredLessonsCount !== undefined
+      ? { remainingRequiredLessonsCount: record.remainingRequiredLessonsCount }
+      : {}),
+    ...(record.completedModulesCount !== undefined
+      ? { completedModulesCount: record.completedModulesCount }
+      : {}),
+    ...(record.totalModulesCount !== undefined
+      ? { totalModulesCount: record.totalModulesCount }
+      : {}),
+    ...(record.mandatoryQuizzesCount !== undefined
+      ? { mandatoryQuizzesCount: record.mandatoryQuizzesCount }
+      : {}),
+    ...(record.passedMandatoryQuizzesCount !== undefined
+      ? { passedMandatoryQuizzesCount: record.passedMandatoryQuizzesCount }
+      : {}),
+    ...(record.certificateEligible !== undefined
+      ? { certificateEligible: record.certificateEligible }
+      : {}),
     completedAt: record.completedAt ? record.completedAt.toISOString() : null,
     certificateId: record.certificateId,
     ...(record.certificateNumber !== undefined
@@ -279,6 +311,15 @@ export interface ILearningRepository {
   findCertificateByEnrollmentId(enrollmentId: string): Promise<StoredCertificateRecord | null>;
   findCertificateByNumber(certificateNumber: string): Promise<StoredCertificateRecord | null>;
   listUserCertificates(userId: string): Promise<StoredCertificateRecord[]>;
+  revokeCertificatesForCourseUser(userId: string, courseId: string): Promise<void>;
+  setCertificateValidity(
+    certificateId: string,
+    isValid: boolean,
+  ): Promise<StoredCertificateRecord | null>;
+  listAllCertificatesAdmin(query?: {
+    q?: string;
+    limit?: number;
+  }): Promise<StoredCertificateRecord[]>;
   createCertificate(input: {
     certificateNumber: string;
     userId: string;
@@ -791,6 +832,72 @@ export class MongoLearningRepository implements ILearningRepository {
       isValid: created.isValid,
     };
   }
+
+  public async revokeCertificatesForCourseUser(userId: string, courseId: string): Promise<void> {
+    if (!isObjectIdString(userId) || !isObjectIdString(courseId)) return;
+    await CertificateModel.updateMany(
+      { userId, courseId, isValid: true },
+      { $set: { isValid: false } },
+    );
+  }
+
+  public async setCertificateValidity(
+    certificateId: string,
+    isValid: boolean,
+  ): Promise<StoredCertificateRecord | null> {
+    if (!isObjectIdString(certificateId)) return null;
+    const updated = await CertificateModel.findByIdAndUpdate(
+      certificateId,
+      { $set: { isValid } },
+      { new: true },
+    ).lean();
+    if (!updated) return null;
+    const course = await this.courseRepo.findCourseById(updated.courseId.toString());
+    return {
+      id: updated._id.toString(),
+      certificateNumber: updated.certificateNumber,
+      userId: updated.userId.toString(),
+      courseId: updated.courseId.toString(),
+      ...(course ? { courseSlug: course.slug } : {}),
+      enrollmentId: updated.enrollmentId.toString(),
+      learnerNameSnapshot: updated.learnerNameSnapshot,
+      courseTitleSnapshot: updated.courseTitleSnapshot,
+      instructorNameSnapshot: updated.instructorNameSnapshot,
+      issuedAt: updated.issuedAt,
+      isValid: updated.isValid,
+    };
+  }
+
+  public async listAllCertificatesAdmin(
+    query: { q?: string; limit?: number } = {},
+  ): Promise<StoredCertificateRecord[]> {
+    const q = query.q?.trim();
+    const filter = q
+      ? {
+          $or: [
+            { certificateNumber: { $regex: q, $options: "i" } },
+            { learnerNameSnapshot: { $regex: q, $options: "i" } },
+            { courseTitleSnapshot: { $regex: q, $options: "i" } },
+          ],
+        }
+      : {};
+    const docs = await CertificateModel.find(filter)
+      .sort({ issuedAt: -1 })
+      .limit(query.limit ?? 100)
+      .lean();
+    return docs.map((doc) => ({
+      id: doc._id.toString(),
+      certificateNumber: doc.certificateNumber,
+      userId: doc.userId.toString(),
+      courseId: doc.courseId.toString(),
+      enrollmentId: doc.enrollmentId.toString(),
+      learnerNameSnapshot: doc.learnerNameSnapshot,
+      courseTitleSnapshot: doc.courseTitleSnapshot,
+      instructorNameSnapshot: doc.instructorNameSnapshot,
+      issuedAt: doc.issuedAt,
+      isValid: doc.isValid,
+    }));
+  }
 }
 
 export class InMemoryLearningRepository implements ILearningRepository {
@@ -1144,5 +1251,40 @@ export class InMemoryLearningRepository implements ILearningRepository {
     this.certificates.set(record.id, record);
     const course = await this.courseRepo.findCourseById(input.courseId);
     return { ...record, ...(course ? { courseSlug: course.slug } : {}) };
+  }
+
+  public async revokeCertificatesForCourseUser(userId: string, courseId: string): Promise<void> {
+    for (const cert of this.certificates.values()) {
+      if (cert.userId === userId && cert.courseId === courseId && cert.isValid) {
+        cert.isValid = false;
+      }
+    }
+  }
+
+  public async setCertificateValidity(
+    certificateId: string,
+    isValid: boolean,
+  ): Promise<StoredCertificateRecord | null> {
+    const cert = this.certificates.get(certificateId);
+    if (!cert) return null;
+    cert.isValid = isValid;
+    return { ...cert };
+  }
+
+  public async listAllCertificatesAdmin(
+    query: { q?: string; limit?: number } = {},
+  ): Promise<StoredCertificateRecord[]> {
+    const q = query.q?.trim().toLowerCase() ?? "";
+    return [...this.certificates.values()]
+      .filter((c) =>
+        q
+          ? c.certificateNumber.toLowerCase().includes(q) ||
+            c.learnerNameSnapshot.toLowerCase().includes(q) ||
+            c.courseTitleSnapshot.toLowerCase().includes(q)
+          : true,
+      )
+      .sort((a, b) => b.issuedAt.getTime() - a.issuedAt.getTime())
+      .slice(0, query.limit ?? 100)
+      .map((c) => ({ ...c }));
   }
 }

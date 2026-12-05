@@ -29,6 +29,14 @@ export class AuthController {
 
   public login = async (req: Request, res: Response): Promise<void> => {
     const result = await this.authService.login(req.body, extractMetadata(req));
+    if ("mfaRequired" in result) {
+      sendSuccess(res, {
+        statusCode: 200,
+        message: result.message,
+        data: result,
+      });
+      return;
+    }
     setRefreshTokenCookie(res, result.refreshToken, result.refreshExpiresAt);
     sendSuccess(res, {
       statusCode: 200,
@@ -143,6 +151,37 @@ export class AuthController {
       statusCode: 200,
       message: "Password updated successfully. Please sign in with your new password.",
       data: { reset: true },
+    });
+  };
+
+  public setupMfa = async (req: Request, res: Response): Promise<void> => {
+    const setup = await this.authService.setupMfa(req.auth!.userId);
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "Authenticator setup initiated",
+      data: setup,
+    });
+  };
+
+  public enableMfa = async (req: Request, res: Response): Promise<void> => {
+    const payload = await this.authService.enableMfa(req.auth!.userId, req.body.code);
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "Two-factor authentication enabled",
+      data: payload,
+    });
+  };
+
+  public disableMfa = async (req: Request, res: Response): Promise<void> => {
+    const user = await this.authService.disableMfa(
+      req.auth!.userId,
+      req.body.currentPassword,
+      req.body.code,
+    );
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "Two-factor authentication disabled",
+      data: { user },
     });
   };
 }

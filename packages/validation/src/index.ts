@@ -5,4 +5,5 @@ export * from "./common.js";
 export * from "./community.js";
 export * from "./course.js";
 export * from "./learning.js";
+export * from "./owner.js";
 export * from "./teacher.js";

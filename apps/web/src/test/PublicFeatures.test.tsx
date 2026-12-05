@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "@/routes/AppRouter";
 import * as courseService from "@/services/courseService";
+import * as ownerService from "@/services/ownerService";
 import { useAuthStore } from "@/store/authStore";
 
 function renderAt(path: string) {
@@ -148,11 +149,24 @@ describe("SkillSphere M1 Interactive Features", () => {
     expect(firstTrigger).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("validates Contact form fields and displays preview confirmation", async () => {
+  it("validates Contact form fields and persists submitted inquiries", async () => {
     const user = userEvent.setup();
+    const contactSpy = vi.spyOn(ownerService, "submitContactForm").mockResolvedValue({
+      id: "contact-1",
+      fullName: "Amina Rahman",
+      email: "amina@example.com",
+      category: "general",
+      subject: "GENERAL Support Inquiry",
+      message: "Interested in launching an engineering cohort on SkillSphere.",
+      status: "open",
+      resolutionNotes: "",
+      resolvedBy: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
     renderAt("/contact");
 
-    const submitButton = await screen.findByRole("button", { name: /Validate Inquiry/i });
+    const submitButton = await screen.findByRole("button", { name: /Send Inquiry/i });
     await user.click(submitButton);
     expect(screen.getAllByRole("alert").length).toBeGreaterThanOrEqual(3);
 
@@ -163,8 +177,8 @@ describe("SkillSphere M1 Interactive Features", () => {
       "Interested in launching an engineering cohort on SkillSphere.",
     );
 
-    await user.click(screen.getByRole("button", { name: /Validate Inquiry/i }));
-    expect(screen.getByText(/Preview Check Passed \(Not Sent\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/No message was sent or stored/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Send Inquiry/i }));
+    expect(contactSpy).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Message Received/i)).toBeInTheDocument();
   });
 });

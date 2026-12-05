@@ -156,11 +156,20 @@ Note: `users` also stores `subscriptionTier: "free" | "pro"` (default `"free"`) 
 - **`payouts` (`apps/api/src/database/models/payout.model.ts`):** `teacherId`, `amount`, `currency`, `status`, `payoutMethodSummary`, `payoutReference`, `processedBy`, `notes`, `paidAt`. Index: `{ teacherId: 1, createdAt: -1 }`.
 - **`institutionalInquiries` (`apps/api/src/database/models/institutionalInquiry.model.ts`):** `organizationName`, `contactName`, `contactEmail`, `seatCount`, `notes`, `status`.
 
-## 4. Planned Collection Architecture (M9+)
+## 4. Owner Control Center, CMS & Operations Collections (M9)
 
-All M0–M8 operational collections are implemented. Production migration, backup, and observability configuration is scoped to M9.
+- **`platformSettings` (`apps/api/src/database/models/platformSettings.model.ts`):** Singleton (`key: "default"`) storing non-secret branding (`siteName`, `tagline`, `supportEmail`), operational gates (`maintenanceMode`, `maintenanceMessage`, `allowRegistration`, `allowTeacherApplications`), and dynamic AI limits (`freeDailyAiLimit`, `proDailyAiLimit`).
+- **`platformContent` (`apps/api/src/database/models/platformContent.model.ts`):** Singleton (`key: "default"`) storing `draft` and `published` CMS structures (hero content, notice banner, pricing note, footer tagline, FAQs) plus `publishedAt`.
+- **`contactSubmissions` (`apps/api/src/database/models/contactSubmission.model.ts`):** Persists public `/contact` support submissions (`fullName`, `email`, `category`, `subject`, `message`, `status`, `resolutionNotes`, `resolvedBy`).
 
-## 5. Indexing & Consistency Strategy
+## 5. Migrations, Backups & Rollback Procedures
+
+- **Non-Destructive Migration:** `pnpm --filter @skillsphere/api db:migrate` runs [`migrate.ts`](../apps/api/src/scripts/migrate.ts), backfilling `mfaEnabled`, `certificateSettings`, and `isMandatory` defaults on legacy documents, initializing singleton settings/CMS records, and syncing Mongoose indexes without dropping existing data.
+- **Owner Bootstrap CLI:** Set `OWNER_BOOTSTRAP_EMAIL`, `OWNER_BOOTSTRAP_PASSWORD`, and `OWNER_BOOTSTRAP_NAME` in the environment and run `pnpm --filter @skillsphere/api bootstrap:owner` to securely create or promote the Platform Owner account (never hardcoded in source).
+- **Backup Before Release:** Run `MONGODB_URI=... node infrastructure/scripts/backup-db.mjs` to dump every collection into timestamped JSON snapshots plus `manifest.json` under `infrastructure/backups/`.
+- **Rollback / Restore:** Run `MONGODB_URI=... node infrastructure/scripts/restore-db.mjs <backupDir>` (upsert missing documents non-destructively) or add `--replace` to restore a collection snapshot cleanly during incident recovery.
+
+## 6. Indexing & Consistency Strategy
 
 - **Unique Indexes:** `users.email`, `sessions.refreshTokenHash`, `authTokens.tokenHash`, `courses.slug`, `certificates.certificateNumber`, `payments.invoiceNumber`, `payments.providerOrderId`, `payments.providerPaymentId`, `subscriptions.userId`, compound unique `(courseId, userId)` on `reviews`, and compound unique `(userId, courseId)` on `enrollments`.
 - **TTL Indexes:** `sessions.expiresAt` and `authTokens.expiresAt` automatically expire stale session and verification/reset documents.

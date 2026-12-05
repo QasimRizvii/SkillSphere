@@ -51,6 +51,7 @@ const COURSE_STATUS_TONE: Record<CourseStatus, "neutral" | "blue" | "teal" | "am
   published: "teal",
   rejected: "amber",
   suspended: "violet",
+  archived: "neutral",
 };
 
 export function TeacherDashboardPage() {

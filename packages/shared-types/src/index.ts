@@ -6,5 +6,6 @@ export * from "./community.js";
 export * from "./course.js";
 export * from "./health.js";
 export * from "./learning.js";
+export * from "./owner.js";
 export * from "./pagination.js";
 export * from "./teacher.js";

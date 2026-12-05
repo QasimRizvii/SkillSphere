@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import type { AccountCapability } from "@skillsphere/shared-types";
+import {
+  isOwnerAdminRole,
+  isPrivilegedAdminRole,
+  type AccountCapability,
+} from "@skillsphere/shared-types";
 import { ShieldAlert } from "lucide-react";
 import { LinkButton } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Container";
@@ -11,12 +15,14 @@ interface ProtectedRouteProps {
   children: ReactNode;
   requiredCapability?: AccountCapability;
   requireAdmin?: boolean;
+  requireOwner?: boolean;
 }
 
 export function ProtectedRoute({
   children,
   requiredCapability,
   requireAdmin = false,
+  requireOwner = false,
 }: ProtectedRouteProps) {
   const location = useLocation();
   const user = useAuthStore((state) => state.user);
@@ -32,10 +38,10 @@ export function ProtectedRoute({
   }
 
   const missingCapability = requiredCapability && !user.capabilities[requiredCapability];
-  const missingAdmin =
-    requireAdmin && user.adminRole !== "admin" && user.adminRole !== "super_admin";
+  const missingAdmin = requireAdmin && !isPrivilegedAdminRole(user.adminRole);
+  const missingOwner = requireOwner && !isOwnerAdminRole(user.adminRole);
 
-  if (missingCapability || missingAdmin) {
+  if (missingCapability || missingAdmin || missingOwner) {
     return (
       <Container className="flex min-h-[60vh] max-w-lg flex-col items-center justify-center py-16 text-center">
         <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-red-50 text-red-600">

@@ -7,6 +7,7 @@ import { Button, LinkButton } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Container";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { FAQ_ITEMS } from "@/data/faqs";
+import { usePlatformStore } from "@/store/platformStore";
 import type { FaqItem } from "@/types/app";
 import { cn } from "@/utils/cn";
 
@@ -20,12 +21,26 @@ const FAQ_CATEGORIES: Array<"All" | FaqItem["category"]> = [
 ];
 
 export function FaqPage() {
+  const cms = usePlatformStore((s) => s.cms);
   const [selectedCategory, setSelectedCategory] = useState<"All" | FaqItem["category"]>("All");
   const [query, setQuery] = useState("");
 
+  const mergedFaqs = useMemo(() => {
+    const existingQuestions = new Set(FAQ_ITEMS.map((item) => item.question.toLowerCase()));
+    const cmsItems: FaqItem[] = (cms?.faqItems ?? [])
+      .filter((item) => !existingQuestions.has(item.question.toLowerCase()))
+      .map((item, idx) => ({
+        id: `cms-faq-${idx}`,
+        question: item.question,
+        answer: item.answer,
+        category: "General",
+      }));
+    return [...FAQ_ITEMS, ...cmsItems];
+  }, [cms?.faqItems]);
+
   const filteredFaqs = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    return FAQ_ITEMS.filter((item) => {
+    return mergedFaqs.filter((item) => {
       if (selectedCategory !== "All" && item.category !== selectedCategory) {
         return false;
       }
@@ -35,7 +50,7 @@ export function FaqPage() {
         item.answer.toLowerCase().includes(normalized)
       );
     });
-  }, [selectedCategory, query]);
+  }, [mergedFaqs, selectedCategory, query]);
 
   return (
     <>

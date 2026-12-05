@@ -1,6 +1,8 @@
 import {
   forgotPasswordSchema,
   loginSchema,
+  mfaDisableSchema,
+  mfaVerifyCodeSchema,
   objectIdSchema,
   registerSchema,
   resendVerificationSchema,
@@ -34,6 +36,19 @@ export function createAuthRouter(options: {
   router.post("/logout-all", options.requireAuth, controller.logoutAll);
 
   router.get("/me", options.requireAuth, controller.me);
+  router.post("/mfa/setup", options.requireAuth, controller.setupMfa);
+  router.post(
+    "/mfa/enable",
+    options.requireAuth,
+    validateRequest({ body: mfaVerifyCodeSchema }),
+    controller.enableMfa,
+  );
+  router.post(
+    "/mfa/disable",
+    options.requireAuth,
+    validateRequest({ body: mfaDisableSchema }),
+    controller.disableMfa,
+  );
   router.get("/sessions", options.requireAuth, controller.listSessions);
   router.delete(
     "/sessions/:sessionId",

@@ -52,9 +52,29 @@ export class LearningController {
     }
 
     const media = await this.learningService.getLessonMedia(courseId, lessonId, req.auth?.userId);
+    const totalLength = media.buffer.length;
     res.setHeader("Content-Type", media.mimeType);
+    res.setHeader("Accept-Ranges", "bytes");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cache-Control", "private, no-store");
+
+    const rangeHeader = req.header("range");
+    if (rangeHeader && rangeHeader.startsWith("bytes=") && totalLength > 0) {
+      const [startStr, endStr] = rangeHeader.slice("bytes=".length).split("-");
+      const start = Math.max(0, Number.parseInt(startStr ?? "0", 10) || 0);
+      const end = endStr
+        ? Math.min(totalLength - 1, Number.parseInt(endStr, 10) || totalLength - 1)
+        : totalLength - 1;
+      if (start <= end && start < totalLength) {
+        const chunk = media.buffer.subarray(start, end + 1);
+        res.setHeader("Content-Range", `bytes ${start}-${end}/${totalLength}`);
+        res.setHeader("Content-Length", String(chunk.length));
+        res.status(206).send(chunk);
+        return;
+      }
+    }
+
+    res.setHeader("Content-Length", String(totalLength));
     res.status(200).send(media.buffer);
   };
 
@@ -192,5 +212,19 @@ export class LearningController {
       message: "Certificate verified",
       data: { certificate },
     });
+  };
+
+  public downloadCertificatePdf = async (req: Request, res: Response): Promise<void> => {
+    const certificateNumber = String(req.params.certificateNumber ?? "").trim();
+    if (!certificateNumber) {
+      throw new AppError("Certificate number is required", 400, "VALIDATION_ERROR");
+    }
+
+    const pdf = await this.learningService.getCertificatePdf(certificateNumber);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${pdf.filename}"`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "private, no-store");
+    res.status(200).send(pdf.buffer);
   };
 }

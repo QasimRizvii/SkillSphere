@@ -1,3 +1,4 @@
+import { isPrivilegedAdminRole } from "@skillsphere/shared-types";
 import {
   cancelSubscriptionSchema,
   createCheckoutOrderSchema,
@@ -94,7 +95,7 @@ export class BillingController {
   public getPaymentInvoice = async (req: Request, res: Response): Promise<void> => {
     const paymentId = String(req.params.paymentId ?? "").trim();
     if (!paymentId) throw new AppError("Payment ID is required", 400, "VALIDATION_ERROR");
-    const isAdmin = req.auth!.adminRole === "admin" || req.auth!.adminRole === "super_admin";
+    const isAdmin = isPrivilegedAdminRole(req.auth!.adminRole);
     const invoice = await this.billingService.getPaymentInvoice(
       req.auth!.userId,
       isAdmin,

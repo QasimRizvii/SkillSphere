@@ -2,6 +2,7 @@ import type {
   ApiResponse,
   AuthSessionDto,
   AuthSessionPayload,
+  MfaSetupPayload,
   PublicUserDto,
   VerificationStatusPayload,
 } from "@skillsphere/shared-types";
@@ -14,6 +15,9 @@ export const AUTH_ENDPOINTS = {
   logout: `${API_V1_PREFIX}/auth/logout`,
   logoutAll: `${API_V1_PREFIX}/auth/logout-all`,
   me: `${API_V1_PREFIX}/auth/me`,
+  mfaSetup: `${API_V1_PREFIX}/auth/mfa/setup`,
+  mfaEnable: `${API_V1_PREFIX}/auth/mfa/enable`,
+  mfaDisable: `${API_V1_PREFIX}/auth/mfa/disable`,
   verifyEmail: `${API_V1_PREFIX}/auth/verify-email`,
   resendVerification: `${API_V1_PREFIX}/auth/resend-verification`,
   forgotPassword: `${API_V1_PREFIX}/auth/forgot-password`,
@@ -29,6 +33,7 @@ export const USER_ENDPOINTS = {
 } as const;
 
 export type AuthSessionApiResponse = ApiResponse<AuthSessionPayload>;
+export type MfaSetupApiResponse = ApiResponse<MfaSetupPayload>;
 export type UserProfileApiResponse = ApiResponse<{ user: PublicUserDto }>;
 export type SessionsListApiResponse = ApiResponse<{ sessions: AuthSessionDto[] }>;
 export type VerificationApiResponse = ApiResponse<VerificationStatusPayload>;

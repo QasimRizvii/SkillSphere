@@ -1,7 +1,12 @@
-import type { AccountCapability } from "@skillsphere/shared-types";
+import {
+  type AccountCapability,
+  isOwnerAdminRole,
+  isPrivilegedAdminRole,
+} from "@skillsphere/shared-types";
 import type { NextFunction, Request, Response } from "express";
 import type { IAuthRepository } from "../modules/auth/auth.repository.js";
 import { AppError } from "../utils/appError.js";
+import { recordAuditEvent } from "../utils/securityAudit.js";
 import { verifyAccessToken } from "../utils/tokens.js";
 
 async function resolveBearerAuth(authRepo: IAuthRepository, req: Request) {
@@ -99,8 +104,44 @@ export function requireAdmin() {
       return;
     }
 
-    if (req.auth.adminRole !== "admin" && req.auth.adminRole !== "super_admin") {
+    if (!isPrivilegedAdminRole(req.auth.adminRole)) {
+      void recordAuditEvent({
+        actorId: req.auth.userId,
+        actorRole: req.auth.adminRole,
+        action: "security.unauthorized_admin_attempt",
+        targetType: "route",
+        targetId: `${req.method} ${req.originalUrl}`,
+        status: "denied",
+        ipAddress: req.ip ?? null,
+        userAgent: req.header("user-agent") ?? null,
+      });
       next(new AppError("Administrator privileges required", 403, "ADMIN_REQUIRED"));
+      return;
+    }
+
+    next();
+  };
+}
+
+export function requireOwner() {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.auth) {
+      next(new AppError("Authentication required", 401, "UNAUTHORIZED"));
+      return;
+    }
+
+    if (!isOwnerAdminRole(req.auth.adminRole)) {
+      void recordAuditEvent({
+        actorId: req.auth.userId,
+        actorRole: req.auth.adminRole,
+        action: "security.unauthorized_owner_attempt",
+        targetType: "route",
+        targetId: `${req.method} ${req.originalUrl}`,
+        status: "denied",
+        ipAddress: req.ip ?? null,
+        userAgent: req.header("user-agent") ?? null,
+      });
+      next(new AppError("Platform Owner privileges required", 403, "OWNER_REQUIRED"));
       return;
     }
 

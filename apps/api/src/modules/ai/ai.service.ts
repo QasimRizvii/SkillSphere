@@ -1,3 +1,4 @@
+import type { PlatformSettingsDto } from "@skillsphere/shared-types";
 import type {
   AiAssessmentAssistDto,
   AiFeatureType,
@@ -117,6 +118,7 @@ function buildCourseContextPayload(
 
 export class AiService {
   private readonly cache = new Map<string, CacheEntry<unknown>>();
+  private platformSettingsProvider?: () => Promise<PlatformSettingsDto>;
 
   constructor(
     private readonly aiRepository: IAiRepository,
@@ -125,6 +127,10 @@ export class AiService {
     private readonly courseRepository: ICourseRepository,
     private readonly learningRepository: ILearningRepository,
   ) {}
+
+  public setPlatformSettingsProvider(provider: () => Promise<PlatformSettingsDto>): void {
+    this.platformSettingsProvider = provider;
+  }
 
   private getCached<T>(key: string): T | null {
     const entry = this.cache.get(key);
@@ -150,7 +156,16 @@ export class AiService {
     }
 
     const tier: AiPlanTier = user.subscriptionTier === "pro" ? "pro" : "free";
-    const policy = TIER_POLICIES[tier];
+    const basePolicy = TIER_POLICIES[tier];
+    const dynamicSettings = this.platformSettingsProvider
+      ? await this.platformSettingsProvider()
+      : null;
+    const dailyRequestLimit = dynamicSettings
+      ? tier === "pro"
+        ? dynamicSettings.proDailyAiLimit
+        : dynamicSettings.freeDailyAiLimit
+      : basePolicy.dailyRequestLimit;
+    const policy = { ...basePolicy, dailyRequestLimit };
     const { dayStart, monthStart } = getUtcBoundaries();
     const usage = await this.aiRepository.getQuotaUsage(userId, dayStart, monthStart);
 

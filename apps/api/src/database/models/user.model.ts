@@ -25,6 +25,10 @@ export interface UserDocument {
   timezone: string;
   preferredLanguage: string;
   avatarUrl: string | null;
+  mfaEnabled: boolean;
+  mfaSecretEncrypted: string | null;
+  mfaPendingSecretEncrypted: string | null;
+  mfaBackupCodesHash: string[];
   lastLoginAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -66,7 +70,7 @@ const userSchema = new Schema<UserDocument>(
     },
     adminRole: {
       type: String,
-      enum: ["none", "admin", "super_admin"],
+      enum: ["none", "admin", "owner", "super_admin"],
       default: "none",
       required: true,
     },
@@ -135,6 +139,26 @@ const userSchema = new Schema<UserDocument>(
       type: Date,
       default: null,
     },
+    mfaEnabled: {
+      type: Boolean,
+      default: false,
+      required: true,
+    },
+    mfaSecretEncrypted: {
+      type: String,
+      default: null,
+      select: false,
+    },
+    mfaPendingSecretEncrypted: {
+      type: String,
+      default: null,
+      select: false,
+    },
+    mfaBackupCodesHash: {
+      type: [String],
+      default: [],
+      select: false,
+    },
   },
   {
     collection: "users",
@@ -143,6 +167,9 @@ const userSchema = new Schema<UserDocument>(
       transform(_doc, ret) {
         const cleaned = { ...ret } as Record<string, unknown>;
         delete cleaned.passwordHash;
+        delete cleaned.mfaSecretEncrypted;
+        delete cleaned.mfaPendingSecretEncrypted;
+        delete cleaned.mfaBackupCodesHash;
         delete cleaned.failedLoginAttempts;
         delete cleaned.lockedUntil;
         delete cleaned.__v;

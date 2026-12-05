@@ -152,6 +152,11 @@ export interface IBillingRepository {
     seatCount: number;
     notes: string;
   }): Promise<InstitutionalInquiryDto>;
+  listAllInstitutionalInquiries(): Promise<InstitutionalInquiryDto[]>;
+  updateInstitutionalInquiryStatus(
+    id: string,
+    status: "new" | "contacted" | "closed",
+  ): Promise<InstitutionalInquiryDto | null>;
 }
 
 const DEFAULT_SETTINGS: StoredBillingSettingsRecord = {
@@ -658,6 +663,43 @@ export class MongoBillingRepository implements IBillingRepository {
       createdAt: doc.createdAt.toISOString(),
     };
   }
+
+  public async listAllInstitutionalInquiries(): Promise<InstitutionalInquiryDto[]> {
+    const docs = await InstitutionalInquiryModel.find({}).sort({ createdAt: -1 }).limit(100).lean();
+    return docs.map((doc) => ({
+      id: doc._id.toString(),
+      organizationName: doc.organizationName,
+      contactName: doc.contactName,
+      contactEmail: doc.contactEmail,
+      seatCount: doc.seatCount,
+      notes: doc.notes,
+      status: doc.status,
+      createdAt: doc.createdAt.toISOString(),
+    }));
+  }
+
+  public async updateInstitutionalInquiryStatus(
+    id: string,
+    status: "new" | "contacted" | "closed",
+  ): Promise<InstitutionalInquiryDto | null> {
+    if (!isObjectIdString(id)) return null;
+    const updated = await InstitutionalInquiryModel.findByIdAndUpdate(
+      id,
+      { $set: { status } },
+      { new: true },
+    ).lean();
+    if (!updated) return null;
+    return {
+      id: updated._id.toString(),
+      organizationName: updated.organizationName,
+      contactName: updated.contactName,
+      contactEmail: updated.contactEmail,
+      seatCount: updated.seatCount,
+      notes: updated.notes,
+      status: updated.status,
+      createdAt: updated.createdAt.toISOString(),
+    };
+  }
 }
 
 export class InMemoryBillingRepository implements IBillingRepository {
@@ -969,5 +1011,19 @@ export class InMemoryBillingRepository implements IBillingRepository {
     };
     this.inquiries.unshift(dto);
     return { ...dto };
+  }
+
+  public async listAllInstitutionalInquiries(): Promise<InstitutionalInquiryDto[]> {
+    return this.inquiries.map((i) => ({ ...i }));
+  }
+
+  public async updateInstitutionalInquiryStatus(
+    id: string,
+    status: "new" | "contacted" | "closed",
+  ): Promise<InstitutionalInquiryDto | null> {
+    const found = this.inquiries.find((i) => i.id === id);
+    if (!found) return null;
+    found.status = status;
+    return { ...found };
   }
 }

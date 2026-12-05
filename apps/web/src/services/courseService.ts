@@ -131,6 +131,24 @@ export async function uploadTeacherThumbnail(
   return response.data.data.course;
 }
 
+export async function uploadTeacherLessonMedia(
+  courseId: string,
+  lessonId: string,
+  file: File,
+): Promise<CourseDetailDto> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const response = await apiClient.post<CourseDetailApiResponse>(
+    `/teacher/courses/${courseId}/lessons/${lessonId}/media`,
+    formData,
+    { headers: { "Content-Type": "multipart/form-data" } },
+  );
+  if (!response.data.data?.course) {
+    throw new Error("Lesson media upload response was empty");
+  }
+  return response.data.data.course;
+}
+
 export async function submitTeacherCourse(courseId: string): Promise<CourseDetailDto> {
   const response = await apiClient.post<CourseDetailApiResponse>(
     `/teacher/courses/${courseId}/submit`,

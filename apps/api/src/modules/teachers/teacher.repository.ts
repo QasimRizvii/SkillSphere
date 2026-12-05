@@ -619,7 +619,7 @@ export class MongoTeacherRepository implements ITeacherRepository {
     });
     return {
       id: created._id.toString(),
-      actorId: created.actorId.toString(),
+      actorId: created.actorId?.toString() ?? "",
       action: created.action,
       targetType: created.targetType,
       targetId: created.targetId,
@@ -635,7 +635,7 @@ export class MongoTeacherRepository implements ITeacherRepository {
     const docs = await AuditLogModel.find({ targetType, targetId }).sort({ createdAt: -1 }).lean();
     return docs.map((doc) => ({
       id: doc._id.toString(),
-      actorId: doc.actorId.toString(),
+      actorId: doc.actorId?.toString() ?? "",
       action: doc.action,
       targetType: doc.targetType,
       targetId: doc.targetId,

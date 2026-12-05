@@ -10,6 +10,9 @@ import { Container } from "@/components/ui/Container";
 import { Input, Select, Textarea } from "@/components/ui/FormControls";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { BRAND } from "@/constants/brand";
+import { ApiClientError } from "@/services/apiClient";
+import { submitContactForm } from "@/services/ownerService";
+import { usePlatformStore } from "@/store/platformStore";
 
 const contactSchema = z.object({
   fullName: z.string().trim().min(2, "Please enter at least 2 characters for your name."),
@@ -24,7 +27,11 @@ const contactSchema = z.object({
 type ContactFormValues = z.infer<typeof contactSchema>;
 
 export function ContactPage() {
+  const settings = usePlatformStore((s) => s.settings);
+  const supportEmail = settings?.supportEmail || BRAND.supportEmail;
   const [submittedValues, setSubmittedValues] = useState<ContactFormValues | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const {
     register,
@@ -41,7 +48,8 @@ export function ContactPage() {
     },
   });
 
-  const onSubmit = (values: ContactFormValues) => {
+  const onSubmit = async (values: ContactFormValues) => {
+    setSubmitError(null);
     const parsed = contactSchema.safeParse(values);
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
@@ -52,7 +60,24 @@ export function ContactPage() {
       }
       return;
     }
-    setSubmittedValues(parsed.data);
+    setIsSubmitting(true);
+    try {
+      await submitContactForm({
+        fullName: parsed.data.fullName,
+        email: parsed.data.email,
+        category: parsed.data.inquiryType,
+        message: parsed.data.message,
+      });
+      setSubmittedValues(parsed.data);
+    } catch (err) {
+      setSubmitError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Unable to send your message right now. Please try again.",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -73,7 +98,9 @@ export function ContactPage() {
           />
 
           <div className="mt-6">
-            <DemoNoticeBanner message="Client-Side Validation Preview: This general inquiry form validates entries locally in your browser without sending automated emails. For direct inquiries email support@skillsphere-ai.example, or submit institutional seat quotes directly from the Pricing page." />
+            <DemoNoticeBanner
+              message={`Support Desk Active: Messages submitted here are saved directly to our support inbox. You can also email ${supportEmail}, or submit institutional seat quotes from Pricing.`}
+            />
           </div>
         </Container>
       </section>
@@ -91,10 +118,10 @@ export function ContactPage() {
                     <div>
                       <h2 className="text-base font-bold text-text-main">Direct Support Desk</h2>
                       <a
-                        href={`mailto:${BRAND.supportEmail}`}
+                        href={`mailto:${supportEmail}`}
                         className="mt-1 inline-block text-sm font-medium text-brand-primary hover:underline"
                       >
-                        {BRAND.supportEmail}
+                        {supportEmail}
                       </a>
                     </div>
                   </div>
@@ -139,19 +166,17 @@ export function ContactPage() {
                     <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-brand-accent/15 text-teal-700">
                       <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
                     </div>
-                    <h2 className="text-xl font-bold text-text-main">
-                      Preview Check Passed (Not Sent)
-                    </h2>
+                    <h2 className="text-xl font-bold text-text-main">Message Received</h2>
                     <p className="text-sm leading-relaxed text-text-secondary">
-                      Your <strong>{submittedValues.inquiryType}</strong> entry for{" "}
-                      <strong>{submittedValues.fullName}</strong> passed validation.{" "}
-                      <strong>No message was sent or stored</strong> from this general contact form.
-                      To reach our team directly, write to{" "}
+                      Your <strong>{submittedValues.inquiryType}</strong> inquiry for{" "}
+                      <strong>{submittedValues.fullName}</strong> has been saved to our support team
+                      queue. Expect a reply at your email within 1–2 business days, or write
+                      directly to{" "}
                       <a
-                        href={`mailto:${BRAND.supportEmail}`}
+                        href={`mailto:${supportEmail}`}
                         className="font-medium text-brand-primary hover:underline"
                       >
-                        {BRAND.supportEmail}
+                        {supportEmail}
                       </a>
                       .
                     </p>
@@ -162,7 +187,7 @@ export function ContactPage() {
                         reset();
                       }}
                     >
-                      Reset Preview Form
+                      Send Another Message
                     </Button>
                   </div>
                 ) : (
@@ -206,13 +231,20 @@ export function ContactPage() {
                       {...register("message")}
                     />
 
+                    {submitError ? (
+                      <div
+                        role="alert"
+                        className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+                      >
+                        {submitError}
+                      </div>
+                    ) : null}
+
                     <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-                      <p className="text-xs text-text-secondary">
-                        Client-side validation preview · Direct email: {BRAND.supportEmail}
-                      </p>
-                      <Button type="submit" variant="primary">
+                      <p className="text-xs text-text-secondary">Direct email: {supportEmail}</p>
+                      <Button type="submit" variant="primary" disabled={isSubmitting}>
                         <Send className="h-4 w-4" aria-hidden="true" />
-                        Validate Inquiry
+                        {isSubmitting ? "Sending..." : "Send Inquiry"}
                       </Button>
                     </div>
                   </form>

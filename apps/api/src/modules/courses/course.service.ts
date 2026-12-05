@@ -23,10 +23,12 @@ import { AppError } from "../../utils/appError.js";
 import {
   type DocumentStorageProvider,
   inferThumbnailMimeType,
+  validateUploadedCourseMedia,
   validateUploadedCourseThumbnail,
 } from "../../utils/documentStorage.js";
 import type { IAuthRepository } from "../auth/auth.repository.js";
 import type { ITeacherRepository } from "../teachers/teacher.repository.js";
+import type { NotificationDispatcher } from "../../utils/notificationDispatcher.js";
 import {
   computeCurriculumMetrics,
   type ICourseRepository,
@@ -40,12 +42,18 @@ import {
 const EDITABLE_COURSE_STATUSES = new Set(["draft", "rejected"]);
 
 export class CourseService {
+  private notifications?: NotificationDispatcher;
+
   constructor(
     private readonly courseRepo: ICourseRepository,
     private readonly authRepo: IAuthRepository,
     private readonly teacherRepo: ITeacherRepository,
     private readonly mediaStorage: DocumentStorageProvider,
   ) {}
+
+  public setNotifications(notifications: NotificationDispatcher): void {
+    this.notifications = notifications;
+  }
 
   private async requireApprovedTeacher(userId: string) {
     const user = await this.authRepo.findUserById(userId);
@@ -342,6 +350,7 @@ export class CourseService {
             type: lesson.type,
             durationMinutes: lesson.durationMinutes,
             isFreePreview: lesson.isFreePreview,
+            isMandatory: lesson.isMandatory ?? true,
             mediaAssetKey: lesson.mediaAssetKey ?? null,
             order: lessonIdx,
           })),
@@ -412,6 +421,70 @@ export class CourseService {
     return toCourseDetailDto(updated, reviewSummary, { publicView: false });
   }
 
+  public async uploadTeacherLessonMedia(
+    courseId: string,
+    lessonId: string,
+    teacherId: string,
+    file: Express.Multer.File | undefined,
+  ): Promise<CourseDetailDto> {
+    await this.requireApprovedTeacher(teacherId);
+    const course = await this.requireOwnedCourse(courseId, teacherId);
+
+    if (!EDITABLE_COURSE_STATUSES.has(course.status)) {
+      throw new AppError(
+        `Lesson media cannot be changed while course status is '${course.status}'`,
+        409,
+        "COURSE_LOCKED",
+      );
+    }
+
+    let existingMediaKey: string | null = null;
+    let foundLesson = false;
+    for (const section of course.sections) {
+      const lesson = section.lessons.find((item) => item.lessonId === lessonId);
+      if (lesson) {
+        foundLesson = true;
+        existingMediaKey = lesson.mediaAssetKey;
+        break;
+      }
+    }
+
+    if (!foundLesson) {
+      throw new AppError("Lesson not found in course curriculum", 404, "LESSON_NOT_FOUND");
+    }
+
+    if (!file) {
+      throw new AppError("Lesson media file is required", 400, "FILE_REQUIRED");
+    }
+
+    const validated = validateUploadedCourseMedia(file);
+    const newStorageKey = await this.mediaStorage.saveDocument({
+      buffer: file.buffer,
+      extension: validated.extension,
+    });
+
+    const updated = await this.courseRepo.updateCourseLessonMediaKey(
+      courseId,
+      lessonId,
+      newStorageKey,
+    );
+    if (!updated) {
+      await this.mediaStorage.deleteDocument(newStorageKey);
+      throw new AppError("Course or lesson not found", 404, "LESSON_NOT_FOUND");
+    }
+
+    if (existingMediaKey && existingMediaKey !== newStorageKey) {
+      await this.mediaStorage.deleteDocument(existingMediaKey);
+    }
+
+    const reviewSummary = await this.courseRepo.getCourseReviewSummary(
+      updated.id,
+      updated.ratingAverage,
+      updated.ratingCount,
+    );
+    return toCourseDetailDto(updated, reviewSummary, { publicView: false });
+  }
+
   public async submitTeacherCourse(courseId: string, teacherId: string): Promise<CourseDetailDto> {
     await this.requireApprovedTeacher(teacherId);
     const course = await this.requireOwnedCourse(courseId, teacherId);
@@ -459,6 +532,13 @@ export class CourseService {
       targetType: "course",
       targetId: submitted.id,
       metadata: { totalLessons: submitted.totalLessons },
+    });
+
+    await this.notifications?.notifyAdminsAndOwners({
+      type: "moderation",
+      title: `Course awaiting review: ${submitted.title}`,
+      body: "An instructor submitted a course for publication moderation.",
+      link: "/owner",
     });
 
     const reviewSummary = await this.courseRepo.getCourseReviewSummary(
@@ -531,15 +611,29 @@ export class CourseService {
       }
       nextStatus = "suspended";
     } else if (input.action === "restore") {
-      if (course.status !== "suspended") {
+      if (course.status !== "suspended" && course.status !== "archived") {
         throw new AppError(
-          `Only suspended courses can be restored`,
+          `Only suspended or archived courses can be restored`,
           409,
           "INVALID_MODERATION_TRANSITION",
         );
       }
       nextStatus = "published";
       publishedAt = course.publishedAt ?? now;
+    } else if (input.action === "unpublish") {
+      if (course.status !== "published") {
+        throw new AppError(
+          `Only published courses can be unpublished`,
+          409,
+          "INVALID_MODERATION_TRANSITION",
+        );
+      }
+      nextStatus = "draft";
+    } else if (input.action === "archive") {
+      if (course.status === "archived") {
+        throw new AppError(`Course is already archived`, 409, "INVALID_MODERATION_TRANSITION");
+      }
+      nextStatus = "archived";
     }
 
     const updated = await this.courseRepo.updateCourseStatus({
@@ -565,6 +659,16 @@ export class CourseService {
         notes: input.notes ?? "",
       },
     });
+
+    await this.notifications?.notifyUsers([
+      {
+        userId: updated.teacherId,
+        type: "moderation",
+        title: `Course ${updated.status}: ${updated.title}`,
+        body: input.notes || `Moderation action "${input.action}" applied to your course.`,
+        link: `/teacher/courses/${updated.id}/edit`,
+      },
+    ]);
 
     const reviewSummary = await this.courseRepo.getCourseReviewSummary(
       updated.id,

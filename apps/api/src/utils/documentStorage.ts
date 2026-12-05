@@ -118,6 +118,15 @@ export function inferThumbnailMimeType(storageKey: string): AllowedImageMimeType
   return EXTENSION_TO_IMAGE_MIME[ext] ?? null;
 }
 
+export function inferCourseMediaMimeType(
+  storageKey: string,
+): AllowedCourseMediaMimeType | "application/pdf" | null {
+  const ext = path.extname(storageKey).toLowerCase();
+  if (ext === ".mp4") return "video/mp4";
+  if (ext === ".pdf") return "application/pdf";
+  return EXTENSION_TO_IMAGE_MIME[ext] ?? null;
+}
+
 export function sanitizeFilename(originalName: string): string {
   const base = path.basename(originalName).replace(/[^a-zA-Z0-9._-]/g, "_");
   const trimmed = base.replace(/^_+/, "").slice(0, 120);
@@ -212,6 +221,49 @@ export function validateUploadedCourseThumbnail(file: {
 
   return {
     detectedMimeType: detectedMimeType as AllowedImageMimeType,
+    extension: MIME_TO_EXTENSION[detectedMimeType],
+    sanitizedOriginalName: sanitizeFilename(file.originalname),
+  };
+}
+
+export function validateUploadedCourseMedia(file: {
+  originalname: string;
+  mimetype: string;
+  size: number;
+  buffer: Buffer;
+}): {
+  detectedMimeType: AllowedCourseMediaMimeType | "application/pdf";
+  extension: string;
+  sanitizedOriginalName: string;
+} {
+  if (file.size <= 0 || file.buffer.length === 0) {
+    throw new AppError("Uploaded lesson media must not be empty", 400, "EMPTY_FILE");
+  }
+
+  if (file.size > MAX_COURSE_MEDIA_BYTES) {
+    throw new AppError("Lesson media size must not exceed 25 MB", 400, "FILE_TOO_LARGE");
+  }
+
+  const detectedMimeType = detectExtendedMagicMimeType(file.buffer);
+  if (!detectedMimeType) {
+    throw new AppError(
+      "Unsupported lesson media format. Allowed formats: MP4, PDF, PNG, JPEG, WEBP",
+      400,
+      "INVALID_FILE_TYPE",
+    );
+  }
+
+  const declaredMime = file.mimetype === "image/jpg" ? "image/jpeg" : file.mimetype;
+  if (declaredMime !== detectedMimeType) {
+    throw new AppError(
+      "Uploaded lesson media MIME type does not match verified content",
+      400,
+      "MIME_MISMATCH",
+    );
+  }
+
+  return {
+    detectedMimeType,
     extension: MIME_TO_EXTENSION[detectedMimeType],
     sanitizedOriginalName: sanitizeFilename(file.originalname),
   };

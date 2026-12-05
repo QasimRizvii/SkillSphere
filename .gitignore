@@ -34,6 +34,7 @@ blob-report/
 
 # Logs and private local storage
 logs/
+storage/
 apps/api/storage/
 *.log
 npm-debug.log*

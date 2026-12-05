@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import type { NotificationDto } from "@skillsphere/shared-types";
+import { isPrivilegedAdminRole, type NotificationDto } from "@skillsphere/shared-types";
 import {
   ArrowRight,
   Award,
@@ -103,7 +103,7 @@ export function Navbar() {
     }
   };
 
-  const isAdmin = user?.adminRole === "admin" || user?.adminRole === "super_admin";
+  const isAdmin = isPrivilegedAdminRole(user?.adminRole);
   const desktopNavItems = user ? AUTH_NAV_ITEMS : PRIMARY_NAV_ITEMS;
 
   return (
@@ -271,8 +271,15 @@ export function Navbar() {
                     <div
                       role="menu"
                       aria-label="Administrator navigation"
-                      className="absolute right-0 z-50 mt-2 w-52 rounded-xl border border-border-subtle bg-surface-card p-1.5 shadow-xl"
+                      className="absolute right-0 z-50 mt-2 w-56 rounded-xl border border-border-subtle bg-surface-card p-1.5 shadow-xl"
                     >
+                      <Link
+                        to="/owner"
+                        onClick={() => setAdminMenuOpen(false)}
+                        className="block rounded-lg px-3 py-2 text-xs font-semibold text-brand-primary hover:bg-surface-muted"
+                      >
+                        Owner Control Center
+                      </Link>
                       <Link
                         to="/admin/teacher-applications"
                         onClick={() => setAdminMenuOpen(false)}
@@ -416,6 +423,14 @@ export function Navbar() {
                 </LinkButton>
                 {isAdmin ? (
                   <>
+                    <LinkButton
+                      to="/owner"
+                      variant="primary"
+                      size="sm"
+                      onClick={() => setMobileNavOpen(false)}
+                    >
+                      Owner Control Center
+                    </LinkButton>
                     <LinkButton
                       to="/admin/teacher-applications"
                       variant="outline"

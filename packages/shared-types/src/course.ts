@@ -1,4 +1,5 @@
-export type CourseStatus = "draft" | "pending_review" | "published" | "rejected" | "suspended";
+export type CourseStatus =
+  "draft" | "pending_review" | "published" | "rejected" | "suspended" | "archived";
 
 export type CourseLevel = "beginner" | "intermediate" | "advanced" | "all_levels";
 
@@ -6,7 +7,8 @@ export type LessonType = "video" | "article" | "quiz" | "resource";
 
 export type CourseCurrency = "INR" | "USD";
 
-export type CourseModerationAction = "publish" | "reject" | "suspend" | "restore";
+export type CourseModerationAction =
+  "publish" | "reject" | "suspend" | "restore" | "unpublish" | "archive";
 
 export type CourseReportReason =
   "inaccurate_content" | "copyright" | "spam_or_scam" | "inappropriate" | "broken_media" | "other";
@@ -31,6 +33,14 @@ export interface CategoryDto {
   updatedAt: string;
 }
 
+export interface CourseCertificateSettingsDto {
+  requireAllMandatoryLessons: boolean;
+  requireAllQuizzesPassed: boolean;
+  minimumQuizPassingPercent: number;
+  requireFinalAssessment: boolean;
+  finalAssessmentLessonId: string | null;
+}
+
 export interface CourseLessonDto {
   lessonId: string;
   title: string;
@@ -38,6 +48,7 @@ export interface CourseLessonDto {
   type: LessonType;
   durationMinutes: number;
   isFreePreview: boolean;
+  isMandatory?: boolean;
   mediaAssetKey?: string | null;
   order: number;
 }
@@ -109,6 +120,7 @@ export interface CourseSummaryDto {
 export interface CourseDetailDto extends CourseSummaryDto {
   description: string;
   promoVideoMeta: CoursePromoVideoMetaDto | null;
+  certificateSettings?: CourseCertificateSettingsDto;
   learningOutcomes: string[];
   prerequisites: string[];
   sections: CourseSectionDto[];

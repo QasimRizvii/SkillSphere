@@ -1,5 +1,14 @@
 import crypto from "node:crypto";
-import type { AuthSessionDto, AuthSessionPayload, PublicUserDto } from "@skillsphere/shared-types";
+import {
+  isOwnerAdminRole,
+  isPrivilegedAdminRole,
+  type AuthSessionDto,
+  type AuthSessionPayload,
+  type MfaLoginChallengePayload,
+  type MfaSetupPayload,
+  type PlatformSettingsDto,
+  type PublicUserDto,
+} from "@skillsphere/shared-types";
 import type {
   ChangePasswordInput,
   LoginInput,
@@ -8,6 +17,16 @@ import type {
   UpdateProfileInput,
 } from "@skillsphere/validation";
 import { AppError } from "../../utils/appError.js";
+import { recordAuditEvent } from "../../utils/securityAudit.js";
+import {
+  buildOtpAuthUri,
+  decryptMfaSecret,
+  encryptMfaSecret,
+  generateMfaBackupCodes,
+  generateTotpSecret,
+  hashMfaBackupCode,
+  verifyTotpCode,
+} from "../../utils/totp.js";
 import { hashPassword, verifyPassword } from "../../utils/password.js";
 import {
   generateOpaqueToken,
@@ -45,10 +64,16 @@ export interface IssuedAuthResult {
 }
 
 export class AuthService {
+  private platformSettingsProvider?: () => Promise<PlatformSettingsDto>;
+
   constructor(
     private readonly repo: IAuthRepository,
     private readonly notifier: AuthNotificationSender,
   ) {}
+
+  public setPlatformSettingsProvider(provider: () => Promise<PlatformSettingsDto>): void {
+    this.platformSettingsProvider = provider;
+  }
 
   private async issueSessionTokens(
     user: StoredUserRecord,
@@ -113,6 +138,17 @@ export class AuthService {
   }
 
   public async register(input: RegisterInput, meta: RequestMetadata): Promise<IssuedAuthResult> {
+    if (this.platformSettingsProvider) {
+      const settings = await this.platformSettingsProvider();
+      if (!settings.allowRegistration) {
+        throw new AppError(
+          "New user registration is temporarily disabled by platform administration.",
+          403,
+          "REGISTRATION_DISABLED",
+        );
+      }
+    }
+
     const existing = await this.repo.findUserByEmail(input.email);
     if (existing) {
       throw new AppError("An account with this email already exists", 409, "EMAIL_ALREADY_EXISTS");
@@ -146,14 +182,38 @@ export class AuthService {
     return this.issueSessionTokens(created, meta);
   }
 
-  public async login(input: LoginInput, meta: RequestMetadata): Promise<IssuedAuthResult> {
+  public async login(
+    input: LoginInput,
+    meta: RequestMetadata,
+  ): Promise<IssuedAuthResult | MfaLoginChallengePayload> {
     const user = await this.repo.findUserByEmail(input.email);
     if (!user) {
       await verifyPassword(DUMMY_PASSWORD_HASH, input.password);
+      void recordAuditEvent({
+        actorEmail: input.email,
+        action: "auth.login_failed",
+        targetType: "auth",
+        targetId: input.email,
+        status: "failure",
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+        metadata: { reason: "unknown_email" },
+      });
       throw new AppError("Invalid email or password", 401, "INVALID_CREDENTIALS");
     }
 
     if (user.status !== "active") {
+      void recordAuditEvent({
+        actorId: user.id,
+        actorEmail: user.email,
+        actorRole: user.adminRole,
+        action: "auth.login_blocked_inactive",
+        targetType: "user",
+        targetId: user.id,
+        status: "denied",
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+      });
       throw new AppError("This account is not active", 403, "ACCOUNT_INACTIVE");
     }
 
@@ -174,10 +234,76 @@ export class AuthService {
           ? new Date(Date.now() + ACCOUNT_LOCKOUT_MS)
           : null;
       await this.repo.recordFailedLogin(user.id, nextAttempts, lockUntil);
+      void recordAuditEvent({
+        actorId: user.id,
+        actorEmail: user.email,
+        actorRole: user.adminRole,
+        action: "auth.login_failed",
+        targetType: "auth",
+        targetId: user.email,
+        status: "failure",
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+        metadata: { reason: "invalid_password", attempt: nextAttempts },
+      });
       throw new AppError("Invalid email or password", 401, "INVALID_CREDENTIALS");
     }
 
+    if (user.mfaEnabled && user.mfaSecretEncrypted) {
+      if (!input.totpCode) {
+        return {
+          mfaRequired: true,
+          email: user.email,
+          message: "Enter your 6-digit authenticator code or backup code to complete sign in.",
+        };
+      }
+
+      const decryptedSecret = decryptMfaSecret(user.mfaSecretEncrypted);
+      const validTotp = verifyTotpCode(decryptedSecret, input.totpCode);
+      let validBackup = false;
+      if (!validTotp) {
+        validBackup = await this.repo.consumeMfaBackupCode(
+          user.id,
+          hashMfaBackupCode(input.totpCode),
+        );
+      }
+
+      if (!validTotp && !validBackup) {
+        const nextAttempts = user.failedLoginAttempts + 1;
+        const lockUntil =
+          nextAttempts >= MAX_FAILED_LOGIN_ATTEMPTS
+            ? new Date(Date.now() + ACCOUNT_LOCKOUT_MS)
+            : null;
+        await this.repo.recordFailedLogin(user.id, nextAttempts, lockUntil);
+        void recordAuditEvent({
+          actorId: user.id,
+          actorEmail: user.email,
+          actorRole: user.adminRole,
+          action: "auth.mfa_failed",
+          targetType: "auth",
+          targetId: user.email,
+          status: "failure",
+          ipAddress: meta.ipAddress,
+          userAgent: meta.userAgent,
+        });
+        throw new AppError("Invalid two-factor authentication code", 401, "INVALID_MFA_CODE");
+      }
+    }
+
     const updatedUser = (await this.repo.recordSuccessfulLogin(user.id, now)) ?? user;
+    if (isPrivilegedAdminRole(updatedUser.adminRole)) {
+      void recordAuditEvent({
+        actorId: updatedUser.id,
+        actorEmail: updatedUser.email,
+        actorRole: updatedUser.adminRole,
+        action: isOwnerAdminRole(updatedUser.adminRole) ? "owner.login" : "admin.login",
+        targetType: "session",
+        targetId: updatedUser.email,
+        status: "success",
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+      });
+    }
     return this.issueSessionTokens(updatedUser, meta);
   }
 
@@ -383,5 +509,118 @@ export class AuthService {
     const newHash = await hashPassword(input.newPassword);
     await this.repo.updatePasswordHash(userId, newHash);
     await this.repo.revokeAllUserSessions(userId, "password_changed", currentSessionId);
+  }
+
+  public async setupMfa(userId: string): Promise<MfaSetupPayload> {
+    const user = await this.repo.findUserById(userId);
+    if (!user) {
+      throw new AppError("User account not found", 404, "USER_NOT_FOUND");
+    }
+
+    const secret = generateTotpSecret();
+    const { plainCodes } = generateMfaBackupCodes(8);
+    await this.repo.setPendingMfaSecret(user.id, encryptMfaSecret(secret));
+
+    return {
+      secret,
+      otpauthUri: buildOtpAuthUri(user.email, secret),
+      backupCodes: plainCodes,
+    };
+  }
+
+  public async enableMfa(
+    userId: string,
+    code: string,
+  ): Promise<{
+    user: PublicUserDto;
+    backupCodes: string[];
+  }> {
+    const user = await this.repo.findUserById(userId);
+    if (!user) {
+      throw new AppError("User account not found", 404, "USER_NOT_FOUND");
+    }
+    if (!user.mfaPendingSecretEncrypted) {
+      throw new AppError(
+        "No pending two-factor setup found. Start MFA setup first.",
+        400,
+        "MFA_SETUP_REQUIRED",
+      );
+    }
+
+    const pendingSecret = decryptMfaSecret(user.mfaPendingSecretEncrypted);
+    if (!verifyTotpCode(pendingSecret, code)) {
+      throw new AppError(
+        "Invalid verification code. Check your authenticator clock and retry.",
+        400,
+        "INVALID_MFA_CODE",
+      );
+    }
+
+    const { plainCodes, hashedCodes } = generateMfaBackupCodes(8);
+    const updated = await this.repo.enableMfa(
+      user.id,
+      encryptMfaSecret(pendingSecret),
+      hashedCodes,
+    );
+    if (!updated) {
+      throw new AppError("User account not found", 404, "USER_NOT_FOUND");
+    }
+
+    void recordAuditEvent({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.adminRole,
+      action: "auth.mfa_enabled",
+      targetType: "user",
+      targetId: user.id,
+      status: "success",
+    });
+
+    return { user: toPublicUserDto(updated), backupCodes: plainCodes };
+  }
+
+  public async disableMfa(
+    userId: string,
+    currentPassword: string,
+    code: string,
+  ): Promise<PublicUserDto> {
+    const user = await this.repo.findUserById(userId);
+    if (!user) {
+      throw new AppError("User account not found", 404, "USER_NOT_FOUND");
+    }
+    if (!user.mfaEnabled || !user.mfaSecretEncrypted) {
+      throw new AppError("Two-factor authentication is not enabled", 400, "MFA_NOT_ENABLED");
+    }
+
+    const passwordMatches = await verifyPassword(user.passwordHash, currentPassword);
+    if (!passwordMatches) {
+      throw new AppError("Current password is incorrect", 401, "INVALID_CREDENTIALS");
+    }
+
+    const decryptedSecret = decryptMfaSecret(user.mfaSecretEncrypted);
+    const validTotp = verifyTotpCode(decryptedSecret, code);
+    const validBackup = validTotp
+      ? false
+      : await this.repo.consumeMfaBackupCode(user.id, hashMfaBackupCode(code));
+    if (!validTotp && !validBackup) {
+      throw new AppError("Invalid authenticator or backup code", 401, "INVALID_MFA_CODE");
+    }
+
+    const updated = await this.repo.disableMfa(user.id);
+    if (!updated) {
+      throw new AppError("User account not found", 404, "USER_NOT_FOUND");
+    }
+
+    void recordAuditEvent({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.adminRole,
+      action: "auth.mfa_disabled",
+      targetType: "user",
+      targetId: user.id,
+      status: "success",
+    });
+
+    return toPublicUserDto(updated);
   }
 }

@@ -154,3 +154,33 @@ export async function verifyCertificate(
   }
   return response.data.data.certificate;
 }
+
+export async function fetchLessonMediaBlob(
+  courseId: string,
+  lessonId: string,
+): Promise<{ blob: Blob; mimeType: string }> {
+  const response = await apiClient.get<Blob>(
+    `/learning/courses/${courseId}/lessons/${lessonId}/media`,
+    { responseType: "blob" },
+  );
+  const mimeType =
+    (response.headers["content-type"] as string | undefined) ||
+    response.data.type ||
+    "application/octet-stream";
+  return { blob: response.data, mimeType };
+}
+
+export async function downloadCertificatePdf(certificateNumber: string): Promise<void> {
+  const cleaned = certificateNumber.trim().toUpperCase();
+  const response = await apiClient.get<Blob>(`/certificates/${cleaned}/pdf`, {
+    responseType: "blob",
+  });
+  const blobUrl = URL.createObjectURL(response.data);
+  const anchor = document.createElement("a");
+  anchor.href = blobUrl;
+  anchor.download = `SkillSphere-Certificate-${cleaned}.pdf`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(blobUrl);
+}

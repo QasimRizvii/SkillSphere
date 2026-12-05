@@ -17,8 +17,13 @@ import type {
   UpsertAssessmentInput,
 } from "@skillsphere/validation";
 import { AppError } from "../../utils/appError.js";
-import type { DocumentStorageProvider } from "../../utils/documentStorage.js";
+import { buildCertificatePdfBuffer } from "../../utils/certificatePdf.js";
+import {
+  type DocumentStorageProvider,
+  inferCourseMediaMimeType,
+} from "../../utils/documentStorage.js";
 import type { IAuthRepository } from "../auth/auth.repository.js";
+import type { NotificationDispatcher } from "../../utils/notificationDispatcher.js";
 import {
   type ICourseRepository,
   type StoredCourseRecord,
@@ -45,6 +50,131 @@ function flattenCourseLessons(course: StoredCourseRecord) {
     );
 }
 
+interface CompletionMetrics {
+  progressPercent: number;
+  completedLessonsCount: number;
+  totalLessons: number;
+  requiredLessonsCount: number;
+  completedRequiredLessonsCount: number;
+  remainingRequiredLessonsCount: number;
+  completedModulesCount: number;
+  totalModulesCount: number;
+  mandatoryQuizzesCount: number;
+  passedMandatoryQuizzesCount: number;
+  certificateEligible: boolean;
+}
+
+function computeCourseCompletionMetrics(
+  course: StoredCourseRecord,
+  completedSet: Set<string>,
+  assessments: Array<{ id: string; lessonId: string; passingScorePercent: number }>,
+  bestScoreByAssessmentId: Map<string, number>,
+  passedByAssessmentId: Map<string, boolean>,
+): CompletionMetrics {
+  const settings = course.certificateSettings ?? {
+    requireAllMandatoryLessons: true,
+    requireAllQuizzesPassed: true,
+    minimumQuizPassingPercent: 70,
+    requireFinalAssessment: false,
+    finalAssessmentLessonId: null,
+  };
+
+  const assessmentByLessonId = new Map(assessments.map((a) => [a.lessonId, a]));
+  const allLessons = flattenCourseLessons(course);
+  const totalLessons = allLessons.length;
+
+  const isQuizPassed = (lessonId: string): boolean => {
+    const assessment = assessmentByLessonId.get(lessonId);
+    if (!assessment) return completedSet.has(lessonId);
+    const requiredScore = Math.max(
+      assessment.passingScorePercent,
+      settings.minimumQuizPassingPercent,
+    );
+    const bestScore = bestScoreByAssessmentId.get(assessment.id) ?? -1;
+    return Boolean(passedByAssessmentId.get(assessment.id)) && bestScore >= requiredScore;
+  };
+
+  const isLessonSatisfied = (lesson: { lessonId: string; type: string }): boolean => {
+    if (lesson.type === "quiz" && assessmentByLessonId.has(lesson.lessonId)) {
+      return isQuizPassed(lesson.lessonId);
+    }
+    return completedSet.has(lesson.lessonId);
+  };
+
+  const explicitMandatory = allLessons.filter(({ lesson }) => {
+    if (lesson.type === "quiz") {
+      return (
+        settings.requireAllQuizzesPassed ||
+        lesson.isMandatory !== false ||
+        (settings.requireFinalAssessment && settings.finalAssessmentLessonId === lesson.lessonId)
+      );
+    }
+    return settings.requireAllMandatoryLessons ? lesson.isMandatory !== false : false;
+  });
+
+  const requiredLessons = explicitMandatory.length > 0 ? explicitMandatory : allLessons;
+
+  const requiredLessonsCount = requiredLessons.length;
+  const completedRequiredLessonsCount = requiredLessons.filter(({ lesson }) =>
+    isLessonSatisfied(lesson),
+  ).length;
+  const remainingRequiredLessonsCount = Math.max(
+    0,
+    requiredLessonsCount - completedRequiredLessonsCount,
+  );
+  const completedLessonsCount = allLessons.filter(({ lesson }) => isLessonSatisfied(lesson)).length;
+
+  const progressPercent =
+    requiredLessonsCount > 0
+      ? Math.min(100, Math.round((completedRequiredLessonsCount / requiredLessonsCount) * 100))
+      : 0;
+
+  const requiredQuizLessons = requiredLessons.filter(
+    ({ lesson }) => lesson.type === "quiz" && assessmentByLessonId.has(lesson.lessonId),
+  );
+  const mandatoryQuizzesCount = requiredQuizLessons.length;
+  const passedMandatoryQuizzesCount = requiredQuizLessons.filter(({ lesson }) =>
+    isQuizPassed(lesson.lessonId),
+  ).length;
+
+  const finalAssessmentSatisfied =
+    !settings.requireFinalAssessment ||
+    !settings.finalAssessmentLessonId ||
+    isQuizPassed(settings.finalAssessmentLessonId);
+
+  let completedModulesCount = 0;
+  for (const section of course.sections) {
+    if (section.lessons.length === 0) continue;
+    const sectionReq = section.lessons.filter((les) =>
+      requiredLessons.some((r) => r.lesson.lessonId === les.lessonId),
+    );
+    const targets = sectionReq.length > 0 ? sectionReq : section.lessons;
+    if (targets.every((les) => isLessonSatisfied(les))) {
+      completedModulesCount += 1;
+    }
+  }
+
+  const certificateEligible =
+    requiredLessonsCount > 0 &&
+    remainingRequiredLessonsCount === 0 &&
+    passedMandatoryQuizzesCount === mandatoryQuizzesCount &&
+    finalAssessmentSatisfied;
+
+  return {
+    progressPercent,
+    completedLessonsCount,
+    totalLessons,
+    requiredLessonsCount,
+    completedRequiredLessonsCount,
+    remainingRequiredLessonsCount,
+    completedModulesCount,
+    totalModulesCount: course.sections.length,
+    mandatoryQuizzesCount,
+    passedMandatoryQuizzesCount,
+    certificateEligible,
+  };
+}
+
 function generateCertificateNumber(): string {
   const year = new Date().getFullYear();
   const token = crypto.randomBytes(4).toString("hex").toUpperCase();
@@ -52,12 +182,18 @@ function generateCertificateNumber(): string {
 }
 
 export class LearningService {
+  private notifications?: NotificationDispatcher;
+
   constructor(
     private readonly learningRepo: ILearningRepository,
     private readonly courseRepo: ICourseRepository,
     private readonly authRepo: IAuthRepository,
     private readonly mediaStorage: DocumentStorageProvider,
   ) {}
+
+  public setNotifications(notifications: NotificationDispatcher): void {
+    this.notifications = notifications;
+  }
 
   private async requireEnrolledLearner(
     userId: string,
@@ -96,6 +232,65 @@ export class LearningService {
     return course;
   }
 
+  private async buildAssessmentMaps(userId: string, courseId: string) {
+    const assessments = await this.learningRepo.listCourseAssessments(courseId);
+    const bestScoreByAssessmentId = new Map<string, number>();
+    const passedByAssessmentId = new Map<string, boolean>();
+
+    for (const assessment of assessments) {
+      const attempts = await this.learningRepo.listUserAttempts(userId, assessment.id);
+      if (attempts.length > 0) {
+        bestScoreByAssessmentId.set(
+          assessment.id,
+          Math.max(...attempts.map((a) => a.scorePercent)),
+        );
+        passedByAssessmentId.set(
+          assessment.id,
+          attempts.some((a) => a.passed),
+        );
+      }
+    }
+
+    return { assessments, bestScoreByAssessmentId, passedByAssessmentId };
+  }
+
+  private async decorateEnrollmentDto(
+    enrollment: StoredEnrollmentRecord,
+    course?: StoredCourseRecord | null,
+  ): Promise<EnrollmentDto> {
+    const resolvedCourse = course ?? (await this.courseRepo.findCourseById(enrollment.courseId));
+    if (!resolvedCourse) {
+      return toEnrollmentDto(enrollment);
+    }
+
+    const [progressRecords, assessmentMaps] = await Promise.all([
+      this.learningRepo.listCourseProgressForUser(enrollment.userId, resolvedCourse.id),
+      this.buildAssessmentMaps(enrollment.userId, resolvedCourse.id),
+    ]);
+    const completedSet = new Set(
+      progressRecords.filter((p) => p.isCompleted).map((p) => p.lessonId),
+    );
+    const metrics = computeCourseCompletionMetrics(
+      resolvedCourse,
+      completedSet,
+      assessmentMaps.assessments,
+      assessmentMaps.bestScoreByAssessmentId,
+      assessmentMaps.passedByAssessmentId,
+    );
+
+    return toEnrollmentDto({
+      ...enrollment,
+      requiredLessonsCount: metrics.requiredLessonsCount,
+      completedRequiredLessonsCount: metrics.completedRequiredLessonsCount,
+      remainingRequiredLessonsCount: metrics.remainingRequiredLessonsCount,
+      completedModulesCount: metrics.completedModulesCount,
+      totalModulesCount: metrics.totalModulesCount,
+      mandatoryQuizzesCount: metrics.mandatoryQuizzesCount,
+      passedMandatoryQuizzesCount: metrics.passedMandatoryQuizzesCount,
+      certificateEligible: metrics.certificateEligible,
+    });
+  }
+
   private async recalculateAndMaybeIssueCertificate(
     userId: string,
     course: StoredCourseRecord,
@@ -103,36 +298,25 @@ export class LearningService {
     lastLessonId: string | null,
   ): Promise<{
     enrollment: StoredEnrollmentRecord;
+    metrics: CompletionMetrics;
     certificateIssued: CertificateDto | null;
   }> {
-    const allLessons = flattenCourseLessons(course);
-    const totalLessons = allLessons.length;
-    const progressRecords = await this.learningRepo.listCourseProgressForUser(userId, course.id);
+    const [progressRecords, assessmentMaps] = await Promise.all([
+      this.learningRepo.listCourseProgressForUser(userId, course.id),
+      this.buildAssessmentMaps(userId, course.id),
+    ]);
     const completedSet = new Set(
       progressRecords.filter((p) => p.isCompleted).map((p) => p.lessonId),
     );
-    const completedLessonsCount = allLessons.filter((item) =>
-      completedSet.has(item.lesson.lessonId),
-    ).length;
+    const metrics = computeCourseCompletionMetrics(
+      course,
+      completedSet,
+      assessmentMaps.assessments,
+      assessmentMaps.bestScoreByAssessmentId,
+      assessmentMaps.passedByAssessmentId,
+    );
 
-    const progressPercent =
-      totalLessons > 0
-        ? Math.min(100, Math.round((completedLessonsCount / totalLessons) * 100))
-        : 0;
-
-    // Also verify all configured assessments on the course are passed before 100% completion
-    const assessments = await this.learningRepo.listCourseAssessments(course.id);
-    let allAssessmentsPassed = true;
-    for (const assessment of assessments) {
-      const attempts = await this.learningRepo.listUserAttempts(userId, assessment.id);
-      if (!attempts.some((a) => a.passed)) {
-        allAssessmentsPassed = false;
-        break;
-      }
-    }
-
-    const isFullyCompleted =
-      totalLessons > 0 && completedLessonsCount === totalLessons && allAssessmentsPassed;
+    const isFullyCompleted = metrics.certificateEligible;
 
     let certificateId = enrollment.certificateId;
     let certificateIssued: CertificateDto | null = null;
@@ -156,22 +340,42 @@ export class LearningService {
         });
         certificateId = cert.id;
         certificateIssued = toCertificateDto(cert);
+        await this.notifications?.notifyUsers([
+          {
+            userId,
+            type: "certificate",
+            title: `Certificate unlocked: ${course.title}`,
+            body: `Congratulations! Certificate ${cert.certificateNumber} is ready to download.`,
+            link: `/certificates/${cert.certificateNumber}`,
+          },
+        ]);
       }
     }
 
     const updated = await this.learningRepo.updateEnrollmentProgress({
       enrollmentId: enrollment.id,
       lastLessonId: lastLessonId ?? enrollment.lastLessonId,
-      completedLessonsCount,
-      totalLessonsSnapshot: totalLessons,
-      progressPercent,
+      completedLessonsCount: metrics.completedLessonsCount,
+      totalLessonsSnapshot: metrics.totalLessons,
+      progressPercent: metrics.progressPercent,
       status: isFullyCompleted ? "completed" : "active",
       completedAt: isFullyCompleted ? (enrollment.completedAt ?? now) : null,
       certificateId,
     });
 
     return {
-      enrollment: updated ?? enrollment,
+      enrollment: {
+        ...(updated ?? enrollment),
+        requiredLessonsCount: metrics.requiredLessonsCount,
+        completedRequiredLessonsCount: metrics.completedRequiredLessonsCount,
+        remainingRequiredLessonsCount: metrics.remainingRequiredLessonsCount,
+        completedModulesCount: metrics.completedModulesCount,
+        totalModulesCount: metrics.totalModulesCount,
+        mandatoryQuizzesCount: metrics.mandatoryQuizzesCount,
+        passedMandatoryQuizzesCount: metrics.passedMandatoryQuizzesCount,
+        certificateEligible: metrics.certificateEligible,
+      },
+      metrics,
       certificateIssued,
     };
   }
@@ -192,7 +396,7 @@ export class LearningService {
       if (existing.status === "revoked") {
         throw new AppError("Course enrollment has been revoked", 403, "ENROLLMENT_REVOKED");
       }
-      return toEnrollmentDto(existing);
+      return this.decorateEnrollmentDto(existing, course);
     }
 
     if (!course.pricing.isFree || course.pricing.amount > 0) {
@@ -208,12 +412,31 @@ export class LearningService {
       courseId: course.id,
       totalLessonsSnapshot: course.totalLessons,
     });
-    return toEnrollmentDto(created);
+    const notificationsToSend = [
+      {
+        userId,
+        type: "learning" as const,
+        title: `Enrolled in ${course.title}`,
+        body: "Start learning and track your lesson progress anytime.",
+        link: `/learn/${course.slug}`,
+      },
+    ];
+    if (course.teacherId && course.teacherId !== userId) {
+      notificationsToSend.push({
+        userId: course.teacherId,
+        type: "learning" as const,
+        title: `New learner enrolled: ${course.title}`,
+        body: "A student joined your course.",
+        link: `/teacher`,
+      });
+    }
+    await this.notifications?.notifyUsers(notificationsToSend);
+    return this.decorateEnrollmentDto(created, course);
   }
 
   public async listMyEnrollments(userId: string): Promise<EnrollmentDto[]> {
     const items = await this.learningRepo.listUserEnrollments(userId);
-    return items.map(toEnrollmentDto);
+    return Promise.all(items.map((item) => this.decorateEnrollmentDto(item)));
   }
 
   public async getCoursePlayer(
@@ -245,7 +468,7 @@ export class LearningService {
 
     return {
       course: detail,
-      enrollment: toEnrollmentDto(enrollment),
+      enrollment: await this.decorateEnrollmentDto(enrollment, course),
       lessonProgress: progress.map(toLessonProgressDto),
     };
   }
@@ -270,7 +493,14 @@ export class LearningService {
       if (!actorUserId) {
         throw new AppError("Authentication required to access lesson media", 401, "UNAUTHORIZED");
       }
-      await this.requireEnrolledLearner(actorUserId, course.id);
+      const isTeacherOwner = course.teacherId === actorUserId;
+      if (!isTeacherOwner) {
+        const actor = await this.authRepo.findUserById(actorUserId);
+        const isPrivileged = actor && actor.adminRole !== "none" && actor.status === "active";
+        if (!isPrivileged) {
+          await this.requireEnrolledLearner(actorUserId, course.id);
+        }
+      }
     }
 
     const mediaKey = found.lesson.mediaAssetKey;
@@ -283,16 +513,7 @@ export class LearningService {
     }
 
     const buffer = await this.mediaStorage.readDocument(mediaKey);
-    const lower = mediaKey.toLowerCase();
-    const mimeType = lower.endsWith(".mp4")
-      ? "video/mp4"
-      : lower.endsWith(".pdf")
-        ? "application/pdf"
-        : lower.endsWith(".png")
-          ? "image/png"
-          : lower.endsWith(".webp")
-            ? "image/webp"
-            : "application/octet-stream";
+    const mimeType = inferCourseMediaMimeType(mediaKey) ?? "application/octet-stream";
 
     return { buffer, mimeType };
   }
@@ -493,6 +714,16 @@ export class LearningService {
         lessonId,
         markCompleted: true,
       });
+    } else {
+      await this.notifications?.notifyUsers([
+        {
+          userId,
+          type: "learning",
+          title: `Quiz attempt recorded (${scorePercent}%)`,
+          body: `Score ${scorePercent}% did not reach the ${assessment.passingScorePercent}% passing threshold for ${assessment.title}. Review feedback and retry.`,
+          link: `/learn/${course.slug}?lesson=${lessonId}`,
+        },
+      ]);
     }
 
     const summary = await this.recalculateAndMaybeIssueCertificate(
@@ -589,5 +820,33 @@ export class LearningService {
       throw new AppError("Certificate not found", 404, "CERTIFICATE_NOT_FOUND");
     }
     return toCertificateVerificationDto(cert);
+  }
+
+  public async getCertificatePdf(
+    certificateNumber: string,
+  ): Promise<{ filename: string; buffer: Buffer }> {
+    const cert = await this.learningRepo.findCertificateByNumber(certificateNumber);
+    if (!cert) {
+      throw new AppError("Certificate not found", 404, "CERTIFICATE_NOT_FOUND");
+    }
+    if (!cert.isValid) {
+      throw new AppError(
+        "This certificate has been revoked and can no longer be downloaded.",
+        403,
+        "CERTIFICATE_REVOKED",
+      );
+    }
+    const buffer = buildCertificatePdfBuffer({
+      certificateNumber: cert.certificateNumber,
+      learnerName: cert.learnerNameSnapshot,
+      courseTitle: cert.courseTitleSnapshot,
+      instructorName: cert.instructorNameSnapshot,
+      issuedAt: cert.issuedAt,
+      isValid: cert.isValid,
+    });
+    return {
+      filename: `SkillSphere-Certificate-${cert.certificateNumber}.pdf`,
+      buffer,
+    };
   }
 }

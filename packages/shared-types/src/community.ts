@@ -129,7 +129,12 @@ export type NotificationType =
   | "new_message"
   | "discussion_reply"
   | "announcement"
-  | "moderation";
+  | "moderation"
+  | "learning"
+  | "certificate"
+  | "billing"
+  | "security"
+  | "support";
 
 export interface NotificationDto {
   id: string;

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { COURSE_ENDPOINTS } from "@skillsphere/api-contracts";
 import type {
   CategoryDto,
+  CourseCertificateSettingsDto,
   CourseDetailDto,
   CourseInstructorSummaryDto,
   CourseLevel,
@@ -69,6 +70,7 @@ export interface StoredCourseRecord {
   language: string;
   thumbnailStorageKey: string | null;
   promoVideoMeta: CoursePromoVideoMetaDto | null;
+  certificateSettings?: CourseCertificateSettingsDto;
   pricing: CoursePricingDto;
   learningOutcomes: string[];
   prerequisites: string[];
@@ -204,6 +206,7 @@ export function toCourseDetailDto(
           type: lesson.type,
           durationMinutes: lesson.durationMinutes,
           isFreePreview: lesson.isFreePreview,
+          isMandatory: lesson.isMandatory !== false,
           mediaAssetKey: options.publicView
             ? lesson.isFreePreview
               ? lesson.mediaAssetKey
@@ -217,6 +220,15 @@ export function toCourseDetailDto(
     ...summary,
     description: record.description,
     promoVideoMeta: record.promoVideoMeta ? { ...record.promoVideoMeta } : null,
+    certificateSettings: record.certificateSettings
+      ? { ...record.certificateSettings }
+      : {
+          requireAllMandatoryLessons: true,
+          requireAllQuizzesPassed: true,
+          minimumQuizPassingPercent: 70,
+          requireFinalAssessment: false,
+          finalAssessmentLessonId: null,
+        },
     learningOutcomes: [...record.learningOutcomes],
     prerequisites: [...record.prerequisites],
     sections,
@@ -274,6 +286,11 @@ export interface ICourseRepository {
     sections: EmbeddedCourseSection[],
     totalDurationMinutes: number,
     totalLessons: number,
+  ): Promise<StoredCourseRecord | null>;
+  updateCourseLessonMediaKey(
+    courseId: string,
+    lessonId: string,
+    mediaAssetKey: string | null,
   ): Promise<StoredCourseRecord | null>;
   updateCourseStatus(input: {
     courseId: string;
@@ -364,6 +381,7 @@ export class MongoCourseRepository implements ICourseRepository {
     language: string;
     thumbnailStorageKey: string | null;
     promoVideoMeta: CoursePromoVideoMetaDto | null;
+    certificateSettings?: CourseCertificateSettingsDto;
     pricing: CoursePricingDto;
     learningOutcomes: string[];
     prerequisites: string[];
@@ -422,6 +440,15 @@ export class MongoCourseRepository implements ICourseRepository {
       language: doc.language,
       thumbnailStorageKey: doc.thumbnailStorageKey,
       promoVideoMeta: doc.promoVideoMeta,
+      certificateSettings: doc.certificateSettings
+        ? { ...doc.certificateSettings }
+        : {
+            requireAllMandatoryLessons: true,
+            requireAllQuizzesPassed: true,
+            minimumQuizPassingPercent: 70,
+            requireFinalAssessment: false,
+            finalAssessmentLessonId: null,
+          },
       pricing: { ...doc.pricing },
       learningOutcomes: [...doc.learningOutcomes],
       prerequisites: [...doc.prerequisites],
@@ -510,6 +537,9 @@ export class MongoCourseRepository implements ICourseRepository {
       prerequisites: input.data.prerequisites ?? [],
       tags: input.data.tags ?? [],
       promoVideoMeta: input.data.promoVideoMeta ?? null,
+      ...(input.data.certificateSettings
+        ? { certificateSettings: input.data.certificateSettings }
+        : {}),
       status: "draft",
     });
     return this.enrichCourse(created.toObject());
@@ -558,6 +588,20 @@ export class MongoCourseRepository implements ICourseRepository {
       courseId,
       { $set: { sections, totalDurationMinutes, totalLessons } },
       { new: true },
+    ).lean();
+    return updated ? this.enrichCourse(updated) : null;
+  }
+
+  public async updateCourseLessonMediaKey(
+    courseId: string,
+    lessonId: string,
+    mediaAssetKey: string | null,
+  ): Promise<StoredCourseRecord | null> {
+    if (!isObjectIdString(courseId)) return null;
+    const updated = await CourseModel.findOneAndUpdate(
+      { _id: courseId, "sections.lessons.lessonId": lessonId },
+      { $set: { "sections.$[].lessons.$[les].mediaAssetKey": mediaAssetKey } },
+      { arrayFilters: [{ "les.lessonId": lessonId }], new: true },
     ).lean();
     return updated ? this.enrichCourse(updated) : null;
   }
@@ -1053,6 +1097,13 @@ export class InMemoryCourseRepository implements ICourseRepository {
       language: input.data.language,
       thumbnailStorageKey: null,
       promoVideoMeta: input.data.promoVideoMeta ?? null,
+      certificateSettings: input.data.certificateSettings ?? {
+        requireAllMandatoryLessons: true,
+        requireAllQuizzesPassed: true,
+        minimumQuizPassingPercent: 70,
+        requireFinalAssessment: false,
+        finalAssessmentLessonId: null,
+      },
       pricing: { ...input.data.pricing },
       learningOutcomes: [...(input.data.learningOutcomes ?? [])],
       prerequisites: [...(input.data.prerequisites ?? [])],
@@ -1125,6 +1176,24 @@ export class InMemoryCourseRepository implements ICourseRepository {
     existing.totalLessons = totalLessons;
     existing.updatedAt = new Date();
     return this.enrich(existing);
+  }
+
+  public async updateCourseLessonMediaKey(
+    courseId: string,
+    lessonId: string,
+    mediaAssetKey: string | null,
+  ): Promise<StoredCourseRecord | null> {
+    const existing = this.courses.get(courseId);
+    if (!existing) return null;
+    for (const section of existing.sections) {
+      const lesson = section.lessons.find((l) => l.lessonId === lessonId);
+      if (lesson) {
+        lesson.mediaAssetKey = mediaAssetKey;
+        existing.updatedAt = new Date();
+        return this.enrich(existing);
+      }
+    }
+    return null;
   }
 
   public async updateCourseStatus(input: {

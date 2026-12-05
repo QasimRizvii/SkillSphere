@@ -22,6 +22,8 @@ export function LoginPage() {
   const setSession = useAuthStore((state) => state.setSession);
 
   const [showPassword, setShowPassword] = useState(false);
+  const [mfaChallengeEmail, setMfaChallengeEmail] = useState<string | null>(null);
+  const [totpCode, setTotpCode] = useState("");
   const [serverError, setServerError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -38,13 +40,19 @@ export function LoginPage() {
 
   const onSubmit = async (values: LoginInput) => {
     setServerError(null);
-    const parsed = loginSchema.safeParse(values);
+    const candidate: LoginInput = mfaChallengeEmail
+      ? { ...values, totpCode: totpCode.trim() }
+      : values;
+    const parsed = loginSchema.safeParse(candidate);
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         const field = issue.path[0] as keyof LoginInput | undefined;
-        if (field) {
+        if (field && field !== "totpCode") {
           setError(field, { type: "manual", message: issue.message });
         }
+      }
+      if (mfaChallengeEmail && parsed.error.issues[0]?.message) {
+        setServerError(parsed.error.issues[0].message);
       }
       return;
     }
@@ -52,6 +60,11 @@ export function LoginPage() {
     setIsSubmitting(true);
     try {
       const payload = await loginUser(parsed.data);
+      if ("mfaRequired" in payload && payload.mfaRequired) {
+        setMfaChallengeEmail(payload.email);
+        setTotpCode("");
+        return;
+      }
       setSession({ accessToken: payload.accessToken, user: payload.user });
       navigate(redirectTarget, { replace: true });
     } catch (error) {
@@ -135,6 +148,22 @@ export function LoginPage() {
                   Forgot password?
                 </Link>
               </div>
+
+              {mfaChallengeEmail ? (
+                <div className="rounded-xl border border-brand-primary/30 bg-brand-primary/5 p-3.5 space-y-2">
+                  <p className="text-xs font-semibold text-brand-primary">
+                    Two-factor verification required for {mfaChallengeEmail}
+                  </p>
+                  <Input
+                    label="6-Digit Authenticator or Backup Code"
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value)}
+                    placeholder="123456 or XXXX-XXXX"
+                    autoComplete="one-time-code"
+                    required
+                  />
+                </div>
+              ) : null}
 
               <Button type="submit" variant="primary" className="w-full" disabled={isSubmitting}>
                 <LogIn className="h-4 w-4" aria-hidden="true" />

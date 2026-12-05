@@ -1,11 +1,13 @@
 import crypto from "node:crypto";
-import type {
-  AdminRole,
-  PaginatedResult,
-  TeacherApplicationDto,
-  TeacherApplicationMePayload,
-  TeacherProfileDto,
-  VerificationDocumentType,
+import {
+  type AdminRole,
+  isPrivilegedAdminRole,
+  type PaginatedResult,
+  type PlatformSettingsDto,
+  type TeacherApplicationDto,
+  type TeacherApplicationMePayload,
+  type TeacherProfileDto,
+  type VerificationDocumentType,
 } from "@skillsphere/shared-types";
 import type {
   AdminReviewActionInput,
@@ -20,6 +22,7 @@ import {
 } from "../../utils/documentStorage.js";
 import type { AuthNotificationSender } from "../auth/auth.mailer.js";
 import type { IAuthRepository } from "../auth/auth.repository.js";
+import type { NotificationDispatcher } from "../../utils/notificationDispatcher.js";
 import {
   type ITeacherRepository,
   toTeacherApplicationDto,
@@ -30,12 +33,23 @@ const EDITABLE_STATUSES = new Set(["draft", "changes_requested"]);
 const REVIEWABLE_STATUSES = new Set(["submitted", "under_review", "changes_requested"]);
 
 export class TeacherService {
+  private platformSettingsProvider?: () => Promise<PlatformSettingsDto>;
+  private notifications?: NotificationDispatcher;
+
   constructor(
     private readonly teacherRepo: ITeacherRepository,
     private readonly authRepo: IAuthRepository,
     private readonly storage: DocumentStorageProvider,
     private readonly notifier: AuthNotificationSender,
   ) {}
+
+  public setRuntimeIntegrations(opts: {
+    platformSettingsProvider?: () => Promise<PlatformSettingsDto>;
+    notifications?: NotificationDispatcher;
+  }): void {
+    this.platformSettingsProvider = opts.platformSettingsProvider;
+    this.notifications = opts.notifications;
+  }
 
   private async requireVerifiedLearner(userId: string) {
     const user = await this.authRepo.findUserById(userId);
@@ -251,6 +265,16 @@ export class TeacherService {
   }
 
   public async submitMyApplication(userId: string): Promise<TeacherApplicationDto> {
+    if (this.platformSettingsProvider) {
+      const settings = await this.platformSettingsProvider();
+      if (!settings.allowTeacherApplications) {
+        throw new AppError(
+          "Educator applications are temporarily paused by platform administration.",
+          403,
+          "TEACHER_APPLICATIONS_DISABLED",
+        );
+      }
+    }
     const user = await this.requireVerifiedLearner(userId);
 
     const existing = await this.teacherRepo.findApplicationByUserId(userId);
@@ -314,6 +338,13 @@ export class TeacherService {
       status: "submitted",
     });
 
+    await this.notifications?.notifyAdminsAndOwners({
+      type: "moderation",
+      title: `New teacher application: ${user.fullName}`,
+      body: "An educator onboarding application is ready for review.",
+      link: "/owner",
+    });
+
     return toTeacherApplicationDto(submitted);
   }
 
@@ -332,7 +363,7 @@ export class TeacherService {
     }
 
     const isOwner = application.userId === actor.userId;
-    const isAdmin = actor.adminRole === "admin" || actor.adminRole === "super_admin";
+    const isAdmin = isPrivilegedAdminRole(actor.adminRole);
     if (!isOwner && !isAdmin) {
       throw new AppError("Not authorized to access this verification document", 403, "FORBIDDEN");
     }
@@ -519,6 +550,17 @@ export class TeacherService {
       status: result.application.status,
       notes: input.notes,
     });
+
+    await this.notifications?.notifyUsers([
+      {
+        userId: applicant.id,
+        type: "moderation",
+        title: `Teacher application: ${result.application.status.replace("_", " ")}`,
+        body:
+          input.notes || `Your educator application status is now ${result.application.status}.`,
+        link: "/teach/apply",
+      },
+    ]);
 
     return {
       application: toTeacherApplicationDto(result.application),

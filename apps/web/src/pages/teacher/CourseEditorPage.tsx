@@ -24,6 +24,7 @@ import {
   Send,
   Sparkles,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { PageMeta } from "@/components/common/PageMeta";
 import { Badge } from "@/components/ui/Badge";
@@ -41,8 +42,20 @@ import {
   submitTeacherCourse,
   updateTeacherCourse,
   updateTeacherCurriculum,
+  uploadTeacherLessonMedia,
   uploadTeacherThumbnail,
 } from "@/services/courseService";
+import {
+  createOwnerCourse,
+  getOwnerAssessment,
+  getOwnerCourseDetail,
+  publishOwnerCourse,
+  updateOwnerCourse,
+  updateOwnerCurriculum,
+  uploadOwnerLessonMedia,
+  uploadOwnerThumbnail,
+  upsertOwnerAssessment,
+} from "@/services/ownerService";
 import { generateTeacherQuizDraft } from "@/services/aiService";
 import { getTeacherAssessment, upsertTeacherAssessment } from "@/services/learningService";
 
@@ -55,6 +68,7 @@ interface DraftLesson {
   type: LessonType;
   durationMinutes: number;
   isFreePreview: boolean;
+  isMandatory: boolean;
   mediaAssetKey: string;
 }
 
@@ -72,7 +86,8 @@ function splitCommaOrLines(raw: string): string[] {
     .filter(Boolean);
 }
 
-export function CourseEditorPage() {
+export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "owner" } = {}) {
+  const isOwnerMode = mode === "owner";
   const { courseId } = useParams<{ courseId: string }>();
   const navigate = useNavigate();
 
@@ -95,6 +110,13 @@ export function CourseEditorPage() {
   const [amount, setAmount] = useState("0");
   const [currency, setCurrency] = useState<CourseCurrency>("INR");
 
+  const [requireAllMandatoryLessons, setRequireAllMandatoryLessons] = useState(true);
+  const [requireAllQuizzesPassed, setRequireAllQuizzesPassed] = useState(true);
+  const [minimumQuizPassingPercent, setMinimumQuizPassingPercent] = useState("70");
+  const [requireFinalAssessment, setRequireFinalAssessment] = useState(false);
+  const [finalAssessmentLessonId, setFinalAssessmentLessonId] = useState("");
+  const [mediaUploadBusyId, setMediaUploadBusyId] = useState<string | null>(null);
+
   const [selectedThumbnail, setSelectedThumbnail] = useState<File | null>(null);
   const [thumbnailPreviewUrl, setThumbnailPreviewUrl] = useState<string | null>(null);
 
@@ -109,6 +131,7 @@ export function CourseEditorPage() {
           type: "video",
           durationMinutes: 5,
           isFreePreview: true,
+          isMandatory: true,
           mediaAssetKey: "",
         },
       ],
@@ -158,7 +181,9 @@ export function CourseEditorPage() {
       },
     ]);
     try {
-      const existing = await getTeacherAssessment(course.id, lessonId);
+      const existing = isOwnerMode
+        ? await getOwnerAssessment(course.id, lessonId)
+        : await getTeacherAssessment(course.id, lessonId);
       setQuizTitle(existing.title);
       setQuizPassingScore(String(existing.passingScorePercent));
       setQuizMaxAttempts(existing.maxAttempts ? String(existing.maxAttempts) : "");
@@ -205,7 +230,11 @@ export function CourseEditorPage() {
 
     setIsSaving(true);
     try {
-      await upsertTeacherAssessment(course.id, quizLessonId, parsed.data);
+      if (isOwnerMode) {
+        await upsertOwnerAssessment(course.id, quizLessonId, parsed.data);
+      } else {
+        await upsertTeacherAssessment(course.id, quizLessonId, parsed.data);
+      }
       setQuizLessonId(null);
       setNotice("Lesson quiz assessment saved.");
     } catch (err) {
@@ -260,6 +289,15 @@ export function CourseEditorPage() {
     setIsFree(loaded.pricing.isFree);
     setAmount(String(loaded.pricing.amount));
     setCurrency(loaded.pricing.currency);
+    if (loaded.certificateSettings) {
+      setRequireAllMandatoryLessons(loaded.certificateSettings.requireAllMandatoryLessons);
+      setRequireAllQuizzesPassed(loaded.certificateSettings.requireAllQuizzesPassed);
+      setMinimumQuizPassingPercent(
+        String(loaded.certificateSettings.minimumQuizPassingPercent ?? 70),
+      );
+      setRequireFinalAssessment(loaded.certificateSettings.requireFinalAssessment);
+      setFinalAssessmentLessonId(loaded.certificateSettings.finalAssessmentLessonId ?? "");
+    }
     if (loaded.sections.length > 0) {
       setSections(
         loaded.sections.map((sec) => ({
@@ -273,6 +311,7 @@ export function CourseEditorPage() {
             type: les.type,
             durationMinutes: les.durationMinutes,
             isFreePreview: les.isFreePreview,
+            isMandatory: les.isMandatory !== false,
             mediaAssetKey: les.mediaAssetKey ?? "",
           })),
         })),
@@ -286,7 +325,11 @@ export function CourseEditorPage() {
     setIsLoading(true);
     Promise.all([
       listPublicCategories(),
-      shouldFetchCourse && courseId ? getTeacherCourseDetail(courseId) : Promise.resolve(null),
+      shouldFetchCourse && courseId
+        ? isOwnerMode
+          ? getOwnerCourseDetail(courseId)
+          : getTeacherCourseDetail(courseId)
+        : Promise.resolve(null),
     ])
       .then(([cats, loadedCourse]) => {
         if (!active) return;
@@ -307,9 +350,13 @@ export function CourseEditorPage() {
     return () => {
       active = false;
     };
-  }, [course, courseId, hydrateCourse]);
+  }, [course, courseId, hydrateCourse, isOwnerMode]);
 
-  const isEditable = !course || course.status === "draft" || course.status === "rejected";
+  const isEditable =
+    !course ||
+    (isOwnerMode
+      ? course.status !== "archived"
+      : course.status === "draft" || course.status === "rejected");
 
   const handleSaveMetadata = async () => {
     setNotice(null);
@@ -326,6 +373,13 @@ export function CourseEditorPage() {
         amount: isFree ? 0 : Number(amount),
         currency,
       },
+      certificateSettings: {
+        requireAllMandatoryLessons,
+        requireAllQuizzesPassed,
+        minimumQuizPassingPercent: Number(minimumQuizPassingPercent) || 70,
+        requireFinalAssessment,
+        finalAssessmentLessonId: finalAssessmentLessonId.trim() || null,
+      },
       learningOutcomes: splitCommaOrLines(outcomesText),
       prerequisites: splitCommaOrLines(prerequisitesText),
       tags: splitCommaOrLines(tagsText),
@@ -340,12 +394,19 @@ export function CourseEditorPage() {
     setIsSaving(true);
     try {
       if (!course) {
-        const created = await createTeacherCourse(parsed.data);
+        const created = isOwnerMode
+          ? await createOwnerCourse(parsed.data)
+          : await createTeacherCourse(parsed.data);
         hydrateCourse(created);
         setNotice("Course draft created! You can now build your curriculum and upload a cover.");
-        navigate(`/teacher/courses/${created.id}/edit`, { replace: true });
+        navigate(
+          isOwnerMode ? `/owner/courses/${created.id}/edit` : `/teacher/courses/${created.id}/edit`,
+          { replace: true },
+        );
       } else {
-        const updated = await updateTeacherCourse(course.id, parsed.data);
+        const updated = isOwnerMode
+          ? await updateOwnerCourse(course.id, parsed.data)
+          : await updateTeacherCourse(course.id, parsed.data);
         hydrateCourse(updated);
         setNotice("Course metadata & pricing saved.");
       }
@@ -377,6 +438,7 @@ export function CourseEditorPage() {
           type: les.type,
           durationMinutes: Number(les.durationMinutes),
           isFreePreview: les.isFreePreview,
+          isMandatory: les.isMandatory,
           mediaAssetKey: les.mediaAssetKey.trim() || null,
           order: lIdx,
         })),
@@ -391,7 +453,9 @@ export function CourseEditorPage() {
 
     setIsSaving(true);
     try {
-      const updated = await updateTeacherCurriculum(course.id, parsed.data);
+      const updated = isOwnerMode
+        ? await updateOwnerCurriculum(course.id, parsed.data)
+        : await updateTeacherCurriculum(course.id, parsed.data);
       hydrateCourse(updated);
       setNotice("Curriculum saved cleanly.");
     } catch (err) {
@@ -414,7 +478,9 @@ export function CourseEditorPage() {
     setError(null);
     setIsSaving(true);
     try {
-      const updated = await uploadTeacherThumbnail(course.id, selectedThumbnail);
+      const updated = isOwnerMode
+        ? await uploadOwnerThumbnail(course.id, selectedThumbnail)
+        : await uploadTeacherThumbnail(course.id, selectedThumbnail);
       hydrateCourse(updated);
       setSelectedThumbnail(null);
       setNotice("Course thumbnail uploaded.");
@@ -425,15 +491,42 @@ export function CourseEditorPage() {
     }
   };
 
+  const handleUploadLessonMedia = async (lessonId: string, file: File) => {
+    if (!course) {
+      setError("Save your course draft first before uploading lesson media.");
+      return;
+    }
+    setNotice(null);
+    setError(null);
+    setMediaUploadBusyId(lessonId);
+    try {
+      const updated = isOwnerMode
+        ? await uploadOwnerLessonMedia(course.id, lessonId, file)
+        : await uploadTeacherLessonMedia(course.id, lessonId, file);
+      hydrateCourse(updated);
+      setNotice("Lesson media uploaded and ready for student playback.");
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Lesson media upload failed.");
+    } finally {
+      setMediaUploadBusyId(null);
+    }
+  };
+
   const handleSubmitForReview = async () => {
     if (!course) return;
     setNotice(null);
     setError(null);
     setIsSaving(true);
     try {
-      const submitted = await submitTeacherCourse(course.id);
-      hydrateCourse(submitted);
-      setNotice("Course submitted to administrators for publication moderation.");
+      if (isOwnerMode) {
+        const published = await publishOwnerCourse(course.id);
+        hydrateCourse(published);
+        setNotice("Course published immediately and is now live in the catalog.");
+      } else {
+        const submitted = await submitTeacherCourse(course.id);
+        hydrateCourse(submitted);
+        setNotice("Course submitted to administrators for publication moderation.");
+      }
     } catch (err) {
       setError(
         err instanceof ApiClientError
@@ -466,14 +559,22 @@ export function CourseEditorPage() {
       <Container className="max-w-5xl">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <SectionHeading
-            eyebrow="Course Studio"
+            eyebrow={isOwnerMode ? "Owner Course Studio" : "Course Studio"}
             title={course ? course.title : "Create New Course Draft"}
-            description="Configure course details, pricing, cover artwork, and structured sections before moderation review."
+            description={
+              isOwnerMode
+                ? "Create or edit SkillSphere courses directly, attach videos/resources, configure completion rules, and publish immediately."
+                : "Configure course details, pricing, cover artwork, and structured sections before moderation review."
+            }
           />
           <div className="flex items-center gap-2">
             {course ? <Badge tone="blue">{course.status.replace("_", " ")}</Badge> : null}
-            <LinkButton to="/teacher/dashboard" variant="outline" size="sm">
-              Back to Studio
+            <LinkButton
+              to={isOwnerMode ? "/owner" : "/teacher/dashboard"}
+              variant="outline"
+              size="sm"
+            >
+              {isOwnerMode ? "Back to Control Center" : "Back to Studio"}
             </LinkButton>
           </div>
         </div>
@@ -682,6 +783,78 @@ export function CourseEditorPage() {
                       <option value="INR">INR (₹)</option>
                       <option value="USD">USD ($)</option>
                     </Select>
+                  </div>
+
+                  <div className="space-y-3 rounded-xl border border-border-subtle bg-surface-bg p-4">
+                    <div>
+                      <h3 className="text-sm font-bold text-text-main">
+                        Certificate &amp; Completion Rules
+                      </h3>
+                      <p className="text-xs text-text-secondary">
+                        Define how progress percentage and certificate eligibility are calculated
+                        for enrolled students.
+                      </p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="flex items-center gap-2 text-xs font-medium text-text-main">
+                        <input
+                          type="checkbox"
+                          checked={requireAllMandatoryLessons}
+                          disabled={!isEditable}
+                          onChange={(e) => setRequireAllMandatoryLessons(e.target.checked)}
+                        />
+                        Require 100% of mandatory lessons completed
+                      </label>
+                      <label className="flex items-center gap-2 text-xs font-medium text-text-main">
+                        <input
+                          type="checkbox"
+                          checked={requireAllQuizzesPassed}
+                          disabled={!isEditable}
+                          onChange={(e) => setRequireAllQuizzesPassed(e.target.checked)}
+                        />
+                        Require all quizzes passed
+                      </label>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Input
+                        label="Minimum Quiz Passing Score (%)"
+                        type="number"
+                        min={1}
+                        max={100}
+                        disabled={!isEditable}
+                        value={minimumQuizPassingPercent}
+                        onChange={(e) => setMinimumQuizPassingPercent(e.target.value)}
+                      />
+                      <div className="space-y-2">
+                        <label className="flex items-center gap-2 text-xs font-medium text-text-main">
+                          <input
+                            type="checkbox"
+                            checked={requireFinalAssessment}
+                            disabled={!isEditable}
+                            onChange={(e) => setRequireFinalAssessment(e.target.checked)}
+                          />
+                          Require designated final assessment
+                        </label>
+                        {requireFinalAssessment ? (
+                          <Select
+                            label="Final Assessment Lesson"
+                            disabled={!isEditable}
+                            value={finalAssessmentLessonId}
+                            onChange={(e) => setFinalAssessmentLessonId(e.target.value)}
+                          >
+                            <option value="">Select quiz lesson...</option>
+                            {sections
+                              .flatMap((s) => s.lessons)
+                              .filter((l) => Boolean(l.lessonId) && l.type === "quiz")
+                              .map((l) => (
+                                <option key={l.lessonId} value={l.lessonId}>
+                                  {l.title}
+                                </option>
+                              ))}
+                          </Select>
+                        ) : null}
+                      </div>
+                    </div>
                   </div>
                   {isEditable ? (
                     <div className="flex justify-end pt-2">
@@ -944,6 +1117,30 @@ export function CourseEditorPage() {
                                   />
                                   Free Preview
                                 </label>
+                                <label className="flex items-center gap-2 text-xs font-medium text-text-main">
+                                  <input
+                                    type="checkbox"
+                                    disabled={!isEditable}
+                                    checked={lesson.isMandatory}
+                                    onChange={(e) =>
+                                      setSections((prev) =>
+                                        prev.map((s, si) =>
+                                          si === sIdx
+                                            ? {
+                                                ...s,
+                                                lessons: s.lessons.map((l, li) =>
+                                                  li === lIdx
+                                                    ? { ...l, isMandatory: e.target.checked }
+                                                    : l,
+                                                ),
+                                              }
+                                            : s,
+                                        ),
+                                      )
+                                    }
+                                  />
+                                  Mandatory
+                                </label>
                                 {lesson.type === "quiz" && lesson.lessonId && course ? (
                                   <Button
                                     type="button"
@@ -982,6 +1179,77 @@ export function CourseEditorPage() {
                                   </Button>
                                 ) : null}
                               </div>
+                              <div className="sm:col-span-7">
+                                <Input
+                                  label="Lesson Notes / Reading Summary"
+                                  disabled={!isEditable}
+                                  value={lesson.description}
+                                  placeholder="Optional notes, reading content, or instructions..."
+                                  onChange={(e) =>
+                                    setSections((prev) =>
+                                      prev.map((s, si) =>
+                                        si === sIdx
+                                          ? {
+                                              ...s,
+                                              lessons: s.lessons.map((l, li) =>
+                                                li === lIdx
+                                                  ? { ...l, description: e.target.value }
+                                                  : l,
+                                              ),
+                                            }
+                                          : s,
+                                      ),
+                                    )
+                                  }
+                                />
+                              </div>
+                              <div className="sm:col-span-5 space-y-1">
+                                <span className="block text-xs font-semibold text-text-main">
+                                  Lesson Media (MP4 video / PDF / Image, max 25 MB)
+                                </span>
+                                {lesson.type === "quiz" ? (
+                                  <p className="text-[11px] text-text-secondary">
+                                    Quizzes use the interactive Quiz Builder.
+                                  </p>
+                                ) : lesson.lessonId && course && isEditable ? (
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-bg px-2.5 py-1.5 text-xs font-semibold text-text-main hover:bg-surface-muted">
+                                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                                      {mediaUploadBusyId === lesson.lessonId
+                                        ? "Uploading..."
+                                        : lesson.mediaAssetKey
+                                          ? "Replace Media"
+                                          : "Upload Media"}
+                                      <input
+                                        type="file"
+                                        accept=".mp4,.pdf,.png,.jpg,.jpeg,.webp,video/mp4,application/pdf,image/png,image/jpeg,image/webp"
+                                        className="sr-only"
+                                        disabled={mediaUploadBusyId === lesson.lessonId}
+                                        onChange={(e) => {
+                                          const file = e.target.files?.[0];
+                                          if (file && lesson.lessonId) {
+                                            void handleUploadLessonMedia(lesson.lessonId, file);
+                                          }
+                                          e.target.value = "";
+                                        }}
+                                      />
+                                    </label>
+                                    {lesson.mediaAssetKey ? (
+                                      <Badge tone="teal">Media attached</Badge>
+                                    ) : (
+                                      <span className="text-[11px] text-text-secondary">
+                                        No file attached
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <p className="text-[11px] text-text-secondary">
+                                    {lesson.mediaAssetKey
+                                      ? "Media attached."
+                                      : "Save curriculum first to upload media."}
+                                  </p>
+                                )}
+                              </div>
                             </div>
                           ))}
 
@@ -1004,6 +1272,7 @@ export function CourseEditorPage() {
                                               type: "video",
                                               durationMinutes: 10,
                                               isFreePreview: false,
+                                              isMandatory: true,
                                               mediaAssetKey: "",
                                             },
                                           ],
@@ -1042,8 +1311,9 @@ export function CourseEditorPage() {
             {course && isEditable ? (
               <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-surface-card p-4">
                 <p className="text-xs text-text-secondary">
-                  Ready for publication review? Ensure metadata, pricing, and at least 1 section
-                  with 1 lesson are saved first.
+                  {isOwnerMode
+                    ? "Ready to go live? Owner Studio courses publish directly without moderation delay."
+                    : "Ready for publication review? Ensure metadata, pricing, and at least 1 section with 1 lesson are saved first."}
                 </p>
                 <Button
                   type="button"
@@ -1052,7 +1322,7 @@ export function CourseEditorPage() {
                   onClick={() => void handleSubmitForReview()}
                 >
                   <Send className="h-4 w-4" aria-hidden="true" />
-                  Submit Course for Review
+                  {isOwnerMode ? "Publish Course Immediately" : "Submit Course for Review"}
                 </Button>
               </div>
             ) : null}
@@ -1135,17 +1405,35 @@ export function CourseEditorPage() {
               key={`qq-${qIdx}`}
               className="space-y-2 rounded-xl border border-border-subtle bg-surface-bg p-3"
             >
-              <Input
-                label={`Question ${qIdx + 1}`}
-                value={q.prompt}
-                onChange={(e) =>
-                  setQuizQuestions((prev) =>
-                    prev.map((item, idx) =>
-                      idx === qIdx ? { ...item, prompt: e.target.value } : item,
-                    ),
-                  )
-                }
-              />
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex-1">
+                  <Input
+                    label={`Question ${qIdx + 1}`}
+                    value={q.prompt}
+                    onChange={(e) =>
+                      setQuizQuestions((prev) =>
+                        prev.map((item, idx) =>
+                          idx === qIdx ? { ...item, prompt: e.target.value } : item,
+                        ),
+                      )
+                    }
+                  />
+                </div>
+                {quizQuestions.length > 1 ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Remove question ${qIdx + 1}`}
+                    className="mt-6"
+                    onClick={() =>
+                      setQuizQuestions((prev) => prev.filter((_, idx) => idx !== qIdx))
+                    }
+                  >
+                    <Trash2 className="h-4 w-4 text-red-600" />
+                  </Button>
+                ) : null}
+              </div>
               <Textarea
                 label="Options (one per line, 2-6 lines)"
                 rows={3}

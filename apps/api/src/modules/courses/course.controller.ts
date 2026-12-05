@@ -186,6 +186,25 @@ export class CourseController {
     });
   };
 
+  public uploadTeacherLessonMedia = async (req: Request, res: Response): Promise<void> => {
+    const courseId = String(req.params.courseId ?? "").trim();
+    const lessonId = String(req.params.lessonId ?? "").trim();
+    if (!courseId || !lessonId) {
+      throw new AppError("Course ID and lesson ID are required", 400, "VALIDATION_ERROR");
+    }
+    const course = await this.courseService.uploadTeacherLessonMedia(
+      courseId,
+      lessonId,
+      req.auth!.userId,
+      req.file,
+    );
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "Lesson media uploaded",
+      data: { course },
+    });
+  };
+
   public submitTeacherCourse = async (req: Request, res: Response): Promise<void> => {
     const courseId = String(req.params.courseId ?? "").trim();
     if (!courseId) throw new AppError("Course ID is required", 400, "VALIDATION_ERROR");

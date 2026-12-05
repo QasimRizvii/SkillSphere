@@ -1,4 +1,12 @@
-import { Router, type RequestHandler, type Router as ExpressRouter } from "express";
+import {
+  Router,
+  type NextFunction,
+  type Request,
+  type RequestHandler,
+  type Response,
+  type Router as ExpressRouter,
+} from "express";
+import { isPrivilegedAdminRole } from "@skillsphere/shared-types";
 import type { LiveRoomProvider } from "../integrations/liveVideo/liveRoomProvider.js";
 import type { PaymentGatewayProvider } from "../integrations/payments/paymentGatewayProvider.js";
 import {
@@ -6,7 +14,9 @@ import {
   createOptionalAuthMiddleware,
 } from "../middleware/auth.middleware.js";
 import type { RealtimeEmitter } from "../sockets/realtime.js";
+import { AppError } from "../utils/appError.js";
 import type { DocumentStorageProvider } from "../utils/documentStorage.js";
+import { NotificationDispatcher } from "../utils/notificationDispatcher.js";
 import type { AuthNotificationSender } from "./auth/auth.mailer.js";
 import type { IAuthRepository } from "./auth/auth.repository.js";
 import { createAuthRouter } from "./auth/auth.routes.js";
@@ -73,6 +83,14 @@ import {
 } from "./teachers/teacher.routes.js";
 import { TeacherService } from "./teachers/teacher.service.js";
 import { createUsersRouter } from "./users/users.routes.js";
+import { OwnerController } from "./owner/owner.controller.js";
+import { OwnerRepository } from "./owner/owner.repository.js";
+import {
+  createContactRouter,
+  createOwnerRouter,
+  createPlatformRouter,
+} from "./owner/owner.routes.js";
+import { OwnerService } from "./owner/owner.service.js";
 
 export interface ApiV1Dependencies {
   authRepository: IAuthRepository;
@@ -147,7 +165,83 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
   const requireAuth = createAuthMiddleware(deps.authRepository);
   const optionalAuth = createOptionalAuthMiddleware(deps.authRepository);
 
+  const notifications = new NotificationDispatcher(
+    deps.communityRepository,
+    deps.realtimeGateway,
+    deps.authRepository,
+  );
+  const ownerRepository = new OwnerRepository(
+    deps.authRepository,
+    deps.courseRepository,
+    deps.learningRepository,
+    deps.billingRepository,
+    deps.teacherRepository,
+    deps.aiRepository,
+  );
+  const ownerService = new OwnerService(
+    ownerRepository,
+    deps.authRepository,
+    deps.courseRepository,
+    deps.learningRepository,
+    deps.courseMediaStorage,
+    notifications,
+  );
+  const ownerController = new OwnerController(ownerService);
+
+  const settingsProvider = () => ownerRepository.getSettings();
+  authService.setPlatformSettingsProvider(settingsProvider);
+  teacherService.setRuntimeIntegrations({
+    platformSettingsProvider: settingsProvider,
+    notifications,
+  });
+  courseService.setNotifications(notifications);
+  learningService.setNotifications(notifications);
+  aiService.setPlatformSettingsProvider(settingsProvider);
+  billingService.setNotifications(notifications);
+
   router.use("/health", healthRouter);
+  router.use("/platform", createPlatformRouter({ controller: ownerController }));
+  router.use(
+    "/contact",
+    createContactRouter({ controller: ownerController, limiter: deps.authLimiter }),
+  );
+  router.use("/owner", createOwnerRouter({ controller: ownerController, requireAuth }));
+
+  router.use((req: Request, res: Response, next: NextFunction) => {
+    const p = req.path;
+    if (
+      p.startsWith("/health") ||
+      p.startsWith("/auth") ||
+      p.startsWith("/platform") ||
+      p.startsWith("/owner") ||
+      p.startsWith("/admin") ||
+      p.startsWith("/users/me") ||
+      p.startsWith("/users/admin-check")
+    ) {
+      next();
+      return;
+    }
+    ownerRepository
+      .getSettings()
+      .then((settings) => {
+        if (!settings.maintenanceMode) {
+          next();
+          return;
+        }
+        optionalAuth(req, res, (optErr) => {
+          if (optErr) {
+            next(optErr);
+            return;
+          }
+          if (req.auth && isPrivilegedAdminRole(req.auth.adminRole)) {
+            next();
+            return;
+          }
+          next(new AppError(settings.maintenanceMessage, 503, "MAINTENANCE_MODE"));
+        });
+      })
+      .catch(next);
+  });
   router.use(
     "/auth",
     createAuthRouter({

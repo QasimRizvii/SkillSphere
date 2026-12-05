@@ -118,5 +118,6 @@ export function createCertificatesRouter(options: {
   const router: ExpressRouter = Router();
   router.get("/me", options.requireAuth, options.controller.listMyCertificates);
   router.get("/verify/:certificateNumber", options.controller.verifyCertificate);
+  router.get("/:certificateNumber/pdf", options.controller.downloadCertificatePdf);
   return router;
 }

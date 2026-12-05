@@ -120,6 +120,11 @@ const AdminCoursesPage = lazy(() =>
     default: m.AdminCoursesPage,
   })),
 );
+const OwnerControlCenterPage = lazy(() =>
+  import("@/pages/owner/OwnerControlCenterPage").then((m) => ({
+    default: m.OwnerControlCenterPage,
+  })),
+);
 
 export function AppRoutes() {
   return (
@@ -269,6 +274,30 @@ export function AppRoutes() {
             element={
               <ProtectedRoute requireAdmin>
                 <AdminBillingPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/owner"
+            element={
+              <ProtectedRoute requireAdmin>
+                <OwnerControlCenterPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/owner/courses/new"
+            element={
+              <ProtectedRoute requireAdmin>
+                <CourseEditorPage mode="owner" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/owner/courses/:courseId/edit"
+            element={
+              <ProtectedRoute requireAdmin>
+                <CourseEditorPage mode="owner" />
               </ProtectedRoute>
             }
           />

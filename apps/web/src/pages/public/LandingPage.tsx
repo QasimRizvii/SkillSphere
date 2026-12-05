@@ -34,6 +34,7 @@ import { SectionHeading } from "@/components/ui/SectionHeading";
 import { BRAND } from "@/constants/brand";
 import { DEMO_CATEGORIES } from "@/data/categories";
 import { DEMO_COURSES } from "@/data/courses";
+import { usePlatformStore } from "@/store/platformStore";
 import type { DemoCourse } from "@/types/app";
 import { cn } from "@/utils/cn";
 
@@ -237,6 +238,8 @@ const COMMUNITY_AND_EDUCATOR_FEATURES = [
 ] as const;
 
 export function LandingPage() {
+  const cms = usePlatformStore((s) => s.cms);
+  const settings = usePlatformStore((s) => s.settings);
   const [previewCourse, setPreviewCourse] = useState<DemoCourse | null>(null);
   const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<WorkspacePreviewTab>("tutor");
   const featuredCourses = DEMO_COURSES.filter((course) => course.featured).slice(0, 3);
@@ -261,31 +264,30 @@ export function LandingPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="violet">
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  Global AI Learning &amp; Teaching Platform
+                  {cms?.heroEyebrow || "Global AI Learning & Teaching Platform"}
                 </Badge>
                 <Badge tone="teal">Free Starter Access · Verified Educators</Badge>
               </div>
 
               <h1 className="mt-6 text-4xl font-extrabold tracking-tight text-text-main sm:text-5xl lg:text-[3.25rem] lg:leading-[1.1]">
-                {BRAND.name}
+                {settings?.siteName || BRAND.name}
                 <span className="mt-2.5 block text-2xl font-bold text-brand-primary sm:text-3xl">
-                  {BRAND.tagline}
+                  {cms?.heroTitle || BRAND.tagline}
                 </span>
               </h1>
 
               <p className="mt-5 max-w-xl text-base leading-relaxed text-text-secondary sm:text-[17px]">
-                Learn at your own pace with structured video courses, scheduled live classes with
-                vetted instructors, and an AI study assistant grounded in your lesson syllabus—or
-                apply from the same account to publish and monetize courses globally.
+                {cms?.heroSubtitle ||
+                  "Learn at your own pace with structured video courses, scheduled live classes with vetted instructors, and an AI study assistant grounded in your lesson syllabus—or apply from the same account to publish and monetize courses globally."}
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-3">
                 <LinkButton to="/courses" variant="primary" size="lg">
-                  Explore Courses
+                  {cms?.heroPrimaryCtaLabel || "Explore Courses"}
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </LinkButton>
                 <LinkButton to="/register" variant="outline" size="lg">
-                  Start Learning Free
+                  {cms?.heroSecondaryCtaLabel || "Start Learning Free"}
                 </LinkButton>
                 <LinkButton to="/how-it-works" variant="ghost" size="lg">
                   How It Works

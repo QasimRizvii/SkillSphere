@@ -40,6 +40,20 @@ export const loginSchema = z
   .object({
     email: emailSchema,
     password: z.string().min(1, "Password is required").max(128, "Invalid password"),
+    totpCode: z.string().trim().min(6).max(16).optional(),
+  })
+  .strict();
+
+export const mfaVerifyCodeSchema = z
+  .object({
+    code: z.string().trim().min(6, "Enter a 6-digit authenticator or backup code").max(16),
+  })
+  .strict();
+
+export const mfaDisableSchema = z
+  .object({
+    currentPassword: z.string().min(1, "Current password is required").max(128),
+    code: z.string().trim().min(6, "Enter a 6-digit authenticator or backup code").max(16),
   })
   .strict();
 
@@ -106,3 +120,5 @@ export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
 export type ResendVerificationInput = z.infer<typeof resendVerificationSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+export type MfaVerifyCodeInput = z.infer<typeof mfaVerifyCodeSchema>;
+export type MfaDisableInput = z.infer<typeof mfaDisableSchema>;

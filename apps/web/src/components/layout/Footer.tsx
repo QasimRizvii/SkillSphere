@@ -3,28 +3,33 @@ import { Globe2, Mail, ShieldCheck } from "lucide-react";
 import { Container } from "@/components/ui/Container";
 import { BRAND } from "@/constants/brand";
 import { FOOTER_COLUMNS } from "@/data/navigation";
+import { usePlatformStore } from "@/store/platformStore";
 
 export function Footer() {
+  const settings = usePlatformStore((s) => s.settings);
+  const cms = usePlatformStore((s) => s.cms);
+  const siteName = settings?.siteName || BRAND.name;
+  const tagline = settings?.tagline || BRAND.tagline;
+  const supportEmail = settings?.supportEmail || BRAND.supportEmail;
+  const description = cms?.footerTagline || BRAND.description;
   return (
     <footer className="border-t border-white/10 bg-[#0B0B0B] text-white">
       <Container className="py-14 sm:py-16">
         <div className="grid gap-12 lg:grid-cols-12">
           <div className="lg:col-span-4">
             <Link to="/" className="inline-flex items-center rounded-lg focus:outline-none">
-              <span className="text-lg font-extrabold tracking-tight text-white">{BRAND.name}</span>
+              <span className="text-lg font-extrabold tracking-tight text-white">{siteName}</span>
             </Link>
-            <p className="mt-3 text-sm font-semibold text-teal-400">{BRAND.tagline}</p>
-            <p className="mt-3 max-w-sm text-sm leading-relaxed text-neutral-400">
-              {BRAND.description}
-            </p>
+            <p className="mt-3 text-sm font-semibold text-teal-400">{tagline}</p>
+            <p className="mt-3 max-w-sm text-sm leading-relaxed text-neutral-400">{description}</p>
 
             <div className="mt-5 space-y-2.5 text-xs text-neutral-400">
               <a
-                href={`mailto:${BRAND.supportEmail}`}
+                href={`mailto:${supportEmail}`}
                 className="inline-flex items-center gap-2 text-neutral-300 transition-colors hover:text-white"
               >
                 <Mail className="h-3.5 w-3.5 text-teal-400" aria-hidden="true" />
-                {BRAND.supportEmail}
+                {supportEmail}
               </a>
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] font-medium text-neutral-300">

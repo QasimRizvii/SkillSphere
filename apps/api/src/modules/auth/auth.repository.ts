@@ -36,6 +36,10 @@ export interface StoredUserRecord {
   timezone: string;
   preferredLanguage: string;
   avatarUrl: string | null;
+  mfaEnabled?: boolean;
+  mfaSecretEncrypted?: string | null;
+  mfaPendingSecretEncrypted?: string | null;
+  mfaBackupCodesHash?: string[];
   lastLoginAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -82,6 +86,7 @@ export function toPublicUserDto(user: StoredUserRecord): PublicUserDto {
     timezone: user.timezone,
     preferredLanguage: user.preferredLanguage,
     avatarUrl: user.avatarUrl,
+    mfaEnabled: Boolean(user.mfaEnabled),
     lastLoginAt: user.lastLoginAt ? user.lastLoginAt.toISOString() : null,
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
@@ -121,6 +126,14 @@ export interface IAuthRepository {
   updatePasswordHash(userId: string, passwordHash: string): Promise<void>;
   updateUserProfile(userId: string, patch: UpdateProfileInput): Promise<StoredUserRecord | null>;
   updateUserSubscriptionTier(userId: string, tier: AiPlanTier): Promise<void>;
+  setPendingMfaSecret(userId: string, pendingSecretEncrypted: string): Promise<void>;
+  enableMfa(
+    userId: string,
+    secretEncrypted: string,
+    backupCodesHash: string[],
+  ): Promise<StoredUserRecord | null>;
+  disableMfa(userId: string): Promise<StoredUserRecord | null>;
+  consumeMfaBackupCode(userId: string, backupCodeHash: string): Promise<boolean>;
 
   allocateSessionId(): string;
   createSession(input: {
@@ -182,6 +195,10 @@ function mapMongoUser(doc: {
   timezone: string;
   preferredLanguage: string;
   avatarUrl: string | null;
+  mfaEnabled?: boolean;
+  mfaSecretEncrypted?: string | null;
+  mfaPendingSecretEncrypted?: string | null;
+  mfaBackupCodesHash?: string[];
   lastLoginAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -208,6 +225,10 @@ function mapMongoUser(doc: {
     timezone: doc.timezone,
     preferredLanguage: doc.preferredLanguage,
     avatarUrl: doc.avatarUrl,
+    mfaEnabled: Boolean(doc.mfaEnabled),
+    mfaSecretEncrypted: doc.mfaSecretEncrypted ?? null,
+    mfaPendingSecretEncrypted: doc.mfaPendingSecretEncrypted ?? null,
+    mfaBackupCodesHash: doc.mfaBackupCodesHash ?? [],
     lastLoginAt: doc.lastLoginAt,
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
@@ -267,7 +288,9 @@ export class MongoAuthRepository implements IAuthRepository {
 
   public async findUserByEmail(email: string): Promise<StoredUserRecord | null> {
     const doc = await UserModel.findOne({ email: email.toLowerCase() })
-      .select("+passwordHash +failedLoginAttempts +lockedUntil")
+      .select(
+        "+passwordHash +failedLoginAttempts +lockedUntil +mfaSecretEncrypted +mfaPendingSecretEncrypted +mfaBackupCodesHash",
+      )
       .lean();
     return doc ? mapMongoUser(doc) : null;
   }
@@ -277,7 +300,9 @@ export class MongoAuthRepository implements IAuthRepository {
       return null;
     }
     const doc = await UserModel.findById(userId)
-      .select("+passwordHash +failedLoginAttempts +lockedUntil")
+      .select(
+        "+passwordHash +failedLoginAttempts +lockedUntil +mfaSecretEncrypted +mfaPendingSecretEncrypted +mfaBackupCodesHash",
+      )
       .lean();
     return doc ? mapMongoUser(doc) : null;
   }
@@ -351,6 +376,57 @@ export class MongoAuthRepository implements IAuthRepository {
   public async updateUserSubscriptionTier(userId: string, tier: AiPlanTier): Promise<void> {
     if (!mongoose.Types.ObjectId.isValid(userId)) return;
     await UserModel.updateOne({ _id: userId }, { $set: { subscriptionTier: tier } });
+  }
+
+  public async setPendingMfaSecret(userId: string, pendingSecretEncrypted: string): Promise<void> {
+    await UserModel.updateOne(
+      { _id: userId },
+      { $set: { mfaPendingSecretEncrypted: pendingSecretEncrypted } },
+    );
+  }
+
+  public async enableMfa(
+    userId: string,
+    secretEncrypted: string,
+    backupCodesHash: string[],
+  ): Promise<StoredUserRecord | null> {
+    const updated = await UserModel.findByIdAndUpdate(
+      userId,
+      {
+        $set: {
+          mfaEnabled: true,
+          mfaSecretEncrypted: secretEncrypted,
+          mfaPendingSecretEncrypted: null,
+          mfaBackupCodesHash: backupCodesHash,
+        },
+      },
+      { new: true },
+    ).lean();
+    return updated ? mapMongoUser(updated) : null;
+  }
+
+  public async disableMfa(userId: string): Promise<StoredUserRecord | null> {
+    const updated = await UserModel.findByIdAndUpdate(
+      userId,
+      {
+        $set: {
+          mfaEnabled: false,
+          mfaSecretEncrypted: null,
+          mfaPendingSecretEncrypted: null,
+          mfaBackupCodesHash: [],
+        },
+      },
+      { new: true },
+    ).lean();
+    return updated ? mapMongoUser(updated) : null;
+  }
+
+  public async consumeMfaBackupCode(userId: string, backupCodeHash: string): Promise<boolean> {
+    const res = await UserModel.updateOne(
+      { _id: userId, mfaBackupCodesHash: backupCodeHash },
+      { $pull: { mfaBackupCodesHash: backupCodeHash } },
+    );
+    return res.modifiedCount > 0;
   }
 
   public allocateSessionId(): string {
@@ -556,6 +632,10 @@ export class InMemoryAuthRepository implements IAuthRepository {
       timezone: "UTC",
       preferredLanguage: "en",
       avatarUrl: null,
+      mfaEnabled: false,
+      mfaSecretEncrypted: null,
+      mfaPendingSecretEncrypted: null,
+      mfaBackupCodesHash: [],
       lastLoginAt: null,
       createdAt: now,
       updatedAt: now,
@@ -648,6 +728,49 @@ export class InMemoryAuthRepository implements IAuthRepository {
     if (!user) return;
     user.subscriptionTier = tier;
     user.updatedAt = new Date();
+  }
+
+  public async setPendingMfaSecret(userId: string, pendingSecretEncrypted: string): Promise<void> {
+    const user = this.users.get(userId);
+    if (!user) return;
+    user.mfaPendingSecretEncrypted = pendingSecretEncrypted;
+    user.updatedAt = new Date();
+  }
+
+  public async enableMfa(
+    userId: string,
+    secretEncrypted: string,
+    backupCodesHash: string[],
+  ): Promise<StoredUserRecord | null> {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    user.mfaEnabled = true;
+    user.mfaSecretEncrypted = secretEncrypted;
+    user.mfaPendingSecretEncrypted = null;
+    user.mfaBackupCodesHash = [...backupCodesHash];
+    user.updatedAt = new Date();
+    return { ...user, capabilities: { ...user.capabilities } };
+  }
+
+  public async disableMfa(userId: string): Promise<StoredUserRecord | null> {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    user.mfaEnabled = false;
+    user.mfaSecretEncrypted = null;
+    user.mfaPendingSecretEncrypted = null;
+    user.mfaBackupCodesHash = [];
+    user.updatedAt = new Date();
+    return { ...user, capabilities: { ...user.capabilities } };
+  }
+
+  public async consumeMfaBackupCode(userId: string, backupCodeHash: string): Promise<boolean> {
+    const user = this.users.get(userId);
+    if (!user || !user.mfaBackupCodesHash) return false;
+    const idx = user.mfaBackupCodesHash.indexOf(backupCodeHash);
+    if (idx === -1) return false;
+    user.mfaBackupCodesHash = user.mfaBackupCodesHash.filter((_, i) => i !== idx);
+    user.updatedAt = new Date();
+    return true;
   }
 
   public allocateSessionId(): string {

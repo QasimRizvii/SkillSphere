@@ -34,6 +34,16 @@ export const courseCatalogQuerySchema = paginationQuerySchema
   })
   .strict();
 
+export const courseCertificateSettingsSchema = z
+  .object({
+    requireAllMandatoryLessons: z.boolean().optional().default(true),
+    requireAllQuizzesPassed: z.boolean().optional().default(true),
+    minimumQuizPassingPercent: z.coerce.number().int().min(1).max(100).optional().default(70),
+    requireFinalAssessment: z.boolean().optional().default(false),
+    finalAssessmentLessonId: z.string().trim().max(80).nullable().optional().default(null),
+  })
+  .strict();
+
 export const createCourseSchema = z
   .object({
     title: z.string().trim().min(5, "Course title must be at least 5 characters").max(140),
@@ -43,6 +53,7 @@ export const createCourseSchema = z
     level: courseLevelSchema.default("all_levels"),
     language: z.string().trim().min(2, "Language is required").max(40).default("English"),
     pricing: coursePricingSchema,
+    certificateSettings: courseCertificateSettingsSchema.optional(),
     learningOutcomes: z.array(z.string().trim().min(3).max(200)).max(12).optional().default([]),
     prerequisites: z.array(z.string().trim().min(2).max(200)).max(10).optional().default([]),
     tags: z.array(z.string().trim().min(2).max(40)).max(10).optional().default([]),
@@ -68,6 +79,7 @@ export const courseLessonInputSchema = z
     type: lessonTypeSchema,
     durationMinutes: z.coerce.number().int().min(1, "Duration must be at least 1 minute").max(600),
     isFreePreview: z.boolean().default(false),
+    isMandatory: z.boolean().optional().default(true),
     mediaAssetKey: z.string().trim().max(255).nullable().optional().default(null),
     order: z.coerce.number().int().min(0).max(500),
   })
@@ -113,7 +125,7 @@ export const adminUpdateCategorySchema = adminCreateCategorySchema.partial().str
 export const adminCoursesQuerySchema = paginationQuerySchema
   .extend({
     status: z
-      .enum(["all", "draft", "pending_review", "published", "rejected", "suspended"])
+      .enum(["all", "draft", "pending_review", "published", "rejected", "suspended", "archived"])
       .optional()
       .default("all"),
     q: z.string().trim().max(120).optional().default(""),
@@ -122,7 +134,7 @@ export const adminCoursesQuerySchema = paginationQuerySchema
 
 export const adminCourseModerationSchema = z
   .object({
-    action: z.enum(["publish", "reject", "suspend", "restore"]),
+    action: z.enum(["publish", "reject", "suspend", "restore", "unpublish", "archive"]),
     notes: z.string().trim().max(1000).optional().default(""),
   })
   .strict()
@@ -130,6 +142,8 @@ export const adminCourseModerationSchema = z
     (payload) =>
       payload.action === "publish" ||
       payload.action === "restore" ||
+      payload.action === "unpublish" ||
+      payload.action === "archive" ||
       payload.notes.trim().length >= 10,
     {
       message:

@@ -19,6 +19,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Download,
   FileText,
   Flag,
   HelpCircle,
@@ -50,6 +51,8 @@ import {
   submitCommunityReport,
 } from "@/services/communityService";
 import {
+  downloadCertificatePdf,
+  fetchLessonMediaBlob,
   getCoursePlayer,
   getLearnerAssessment,
   submitAssessmentAttempt,
@@ -76,6 +79,11 @@ export function CoursePlayerPage() {
   const [attemptResult, setAttemptResult] = useState<AssessmentAttemptResultDto | null>(null);
 
   const [celebrationCert, setCelebrationCert] = useState<CertificateDto | null>(null);
+  const [lessonMediaUrl, setLessonMediaUrl] = useState<string | null>(null);
+  const [lessonMediaMime, setLessonMediaMime] = useState<string | null>(null);
+  const [lessonMediaLoading, setLessonMediaLoading] = useState(false);
+  const [lessonMediaError, setLessonMediaError] = useState<string | null>(null);
+  const [pdfDownloading, setPdfDownloading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -190,6 +198,64 @@ export function CoursePlayerPage() {
       active = false;
     };
   }, [activeLesson, course]);
+
+  useEffect(() => {
+    if (!course || !activeLesson || !activeLesson.mediaAssetKey) {
+      setLessonMediaMime(null);
+      setLessonMediaError(null);
+      setLessonMediaUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      return;
+    }
+
+    let active = true;
+    let createdUrl: string | null = null;
+    setLessonMediaLoading(true);
+    setLessonMediaError(null);
+    setLessonMediaMime(null);
+    setLessonMediaUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+
+    fetchLessonMediaBlob(course.id, activeLesson.lessonId)
+      .then(({ blob, mimeType }) => {
+        if (!active) return;
+        createdUrl = URL.createObjectURL(blob);
+        setLessonMediaUrl(createdUrl);
+        setLessonMediaMime(mimeType);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setLessonMediaError(
+          err instanceof ApiClientError ? err.message : "Could not stream lesson media.",
+        );
+      })
+      .finally(() => {
+        if (active) setLessonMediaLoading(false);
+      });
+
+    return () => {
+      active = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [activeLesson, course]);
+
+  const handleDownloadCertificatePdf = async (certNumber: string) => {
+    setActionError(null);
+    setPdfDownloading(true);
+    try {
+      await downloadCertificatePdf(certNumber);
+    } catch (err) {
+      setActionError(
+        err instanceof ApiClientError ? err.message : "Could not download certificate PDF.",
+      );
+    } finally {
+      setPdfDownloading(false);
+    }
+  };
 
   const selectLesson = (lessonId: string) => {
     setActiveLessonId(lessonId);
@@ -492,8 +558,10 @@ export function CoursePlayerPage() {
               <Card>
                 <CardContent className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-bold text-text-main">Course Curriculum</h2>
-                    <Badge tone="teal">{enrollment.progressPercent}%</Badge>
+                    <h2 className="text-sm font-bold text-text-main">Course Progress</h2>
+                    <Badge tone={enrollment.certificateEligible ? "teal" : "blue"}>
+                      {enrollment.progressPercent}%
+                    </Badge>
                   </div>
                   <div className="h-2 w-full overflow-hidden rounded-full bg-surface-muted">
                     <div
@@ -501,6 +569,78 @@ export function CoursePlayerPage() {
                       style={{ width: `${enrollment.progressPercent}%` }}
                     />
                   </div>
+                  {(() => {
+                    const totalReq =
+                      enrollment.requiredLessonsCount ?? enrollment.totalLessonsSnapshot;
+                    const completedReq =
+                      enrollment.completedRequiredLessonsCount ?? enrollment.completedLessonsCount;
+                    const remainingReq =
+                      enrollment.remainingRequiredLessonsCount ??
+                      Math.max(0, totalReq - completedReq);
+                    const totalMod = enrollment.totalModulesCount ?? course.sections.length;
+                    const completedMod = enrollment.completedModulesCount ?? 0;
+                    const totalQuizzes = enrollment.mandatoryQuizzesCount ?? 0;
+                    const passedQuizzes = enrollment.passedMandatoryQuizzesCount ?? 0;
+                    const eligible = Boolean(
+                      enrollment.certificateEligible ?? enrollment.certificateNumber,
+                    );
+                    return (
+                      <div className="space-y-2 rounded-xl border border-border-subtle bg-surface-bg p-3 text-xs">
+                        <div className="flex justify-between text-text-secondary">
+                          <span>Completed Lessons</span>
+                          <strong className="text-text-main">
+                            {completedReq} / {totalReq}
+                          </strong>
+                        </div>
+                        <div className="flex justify-between text-text-secondary">
+                          <span>Remaining Lessons</span>
+                          <strong className="text-text-main">{remainingReq}</strong>
+                        </div>
+                        <div className="flex justify-between text-text-secondary">
+                          <span>Completed Modules</span>
+                          <strong className="text-text-main">
+                            {completedMod} / {totalMod}
+                          </strong>
+                        </div>
+                        {totalQuizzes > 0 ? (
+                          <div className="flex justify-between text-text-secondary">
+                            <span>Required Quizzes</span>
+                            <strong className="text-text-main">
+                              {passedQuizzes} / {totalQuizzes} passed
+                            </strong>
+                          </div>
+                        ) : null}
+                        <div className="border-t border-border-subtle pt-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-text-secondary">Certificate Status</span>
+                            <Badge tone={eligible ? "teal" : "amber"}>
+                              {eligible ? "Unlocked" : "Not Yet Eligible"}
+                            </Badge>
+                          </div>
+                          {!eligible ? (
+                            <p className="mt-1 text-[11px] text-text-secondary">
+                              Complete the remaining required lessons and assessments to unlock your
+                              certificate.
+                            </p>
+                          ) : enrollment.certificateNumber ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="mt-2 w-full"
+                              disabled={pdfDownloading}
+                              onClick={() =>
+                                void handleDownloadCertificatePdf(enrollment.certificateNumber!)
+                              }
+                            >
+                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                              {pdfDownloading ? "Downloading..." : "Download PDF Certificate"}
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <div className="space-y-3">
                     {course.sections.map((section) => (
@@ -746,15 +886,64 @@ export function CoursePlayerPage() {
                     </div>
                   ) : (
                     <div className="space-y-4">
-                      <div className="flex aspect-video flex-col items-center justify-center rounded-2xl border border-border-subtle bg-slate-900 p-6 text-center text-white">
-                        <Play className="h-10 w-10 text-brand-accent" aria-hidden="true" />
-                        <p className="mt-3 text-sm font-semibold">{activeLesson.title}</p>
-                        <p className="mt-1 text-xs text-slate-300">
-                          {activeLesson.type === "video"
-                            ? `Resume position: ${activeProgress?.lastPositionSeconds ?? 0}s`
-                            : "Lesson reading & downloadable resource stage"}
-                        </p>
-                      </div>
+                      {activeLesson.mediaAssetKey ? (
+                        lessonMediaLoading ? (
+                          <div className="flex aspect-video flex-col items-center justify-center rounded-2xl border border-border-subtle bg-slate-900 p-6 text-center text-white">
+                            <Play className="h-10 w-10 text-brand-accent" aria-hidden="true" />
+                            <p className="mt-3 text-sm font-semibold">{activeLesson.title}</p>
+                            <p className="mt-1 text-xs text-slate-300">Loading lesson media...</p>
+                          </div>
+                        ) : lessonMediaError ? (
+                          <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-xs text-red-700">
+                            {lessonMediaError}
+                          </div>
+                        ) : lessonMediaUrl && lessonMediaMime?.startsWith("video/") ? (
+                          <video
+                            src={lessonMediaUrl}
+                            controls
+                            className="aspect-video w-full rounded-2xl border border-border-subtle bg-black"
+                            onEnded={() => {
+                              if (!activeProgress?.isCompleted) {
+                                void handleSaveProgress({ markCompleted: true });
+                              }
+                            }}
+                          />
+                        ) : lessonMediaUrl && lessonMediaMime?.startsWith("image/") ? (
+                          <img
+                            src={lessonMediaUrl}
+                            alt={activeLesson.title}
+                            className="max-h-[480px] w-full rounded-2xl border border-border-subtle object-contain bg-surface-bg"
+                          />
+                        ) : lessonMediaUrl ? (
+                          <div className="space-y-2">
+                            <iframe
+                              src={lessonMediaUrl}
+                              title={activeLesson.title}
+                              className="h-[460px] w-full rounded-2xl border border-border-subtle bg-white"
+                            />
+                            <div className="flex justify-end">
+                              <a
+                                href={lessonMediaUrl}
+                                download={`${activeLesson.title}.pdf`}
+                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-primary hover:underline"
+                              >
+                                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                Download Lesson Material
+                              </a>
+                            </div>
+                          </div>
+                        ) : null
+                      ) : (
+                        <div className="flex aspect-video flex-col items-center justify-center rounded-2xl border border-border-subtle bg-slate-900 p-6 text-center text-white">
+                          <Play className="h-10 w-10 text-brand-accent" aria-hidden="true" />
+                          <p className="mt-3 text-sm font-semibold">{activeLesson.title}</p>
+                          <p className="mt-1 text-xs text-slate-300">
+                            {activeLesson.type === "video"
+                              ? `Resume position: ${activeProgress?.lastPositionSeconds ?? 0}s (instructor notes below)`
+                              : "Structured reading & study lesson"}
+                          </p>
+                        </div>
+                      )}
 
                       {activeLesson.description ? (
                         <p className="whitespace-pre-line text-sm leading-relaxed text-text-secondary">
@@ -1048,16 +1237,25 @@ export function CoursePlayerPage() {
                 <strong className="text-text-main">{celebrationCert.certificateNumber}</strong>
               </p>
             </div>
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => setCelebrationCert(null)}>
                 Stay in Player
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={pdfDownloading}
+                onClick={() => void handleDownloadCertificatePdf(celebrationCert.certificateNumber)}
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                {pdfDownloading ? "Downloading..." : "Download PDF"}
               </Button>
               <LinkButton
                 to={`/certificates/${celebrationCert.certificateNumber}`}
                 variant="primary"
                 size="sm"
               >
-                View & Print Certificate
+                Verify Certificate
               </LinkButton>
             </div>
           </div>

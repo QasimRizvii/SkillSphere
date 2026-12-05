@@ -10,6 +10,8 @@ export interface CertificateDocument {
   instructorNameSnapshot: string;
   issuedAt: Date;
   isValid: boolean;
+  revokedAt?: Date | null;
+  revocationReason?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -38,6 +40,8 @@ const certificateSchema = new Schema<CertificateDocument>(
     instructorNameSnapshot: { type: String, required: true, trim: true, maxlength: 120 },
     issuedAt: { type: Date, required: true, default: Date.now },
     isValid: { type: Boolean, required: true, default: true },
+    revokedAt: { type: Date, default: null },
+    revocationReason: { type: String, default: null, maxlength: 300 },
   },
   {
     collection: "certificates",

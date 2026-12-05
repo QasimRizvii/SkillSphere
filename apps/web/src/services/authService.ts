@@ -1,5 +1,6 @@
 import type {
   AuthSessionApiResponse,
+  MfaSetupApiResponse,
   SessionsListApiResponse,
   UserProfileApiResponse,
 } from "@skillsphere/api-contracts";
@@ -7,12 +8,16 @@ import type {
   ApiResponse,
   AuthSessionDto,
   AuthSessionPayload,
+  MfaLoginChallengePayload,
+  MfaSetupPayload,
   PublicUserDto,
 } from "@skillsphere/shared-types";
 import type {
   ChangePasswordInput,
   ForgotPasswordInput,
   LoginInput,
+  MfaDisableInput,
+  MfaVerifyCodeInput,
   RegisterInput,
   ResendVerificationInput,
   ResetPasswordInput,
@@ -29,8 +34,13 @@ export async function registerUser(input: RegisterInput): Promise<AuthSessionPay
   return response.data.data;
 }
 
-export async function loginUser(input: LoginInput): Promise<AuthSessionPayload> {
-  const response = await apiClient.post<AuthSessionApiResponse>("/auth/login", input);
+export async function loginUser(
+  input: LoginInput,
+): Promise<AuthSessionPayload | MfaLoginChallengePayload> {
+  const response = await apiClient.post<ApiResponse<AuthSessionPayload | MfaLoginChallengePayload>>(
+    "/auth/login",
+    input,
+  );
   if (!response.data.data) {
     throw new Error("Login did not return a session payload");
   }
@@ -130,4 +140,32 @@ export async function changeUserPassword(input: ChangePasswordInput): Promise<st
     input,
   );
   return response.data.message;
+}
+
+export async function setupMfa(): Promise<MfaSetupPayload> {
+  const response = await apiClient.post<MfaSetupApiResponse>("/auth/mfa/setup", {});
+  if (!response.data.data) {
+    throw new Error("MFA setup payload was empty");
+  }
+  return response.data.data;
+}
+
+export async function enableMfa(
+  input: MfaVerifyCodeInput,
+): Promise<{ user: PublicUserDto; backupCodes: string[] }> {
+  const response = await apiClient.post<
+    ApiResponse<{ user: PublicUserDto; backupCodes: string[] }>
+  >("/auth/mfa/enable", input);
+  if (!response.data.data?.user) {
+    throw new Error("MFA activation failed");
+  }
+  return response.data.data;
+}
+
+export async function disableMfa(input: MfaDisableInput): Promise<PublicUserDto> {
+  const response = await apiClient.post<UserProfileApiResponse>("/auth/mfa/disable", input);
+  if (!response.data.data?.user) {
+    throw new Error("MFA disable response was empty");
+  }
+  return response.data.data.user;
 }

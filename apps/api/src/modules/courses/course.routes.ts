@@ -16,13 +16,21 @@ import { Router, type RequestHandler, type Router as ExpressRouter } from "expre
 import multer from "multer";
 import { requireAdmin, requireCapability } from "../../middleware/auth.middleware.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
-import { MAX_COURSE_THUMBNAIL_BYTES } from "../../utils/documentStorage.js";
+import { MAX_COURSE_MEDIA_BYTES, MAX_COURSE_THUMBNAIL_BYTES } from "../../utils/documentStorage.js";
 import type { CourseController } from "./course.controller.js";
 
 const thumbnailUpload = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: MAX_COURSE_THUMBNAIL_BYTES,
+    files: 1,
+  },
+});
+
+const lessonMediaUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_COURSE_MEDIA_BYTES,
     files: 1,
   },
 });
@@ -97,6 +105,13 @@ export function createTeacherCoursesRouter(options: {
     guardTeacher,
     thumbnailUpload.single("file"),
     options.controller.uploadTeacherThumbnail,
+  );
+  router.post(
+    "/:courseId/lessons/:lessonId/media",
+    options.requireAuth,
+    guardTeacher,
+    lessonMediaUpload.single("file"),
+    options.controller.uploadTeacherLessonMedia,
   );
   router.post(
     "/:courseId/submit",

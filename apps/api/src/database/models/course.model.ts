@@ -1,4 +1,5 @@
 import type {
+  CourseCertificateSettingsDto,
   CourseCurrency,
   CourseLevel,
   CoursePromoVideoMetaDto,
@@ -14,6 +15,7 @@ export interface EmbeddedCourseLesson {
   type: LessonType;
   durationMinutes: number;
   isFreePreview: boolean;
+  isMandatory: boolean;
   mediaAssetKey: string | null;
   order: number;
 }
@@ -44,6 +46,7 @@ export interface CourseDocument {
   language: string;
   thumbnailStorageKey: string | null;
   promoVideoMeta: CoursePromoVideoMetaDto | null;
+  certificateSettings: CourseCertificateSettingsDto;
   pricing: EmbeddedCoursePricing;
   learningOutcomes: string[];
   prerequisites: string[];
@@ -77,6 +80,7 @@ const courseLessonSchema = new Schema<EmbeddedCourseLesson>(
     },
     durationMinutes: { type: Number, required: true, min: 1, max: 600 },
     isFreePreview: { type: Boolean, required: true, default: false },
+    isMandatory: { type: Boolean, required: true, default: true },
     mediaAssetKey: { type: String, default: null },
     order: { type: Number, required: true, min: 0 },
   },
@@ -148,6 +152,23 @@ const courseSchema = new Schema<CourseDocument>(
       default: null,
       _id: false,
     },
+    certificateSettings: {
+      type: {
+        requireAllMandatoryLessons: { type: Boolean, default: true },
+        requireAllQuizzesPassed: { type: Boolean, default: true },
+        minimumQuizPassingPercent: { type: Number, min: 1, max: 100, default: 70 },
+        requireFinalAssessment: { type: Boolean, default: false },
+        finalAssessmentLessonId: { type: String, default: null },
+      },
+      default: () => ({
+        requireAllMandatoryLessons: true,
+        requireAllQuizzesPassed: true,
+        minimumQuizPassingPercent: 70,
+        requireFinalAssessment: false,
+        finalAssessmentLessonId: null,
+      }),
+      _id: false,
+    },
     pricing: { type: coursePricingSchema, required: true },
     learningOutcomes: { type: [String], default: [] },
     prerequisites: { type: [String], default: [] },
@@ -157,7 +178,7 @@ const courseSchema = new Schema<CourseDocument>(
     totalLessons: { type: Number, required: true, min: 0, default: 0 },
     status: {
       type: String,
-      enum: ["draft", "pending_review", "published", "rejected", "suspended"],
+      enum: ["draft", "pending_review", "published", "rejected", "suspended", "archived"],
       required: true,
       default: "draft",
     },

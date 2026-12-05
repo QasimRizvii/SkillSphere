@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import type { CertificateVerificationDto } from "@skillsphere/shared-types";
-import { Award, CheckCircle2, Printer, Search, ShieldAlert } from "lucide-react";
+import { Award, CheckCircle2, Download, Printer, Search, ShieldAlert } from "lucide-react";
 import { PageMeta } from "@/components/common/PageMeta";
 import { Badge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
@@ -10,7 +10,7 @@ import { Container } from "@/components/ui/Container";
 import { Input } from "@/components/ui/FormControls";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { ApiClientError } from "@/services/apiClient";
-import { verifyCertificate } from "@/services/learningService";
+import { downloadCertificatePdf, verifyCertificate } from "@/services/learningService";
 
 export function CertificateVerificationPage() {
   const { certificateNumber } = useParams<{ certificateNumber: string }>();
@@ -142,6 +142,17 @@ export function CertificateVerificationPage() {
               </div>
 
               <div className="flex flex-wrap justify-center gap-3 pt-2 print:hidden">
+                {certificate.isValid ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => void downloadCertificatePdf(certificate.certificateNumber)}
+                  >
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                    Download PDF
+                  </Button>
+                ) : null}
                 <Button type="button" variant="outline" size="sm" onClick={() => window.print()}>
                   <Printer className="h-4 w-4" aria-hidden="true" />
                   Print Certificate

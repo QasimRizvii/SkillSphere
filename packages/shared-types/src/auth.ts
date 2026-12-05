@@ -1,7 +1,15 @@
 import type { AiPlanTier } from "./ai.js";
 
 export type AccountCapability = "learner" | "teacher";
-export type AdminRole = "none" | "admin" | "super_admin";
+export type AdminRole = "none" | "admin" | "owner" | "super_admin";
+
+export function isOwnerAdminRole(role: AdminRole | undefined | null): boolean {
+  return role === "owner" || role === "super_admin";
+}
+
+export function isPrivilegedAdminRole(role: AdminRole | undefined | null): boolean {
+  return role === "admin" || role === "owner" || role === "super_admin";
+}
 export type TeacherCapabilityStatus =
   "none" | "pending" | "changes_requested" | "approved" | "rejected";
 export type AccountStatus = "active" | "suspended" | "disabled";
@@ -29,6 +37,7 @@ export interface PublicUserDto {
   timezone: string;
   preferredLanguage: string;
   avatarUrl: string | null;
+  mfaEnabled?: boolean;
   lastLoginAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -54,6 +63,19 @@ export interface AuthSessionPayload {
   accessToken: string;
   expiresInSeconds: number;
   user: PublicUserDto;
+  mfaRequired?: false;
+}
+
+export interface MfaSetupPayload {
+  secret: string;
+  otpauthUri: string;
+  backupCodes: string[];
+}
+
+export interface MfaLoginChallengePayload {
+  mfaRequired: true;
+  email: string;
+  message: string;
 }
 
 /**

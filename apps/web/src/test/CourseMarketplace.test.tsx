@@ -6,6 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "@/routes/AppRouter";
 import * as courseService from "@/services/courseService";
+import * as learningService from "@/services/learningService";
 import { useAuthStore } from "@/store/authStore";
 
 function makeUser(overrides: Partial<PublicUserDto> = {}): PublicUserDto {
@@ -139,6 +140,10 @@ describe("SkillSphere M4 Marketplace, Authoring Studio & Admin Moderation UI", (
   it("renders course detail outline, free-preview affordance, and submits a content report", async () => {
     const user = userEvent.setup();
     vi.spyOn(courseService, "getPublicCourseDetail").mockResolvedValue(SAMPLE_DETAIL);
+    vi.spyOn(learningService, "fetchLessonMediaBlob").mockResolvedValue({
+      blob: new Blob(["mock-video"], { type: "video/mp4" }),
+      mimeType: "video/mp4",
+    });
     const reportSpy = vi.spyOn(courseService, "reportCourse").mockResolvedValue({
       id: "rep-1",
       courseId: "course-1",
@@ -159,7 +164,10 @@ describe("SkillSphere M4 Marketplace, Authoring Studio & Admin Moderation UI", (
     expect(screen.getByText("Chunking & Embedding Tradeoffs")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Free Preview/i }));
-    expect(await screen.findByText(/Free preview metadata unlocked/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Free Preview: Welcome & Course Blueprint/i),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Close$/i }));
 
     await user.click(screen.getByRole("button", { name: /Report Course Content/i }));
     await user.type(

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import type {
   CourseDetailDto,
+  CourseLessonDto,
   CourseReportReason,
   CourseReviewDto,
 } from "@skillsphere/shared-types";
@@ -38,7 +39,11 @@ import {
   upsertCourseReview,
 } from "@/services/communityService";
 import { getPublicCourseDetail, reportCourse } from "@/services/courseService";
-import { enrollInCourse, listMyEnrollments } from "@/services/learningService";
+import {
+  enrollInCourse,
+  fetchLessonMediaBlob,
+  listMyEnrollments,
+} from "@/services/learningService";
 import { useAuthStore } from "@/store/authStore";
 
 export function CourseDetailPage() {
@@ -54,7 +59,11 @@ export function CourseDetailPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
-  const [previewMessage, setPreviewMessage] = useState<string | null>(null);
+  const [previewLesson, setPreviewLesson] = useState<CourseLessonDto | null>(null);
+  const [previewMediaUrl, setPreviewMediaUrl] = useState<string | null>(null);
+  const [previewMediaMime, setPreviewMediaMime] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
 
   const [isReportOpen, setIsReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState<CourseReportReason>("inaccurate_content");
@@ -107,6 +116,48 @@ export function CourseDetailPage() {
   useEffect(() => {
     void loadCourse();
   }, [loadCourse]);
+
+  useEffect(() => {
+    return () => {
+      if (previewMediaUrl) {
+        URL.revokeObjectURL(previewMediaUrl);
+      }
+    };
+  }, [previewMediaUrl]);
+
+  const closePreviewModal = () => {
+    setPreviewLesson(null);
+    setPreviewError(null);
+    setPreviewMediaMime(null);
+    setPreviewMediaUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+  };
+
+  const openFreePreview = async (lesson: CourseLessonDto) => {
+    if (!course) return;
+    setPreviewLesson(lesson);
+    setPreviewError(null);
+    setPreviewMediaMime(null);
+    setPreviewMediaUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    if (!lesson.mediaAssetKey) return;
+    setPreviewLoading(true);
+    try {
+      const { blob, mimeType } = await fetchLessonMediaBlob(course.id, lesson.lessonId);
+      setPreviewMediaUrl(URL.createObjectURL(blob));
+      setPreviewMediaMime(mimeType);
+    } catch (err) {
+      setPreviewError(
+        err instanceof ApiClientError ? err.message : "Could not load preview media.",
+      );
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
 
   const handleEnrollFree = async () => {
     if (!course) return;
@@ -311,15 +362,6 @@ export function CourseDetailPage() {
                   </span>
                 </div>
 
-                {previewMessage ? (
-                  <div
-                    role="status"
-                    className="rounded-xl border border-brand-primary/25 bg-brand-primary/10 px-4 py-3 text-xs font-medium text-brand-primary"
-                  >
-                    {previewMessage}
-                  </div>
-                ) : null}
-
                 <div className="space-y-3">
                   {course.sections.map((section) => {
                     const isOpen = Boolean(expandedSections[section.sectionId]);
@@ -376,11 +418,7 @@ export function CourseDetailPage() {
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    onClick={() =>
-                                      setPreviewMessage(
-                                        `Free preview metadata unlocked for "${lesson.title}" (${lesson.type}, ${lesson.durationMinutes}m). Interactive streaming player opens in M5.`,
-                                      )
-                                    }
+                                    onClick={() => void openFreePreview(lesson)}
                                   >
                                     Free Preview
                                   </Button>
@@ -727,6 +765,86 @@ export function CourseDetailPage() {
             </Button>
           </div>
         </div>
+      </Modal>
+      <Modal
+        open={Boolean(previewLesson)}
+        onClose={closePreviewModal}
+        title={previewLesson ? `Free Preview: ${previewLesson.title}` : "Free Preview"}
+        description={
+          previewLesson ? `${previewLesson.type} • ${previewLesson.durationMinutes} min` : undefined
+        }
+      >
+        {previewLesson ? (
+          <div className="space-y-4">
+            {previewLoading ? (
+              <div className="flex aspect-video items-center justify-center rounded-xl bg-slate-900 text-xs text-slate-300">
+                Loading preview media...
+              </div>
+            ) : previewError ? (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+                {previewError}
+              </div>
+            ) : previewMediaUrl ? (
+              previewMediaMime?.startsWith("video/") ? (
+                <video
+                  src={previewMediaUrl}
+                  controls
+                  className="aspect-video w-full rounded-xl bg-black"
+                />
+              ) : previewMediaMime?.startsWith("image/") ? (
+                <img
+                  src={previewMediaUrl}
+                  alt={previewLesson.title}
+                  className="max-h-96 w-full rounded-xl border border-border-subtle object-contain"
+                />
+              ) : (
+                <div className="space-y-3">
+                  <iframe
+                    src={previewMediaUrl}
+                    title={previewLesson.title}
+                    className="h-80 w-full rounded-xl border border-border-subtle"
+                  />
+                  <a
+                    href={previewMediaUrl}
+                    download={`${previewLesson.title}.pdf`}
+                    className="inline-flex text-xs font-semibold text-brand-primary hover:underline"
+                  >
+                    Download Preview Material
+                  </a>
+                </div>
+              )
+            ) : (
+              <div className="rounded-xl border border-border-subtle bg-surface-bg p-4 text-sm text-text-secondary">
+                No uploaded video/PDF file is attached to this preview lesson yet. Enroll to study
+                the complete lesson notes and exercises inside the Course Player.
+              </div>
+            )}
+
+            {previewLesson.description ? (
+              <p className="whitespace-pre-line text-sm leading-relaxed text-text-secondary">
+                {previewLesson.description}
+              </p>
+            ) : null}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" size="sm" onClick={closePreviewModal}>
+                Close
+              </Button>
+              {course.pricing.isFree && !isEnrolled ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    closePreviewModal();
+                    void handleEnrollFree();
+                  }}
+                >
+                  Enroll Free Now
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
       </Modal>
       <CheckoutModal
         target={checkoutTarget}

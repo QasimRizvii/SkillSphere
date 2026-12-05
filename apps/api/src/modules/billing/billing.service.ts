@@ -20,6 +20,7 @@ import type {
 } from "@skillsphere/validation";
 import type { PaymentGatewayProvider } from "../../integrations/payments/paymentGatewayProvider.js";
 import { AppError } from "../../utils/appError.js";
+import type { NotificationDispatcher } from "../../utils/notificationDispatcher.js";
 import type { IAuthRepository } from "../auth/auth.repository.js";
 import type { ICourseRepository } from "../courses/course.repository.js";
 import type { ILearningRepository } from "../learning/learning.repository.js";
@@ -40,6 +41,8 @@ function generateInvoiceNumber(): string {
 }
 
 export class BillingService {
+  private notifications?: NotificationDispatcher;
+
   constructor(
     private readonly billingRepository: IBillingRepository,
     private readonly authRepository: IAuthRepository,
@@ -47,6 +50,10 @@ export class BillingService {
     private readonly learningRepository: ILearningRepository,
     private readonly paymentGateway: PaymentGatewayProvider,
   ) {}
+
+  public setNotifications(notifications: NotificationDispatcher): void {
+    this.notifications = notifications;
+  }
 
   private buildPlansDto(settings: StoredBillingSettingsRecord): BillingPlanConfigDto {
     const effectiveAnnualMonthlyInr = Math.round(settings.proAnnualInr / 12);
@@ -126,13 +133,20 @@ export class BillingService {
   public async submitInstitutionalInquiry(
     input: InstitutionalInquiryInput,
   ): Promise<InstitutionalInquiryDto> {
-    return this.billingRepository.createInstitutionalInquiry({
+    const created = await this.billingRepository.createInstitutionalInquiry({
       organizationName: input.organizationName,
       contactName: input.contactName,
       contactEmail: input.contactEmail,
       seatCount: input.seatCount,
       notes: input.notes,
     });
+    await this.notifications?.notifyAdminsAndOwners({
+      type: "billing",
+      title: `Institutional inquiry: ${created.organizationName}`,
+      body: `${created.contactName} (${created.seatCount} seats) requested enterprise onboarding.`,
+      link: "/owner",
+    });
+    return created;
   }
 
   public async createCheckoutOrder(
@@ -601,6 +615,10 @@ export class BillingService {
 
     if (payment.itemType === "course_purchase" && payment.courseId) {
       await this.learningRepository.revokeEnrollment(payment.userId, payment.courseId);
+      await this.learningRepository.revokeCertificatesForCourseUser(
+        payment.userId,
+        payment.courseId,
+      );
     } else if (payment.itemType === "subscription") {
       await this.billingRepository.updateSubscriptionStatus(payment.userId, "cancelled");
       await this.authRepository.updateUserSubscriptionTier(payment.userId, "free");
