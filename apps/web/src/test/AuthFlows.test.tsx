@@ -168,4 +168,36 @@ describe("SkillSphere M2 Authentication & Protected Routes", () => {
     expect(await screen.findByRole("heading", { name: /Welcome back/i })).toBeInTheDocument();
     expect(useAuthStore.getState().accessToken).toBeNull();
   });
+
+  it("renders Student vs Teacher role cards on /login and routes without trusting client role claims", async () => {
+    const user = userEvent.setup();
+    const loginSpy = vi.spyOn(authService, "loginUser").mockResolvedValue({
+      accessToken: "learner-token",
+      expiresInSeconds: 900,
+      user: {
+        ...DEMO_USER,
+        capabilities: { learner: true, teacher: false },
+      },
+    });
+
+    renderAt("/login");
+    expect(
+      await screen.findByRole("radio", { name: /Continue as a Student/i }),
+    ).toBeInTheDocument();
+    const teacherRadio = screen.getByRole("radio", { name: /Continue as a Teacher/i });
+    await user.click(teacherRadio);
+
+    await user.type(screen.getByLabelText(/Email address/i), "amina@skillsphere.test");
+    await user.type(screen.getByLabelText(/^Password/i), "StrongPassword123!");
+    await user.click(screen.getByRole("button", { name: /Sign In/i }));
+
+    expect(loginSpy).toHaveBeenCalledWith({
+      email: "amina@skillsphere.test",
+      password: "StrongPassword123!",
+    });
+    // Without backend capabilities.teacher === true, selecting Teacher routes to Teacher Application, never Teacher Studio
+    expect(
+      await screen.findByRole("heading", { name: /Teach on SkillSphere/i }),
+    ).toBeInTheDocument();
+  });
 });
