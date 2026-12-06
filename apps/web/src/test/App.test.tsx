@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import type { PublicUserDto } from "@skillsphere/shared-types";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +8,31 @@ import App from "@/App";
 import { ErrorBoundary } from "@/components/common/ErrorBoundary";
 import { AppRoutes } from "@/routes/AppRouter";
 import { useAuthStore } from "@/store/authStore";
+import { usePlatformStore } from "@/store/platformStore";
+
+function makeTestUser(overrides: Partial<PublicUserDto> = {}): PublicUserDto {
+  return {
+    id: "user-1",
+    fullName: "Amina Patel",
+    email: "amina@skillsphere-ai.example",
+    capabilities: { learner: true, teacher: false },
+    teacherStatus: "none",
+    adminRole: "none",
+    subscriptionTier: "free",
+    isEmailVerified: true,
+    status: "active",
+    headline: "",
+    bio: "",
+    timezone: "UTC",
+    preferredLanguage: "en",
+    avatarUrl: null,
+    mfaEnabled: false,
+    lastLoginAt: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
 
 function CrashComponent(): never {
   throw new Error("Simulated component error");
@@ -29,6 +55,11 @@ describe("SkillSphere Public Website & Navigation", () => {
       accessToken: null,
       user: null,
       isInitialized: true,
+    });
+    usePlatformStore.setState({
+      settings: null,
+      cms: null,
+      loaded: true,
     });
   });
 
@@ -100,5 +131,100 @@ describe("SkillSphere Public Website & Navigation", () => {
     expect(screen.getByText("Something went wrong")).toBeInTheDocument();
     expect(screen.getByText("Simulated component error")).toBeInTheDocument();
     consoleSpy.mockRestore();
+  });
+
+  it("renders role-specific navigation for student, teacher, admin, and owner without exposing owner links to regular admins", async () => {
+    const user = userEvent.setup();
+
+    // 1. Student view
+    useAuthStore.setState({
+      accessToken: "test-token",
+      user: makeTestUser({ fullName: "Student Sara" }),
+      isInitialized: true,
+    });
+    const studentView = renderRoute("/courses");
+    const studentNav = screen.getByRole("navigation", { name: /Primary navigation/i });
+    expect(within(studentNav).getByRole("link", { name: /^Dashboard$/i })).toBeInTheDocument();
+    expect(
+      within(studentNav).getByRole("link", { name: /^Explore Courses$/i }),
+    ).toBeInTheDocument();
+    expect(within(studentNav).getByRole("link", { name: /^AI Hub$/i })).toBeInTheDocument();
+    expect(within(studentNav).getByRole("link", { name: /^Certificates$/i })).toHaveAttribute(
+      "href",
+      "/dashboard?tab=certificates",
+    );
+    expect(within(studentNav).queryByText(/Owner Portal/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Notifications$/i })).toBeInTheDocument();
+    studentView.unmount();
+
+    // 2. Teacher view
+    useAuthStore.setState({
+      accessToken: "test-token",
+      user: makeTestUser({
+        fullName: "Prof. Vikram",
+        capabilities: { learner: true, teacher: true },
+        teacherStatus: "approved",
+      }),
+      isInitialized: true,
+    });
+    const teacherView = renderRoute("/courses");
+    const teacherNav = screen.getByRole("navigation", { name: /Primary navigation/i });
+    expect(
+      within(teacherNav).getByRole("link", { name: /^Teacher Dashboard$/i }),
+    ).toBeInTheDocument();
+    expect(within(teacherNav).getByRole("link", { name: /^Course Studio$/i })).toBeInTheDocument();
+    expect(within(teacherNav).getByRole("link", { name: /^Live Classes$/i })).toBeInTheDocument();
+    teacherView.unmount();
+
+    // 3. Moderator Admin view (must NOT expose /owner links)
+    useAuthStore.setState({
+      accessToken: "test-token",
+      user: makeTestUser({
+        fullName: "Moderator Lina",
+        adminRole: "admin",
+      }),
+      isInitialized: true,
+    });
+    const adminView = renderRoute("/courses");
+    const adminNav = screen.getByRole("navigation", { name: /Primary navigation/i });
+    expect(
+      within(adminNav).getByRole("link", { name: /^Teacher Approvals$/i }),
+    ).toBeInTheDocument();
+    expect(
+      within(adminNav).getByRole("link", { name: /^Course Moderation$/i }),
+    ).toBeInTheDocument();
+    expect(within(adminNav).queryByText(/Owner Portal/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Owner Control Center/i })).not.toBeInTheDocument();
+    adminView.unmount();
+
+    // 4. Owner view + Account dropdown Escape close
+    useAuthStore.setState({
+      accessToken: "test-token",
+      user: makeTestUser({
+        fullName: "Qasim Founder",
+        adminRole: "owner",
+        capabilities: { learner: true, teacher: true },
+      }),
+      isInitialized: true,
+    });
+    renderRoute("/courses");
+    const ownerNav = screen.getByRole("navigation", { name: /Primary navigation/i });
+    expect(within(ownerNav).getByRole("link", { name: /^Owner Portal$/i })).toHaveAttribute(
+      "href",
+      "/owner?tab=overview",
+    );
+    expect(within(ownerNav).getByRole("link", { name: /^Website CMS$/i })).toHaveAttribute(
+      "href",
+      "/owner?tab=cms",
+    );
+
+    const accountBtn = screen.getByRole("button", { name: /Account menu/i });
+    await user.click(accountBtn);
+    expect(screen.getByRole("menuitem", { name: /Owner Control Center/i })).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("menuitem", { name: /Owner Control Center/i }),
+    ).not.toBeInTheDocument();
   });
 });

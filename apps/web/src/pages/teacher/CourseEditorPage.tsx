@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import type {
   CategoryDto,
@@ -93,6 +93,7 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
 
   const [activeTab, setActiveTab] = useState<EditorTab>("basic");
   const [categories, setCategories] = useState<CategoryDto[]>([]);
+  const categoriesLoadedRef = useRef(false);
   const [course, setCourse] = useState<CourseDetailDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -322,9 +323,15 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
   useEffect(() => {
     let active = true;
     const shouldFetchCourse = Boolean(courseId && course?.id !== courseId);
+    if (!shouldFetchCourse && categoriesLoadedRef.current) {
+      return () => {
+        active = false;
+      };
+    }
+
     setIsLoading(true);
     Promise.all([
-      listPublicCategories(),
+      categoriesLoadedRef.current ? Promise.resolve(null) : listPublicCategories(),
       shouldFetchCourse && courseId
         ? isOwnerMode
           ? getOwnerCourseDetail(courseId)
@@ -333,11 +340,15 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
     ])
       .then(([cats, loadedCourse]) => {
         if (!active) return;
-        setCategories(cats);
+        if (cats) {
+          categoriesLoadedRef.current = true;
+          setCategories(cats);
+          if (!course && !loadedCourse && cats[0]) {
+            setCategoryId(cats[0].id);
+          }
+        }
         if (loadedCourse) {
           hydrateCourse(loadedCourse);
-        } else if (!course && cats[0]) {
-          setCategoryId(cats[0].id);
         }
       })
       .catch((err) => {

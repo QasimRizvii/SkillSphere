@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import type { CertificateDto, EnrollmentDto } from "@skillsphere/shared-types";
 import {
   Award,
@@ -28,12 +29,30 @@ type DashboardTab = "in_progress" | "completed" | "certificates";
 
 export function DashboardPage() {
   const user = useAuthStore((state) => state.user);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [resendStatus, setResendStatus] = useState<string | null>(null);
   const [isResending, setIsResending] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<DashboardTab>("in_progress");
+  const requestedTab = searchParams.get("tab");
+  const initialTab: DashboardTab =
+    requestedTab === "completed" || requestedTab === "certificates" ? requestedTab : "in_progress";
+  const [activeTab, setActiveTab] = useState<DashboardTab>(initialTab);
   const [enrollments, setEnrollments] = useState<EnrollmentDto[]>([]);
   const [certificates, setCertificates] = useState<CertificateDto[]>([]);
+
+  useEffect(() => {
+    const paramTab = searchParams.get("tab");
+    if (paramTab === "in_progress" || paramTab === "completed" || paramTab === "certificates") {
+      setActiveTab(paramTab);
+    }
+  }, [searchParams]);
+
+  const handleSelectTab = (tab: DashboardTab) => {
+    setActiveTab(tab);
+    const next = new URLSearchParams(searchParams);
+    next.set("tab", tab);
+    setSearchParams(next, { replace: true });
+  };
 
   useEffect(() => {
     let active = true;
@@ -168,7 +187,7 @@ export function DashboardPage() {
                     type="button"
                     role="tab"
                     aria-selected={activeTab === "in_progress"}
-                    onClick={() => setActiveTab("in_progress")}
+                    onClick={() => handleSelectTab("in_progress")}
                     className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
                       activeTab === "in_progress"
                         ? "bg-brand-primary text-white"
@@ -181,7 +200,7 @@ export function DashboardPage() {
                     type="button"
                     role="tab"
                     aria-selected={activeTab === "completed"}
-                    onClick={() => setActiveTab("completed")}
+                    onClick={() => handleSelectTab("completed")}
                     className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
                       activeTab === "completed"
                         ? "bg-brand-primary text-white"
@@ -194,7 +213,7 @@ export function DashboardPage() {
                     type="button"
                     role="tab"
                     aria-selected={activeTab === "certificates"}
-                    onClick={() => setActiveTab("certificates")}
+                    onClick={() => handleSelectTab("certificates")}
                     className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
                       activeTab === "certificates"
                         ? "bg-brand-primary text-white"

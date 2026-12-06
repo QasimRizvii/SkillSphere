@@ -4,12 +4,13 @@ export interface NavItem {
 }
 
 export const PRIMARY_NAV_ITEMS: NavItem[] = [
-  { label: "Courses", to: "/courses" },
+  { label: "Explore Courses", to: "/courses" },
+  { label: "AI Hub", to: "/ai-hub" },
   { label: "How It Works", to: "/how-it-works" },
   { label: "For Teachers", to: "/teach" },
   { label: "Pricing", to: "/pricing" },
   { label: "About", to: "/about" },
-  { label: "FAQ", to: "/faq" },
+  { label: "Contact", to: "/contact" },
 ];
 
 export const FOOTER_COLUMNS = [
