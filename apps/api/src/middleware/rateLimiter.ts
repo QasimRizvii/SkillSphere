@@ -50,6 +50,7 @@ export const aiRateLimiter = rateLimit({
   max: 20,
   standardHeaders: "draft-8",
   legacyHeaders: false,
+  keyGenerator: (req) => req.auth?.userId ?? req.ip ?? "anonymous",
   skip: () => env.NODE_ENV === "test",
   message: rateLimitResponse(
     "Too many AI requests per minute. Please pause briefly and try again.",

@@ -26,6 +26,10 @@ export const TEACHER_AI_ENDPOINTS = {
   generateQuiz: `${API_V1_PREFIX}/teacher/ai/generate-quiz`,
 } as const;
 
+export const OWNER_AI_ENDPOINTS = {
+  generateQuiz: `${API_V1_PREFIX}/owner/ai/generate-quiz`,
+} as const;
+
 export type AiQuotaApiResponse = ApiResponse<{ quota: AiQuotaSummaryDto }>;
 export type AiTutorChatApiResponse = ApiResponse<AiTutorChatResponseDto>;
 export type LearningPlanApiResponse = ApiResponse<{ plan: LearningPlanDto }>;
@@ -38,5 +42,5 @@ export type AiRecommendationsApiResponse = ApiResponse<{
   model: string;
   cached: boolean;
 }>;
-export type AiInsightsApiResponse = ApiResponse<AiInsightsPayloadDto>;
+export type AiInsightsApiResponse = ApiResponse<{ insights: AiInsightsPayloadDto }>;
 export type AiGeneratedQuizDraftApiResponse = ApiResponse<{ draft: AiGeneratedQuizDraftDto }>;

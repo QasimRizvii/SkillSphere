@@ -19,8 +19,10 @@ class CourseContextInput(BaseModel):
     title: str = ""
     subtitle: str = ""
     description: str = ""
+    level: Optional[str] = None
     learning_outcomes: list[str] = Field(default_factory=list)
     sections: list[dict] = Field(default_factory=list)
+    chunks: list[dict] = Field(default_factory=list)
 
 
 class CitationOut(BaseModel):
@@ -38,6 +40,7 @@ class TutorChatRequest(BaseModel):
     lesson_title: Optional[str] = None
     course_context: Optional[CourseContextInput] = None
     history: list[TutorHistoryItem] = Field(default_factory=list, max_length=6)
+    max_output_tokens: Optional[int] = Field(default=None, ge=64, le=4096)
 
 
 class TutorChatResponse(AiUsageMeta):
@@ -51,6 +54,7 @@ class RoadmapRequest(BaseModel):
     current_level: TopicDifficulty = "beginner"
     weekly_hours: int = Field(default=6, ge=1, le=60)
     available_courses: list[dict] = Field(default_factory=list)
+    max_output_tokens: Optional[int] = Field(default=None, ge=64, le=4096)
 
 
 class RoadmapMilestoneOut(BaseModel):
@@ -91,6 +95,7 @@ class QuizGenerateRequest(BaseModel):
     topic_focus: str = ""
     question_count: int = Field(default=5, ge=1, le=10)
     difficulty: TopicDifficulty = "intermediate"
+    max_output_tokens: Optional[int] = Field(default=None, ge=64, le=4096)
 
 
 class QuizDraftQuestionOut(BaseModel):
@@ -127,6 +132,7 @@ class TopicExplainRequest(BaseModel):
     topic: str = Field(min_length=2, max_length=200)
     difficulty: TopicDifficulty = "beginner"
     course_context: Optional[CourseContextInput] = None
+    max_output_tokens: Optional[int] = Field(default=None, ge=64, le=4096)
 
 
 class TopicExplainResponse(AiUsageMeta):

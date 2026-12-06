@@ -62,7 +62,7 @@ import { healthRouter } from "./health/health.routes.js";
 import { AiController } from "./ai/ai.controller.js";
 import type { IAiServiceClient } from "./ai/ai.client.js";
 import type { IAiRepository } from "./ai/ai.repository.js";
-import { createAiRouter, createTeacherAiRouter } from "./ai/ai.routes.js";
+import { createAiRouter, createOwnerAiRouter, createTeacherAiRouter } from "./ai/ai.routes.js";
 import { AiService } from "./ai/ai.service.js";
 import { LearningController } from "./learning/learning.controller.js";
 import type { ILearningRepository } from "./learning/learning.repository.js";
@@ -372,6 +372,14 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
   router.use(
     "/teacher/ai",
     createTeacherAiRouter({
+      controller: aiController,
+      requireAuth,
+      limiter: deps.aiLimiter,
+    }),
+  );
+  router.use(
+    "/owner/ai",
+    createOwnerAiRouter({
       controller: aiController,
       requireAuth,
       limiter: deps.aiLimiter,

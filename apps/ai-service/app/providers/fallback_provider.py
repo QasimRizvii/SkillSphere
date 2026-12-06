@@ -1,3 +1,4 @@
+import re
 from app.core.security import sanitize_prompt_text
 from app.prompts.templates import build_delimited_tutor_prompt
 from app.providers.base import BaseAIProvider, estimate_tokens
@@ -73,7 +74,19 @@ class FallbackDeterministicProvider(BaseAIProvider):
     async def generate_roadmap(self, req: RoadmapRequest) -> RoadmapResponse:
         goal = sanitize_prompt_text(req.goal, 300)
         role = sanitize_prompt_text(req.target_role, 120)
-        course_ids = [str(c.get("id", "")) for c in req.available_courses if c.get("id")][:2]
+        goal_tokens = set(re.findall(r"[a-zA-Z0-9]{2,}", f"{goal} {role}".lower()))
+        scored_courses: list[tuple[int, str]] = []
+        for c in req.available_courses:
+            cid = str(c.get("course_id") or c.get("id") or "")
+            if not cid:
+                continue
+            haystack = (
+                f"{c.get('title', '')} {c.get('subtitle', '')} {' '.join(c.get('tags', []))}"
+            ).lower()
+            hits = sum(1 for tok in goal_tokens if tok in haystack)
+            scored_courses.append((hits, cid))
+        scored_courses.sort(key=lambda pair: pair[0], reverse=True)
+        course_ids = [cid for _score, cid in scored_courses][:3]
 
         milestones = [
             RoadmapMilestoneOut(
@@ -242,17 +255,20 @@ class FallbackDeterministicProvider(BaseAIProvider):
         )
 
     async def recommend_courses(self, req: RecommendationsRequest) -> RecommendationsResponse:
-        interests = {s.lower() for s in req.learner_interests}
+        interests: set[str] = set()
+        for raw in req.learner_interests:
+            for tok in re.findall(r"[a-zA-Z0-9]{2,}", raw.lower()):
+                interests.add(tok)
         enrolled = set(req.enrolled_course_ids)
         ranked: list[RecommendationItemOut] = []
 
         for course in req.catalog_courses:
-            cid = str(course.get("id", ""))
+            cid = str(course.get("course_id") or course.get("id") or "")
             if not cid or cid in enrolled:
                 continue
             text = f"{course.get('title', '')} {course.get('subtitle', '')} {' '.join(course.get('tags', []))}".lower()
             hits = sum(1 for kw in interests if kw and kw in text)
-            score = min(98, 72 + hits * 10)
+            score = min(98, 72 + hits * 8)
             reason = (
                 "Matches your active learning profile and topic interests."
                 if hits > 0

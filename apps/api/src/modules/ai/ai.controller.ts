@@ -1,3 +1,4 @@
+import { isOwnerAdminRole } from "@skillsphere/shared-types";
 import {
   aiInsightsQuerySchema,
   aiTutorChatSchema,
@@ -92,7 +93,9 @@ export class AiController {
 
   public generateQuizDraft = async (req: Request, res: Response): Promise<void> => {
     const input = generateQuizDraftSchema.parse(req.body);
-    const draft = await this.aiService.generateQuizDraft(req.auth!.userId, input);
+    const draft = await this.aiService.generateQuizDraft(req.auth!.userId, input, {
+      allowOwner: isOwnerAdminRole(req.auth!.adminRole),
+    });
     sendSuccess(res, {
       statusCode: 200,
       message: "AI quiz draft generated",

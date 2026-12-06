@@ -28,6 +28,7 @@ export interface TutorChatUpstreamRequest {
   lesson_title?: string | null;
   course_context?: AiCourseContextPayload | null;
   history: Array<{ role: "user" | "assistant"; content: string }>;
+  max_output_tokens?: number;
 }
 
 export interface TutorChatUpstreamResponse extends AiUsageMetaPayload {
@@ -47,6 +48,7 @@ export interface RoadmapUpstreamRequest {
     level: string;
     tags: string[];
   }>;
+  max_output_tokens?: number;
 }
 
 export interface RoadmapUpstreamResponse extends AiUsageMetaPayload {
@@ -72,6 +74,7 @@ export interface QuizGenerateUpstreamRequest {
   topic_focus: string;
   question_count: number;
   difficulty: TopicDifficulty;
+  max_output_tokens?: number;
 }
 
 export interface QuizGenerateUpstreamResponse extends AiUsageMetaPayload {
@@ -106,6 +109,7 @@ export interface ExplainTopicUpstreamRequest {
   topic: string;
   difficulty: TopicDifficulty;
   course_context?: AiCourseContextPayload | null;
+  max_output_tokens?: number;
 }
 
 export interface ExplainTopicUpstreamResponse extends AiUsageMetaPayload {
@@ -214,10 +218,28 @@ export class HttpAiServiceClient implements IAiServiceClient {
     }
 
     if (!response.ok) {
+      let upstreamCode = "AI_SERVICE_UNAVAILABLE";
+      let upstreamMessage = "AI learning assistant could not process this request right now.";
+      try {
+        const errBody = (await response.json()) as {
+          detail?: { code?: string; message?: string } | string;
+          message?: string;
+        };
+        if (errBody && typeof errBody.detail === "object" && errBody.detail !== null) {
+          if (typeof errBody.detail.code === "string") upstreamCode = errBody.detail.code;
+          if (typeof errBody.detail.message === "string") upstreamMessage = errBody.detail.message;
+        } else if (typeof errBody?.detail === "string") {
+          upstreamMessage = errBody.detail;
+        } else if (typeof errBody?.message === "string") {
+          upstreamMessage = errBody.message;
+        }
+      } catch {
+        // Non-JSON upstream error body; retain default message
+      }
       throw new AppError(
-        "AI learning assistant could not process this request right now.",
-        503,
-        "AI_SERVICE_UNAVAILABLE",
+        upstreamMessage,
+        response.status >= 400 && response.status < 600 ? response.status : 503,
+        upstreamCode,
       );
     }
 

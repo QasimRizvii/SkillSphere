@@ -7,7 +7,7 @@ import {
   generateRoadmapSchema,
 } from "@skillsphere/validation";
 import { Router, type RequestHandler, type Router as ExpressRouter } from "express";
-import { requireCapability } from "../../middleware/auth.middleware.js";
+import { requireCapability, requireOwner } from "../../middleware/auth.middleware.js";
 import { aiRateLimiter } from "../../middleware/rateLimiter.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
 import type { AiController } from "./ai.controller.js";
@@ -94,6 +94,27 @@ export function createTeacherAiRouter(options: {
     "/generate-quiz",
     options.requireAuth,
     guardTeacher,
+    rateLimitMiddleware,
+    validateRequest({ body: generateQuizDraftSchema }),
+    options.controller.generateQuizDraft,
+  );
+
+  return router;
+}
+
+export function createOwnerAiRouter(options: {
+  controller: AiController;
+  requireAuth: RequestHandler;
+  limiter?: RequestHandler;
+}): ExpressRouter {
+  const router: ExpressRouter = Router();
+  const guardOwner = requireOwner();
+  const rateLimitMiddleware = options.limiter ?? aiRateLimiter;
+
+  router.post(
+    "/generate-quiz",
+    options.requireAuth,
+    guardOwner,
     rateLimitMiddleware,
     validateRequest({ body: generateQuizDraftSchema }),
     options.controller.generateQuizDraft,

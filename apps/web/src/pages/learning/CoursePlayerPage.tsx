@@ -92,8 +92,11 @@ export function CoursePlayerPage() {
 
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [aiPrompt, setAiPrompt] = useState("");
-  const [aiMessages, setAiMessages] = useState<AiTutorMessageDto[]>([]);
+  const [aiMessagesByLesson, setAiMessagesByLesson] = useState<Record<string, AiTutorMessageDto[]>>(
+    {},
+  );
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiDrawerError, setAiDrawerError] = useState<string | null>(null);
   const [assistMap, setAssistMap] = useState<Record<string, AiAssessmentAssistDto>>({});
   const [assistBusyId, setAssistBusyId] = useState<string | null>(null);
 
@@ -261,42 +264,63 @@ export function CoursePlayerPage() {
     setActiveLessonId(lessonId);
     setNotice(null);
     setActionError(null);
+    setAiDrawerError(null);
     setAssistMap({});
     setSearchParams({ lesson: lessonId }, { replace: true });
   };
 
-  const handleAskCourseAi = async () => {
+  const activeAiMessages = activeLesson ? (aiMessagesByLesson[activeLesson.lessonId] ?? []) : [];
+
+  const handleAskCourseAi = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!course || !activeLesson) return;
+    const lessonId = activeLesson.lessonId;
     const trimmed = aiPrompt.trim();
     if (!trimmed || aiBusy) return;
     setActionError(null);
+    setAiDrawerError(null);
     setAiBusy(true);
-    setAiMessages((prev) => [
+
+    const priorMessages = aiMessagesByLesson[lessonId] ?? [];
+    const userMsg: AiTutorMessageDto = {
+      role: "user",
+      content: trimmed,
+      createdAt: new Date().toISOString(),
+    };
+    setAiMessagesByLesson((prev) => ({
       ...prev,
-      { role: "user", content: trimmed, createdAt: new Date().toISOString() },
-    ]);
+      [lessonId]: [...(prev[lessonId] ?? []), userMsg],
+    }));
     setAiPrompt("");
 
     try {
       const res = await sendTutorMessage({
         message: trimmed,
         courseId: course.id,
-        lessonId: activeLesson.lessonId,
-        history: aiMessages.slice(-4).map((m) => ({ role: m.role, content: m.content })),
+        lessonId,
+        history: priorMessages.slice(-4).map((m) => ({ role: m.role, content: m.content })),
       });
-      setAiMessages((prev) => [
+      setAiMessagesByLesson((prev) => ({
         ...prev,
-        {
-          role: "assistant",
-          content: res.reply,
-          citations: res.citations,
-          createdAt: new Date().toISOString(),
-        },
-      ]);
+        [lessonId]: [
+          ...(prev[lessonId] ?? []),
+          {
+            role: "assistant",
+            content: res.reply,
+            citations: res.citations,
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      }));
     } catch (err) {
-      setActionError(
-        err instanceof ApiClientError ? err.message : "AI Tutor could not answer right now.",
-      );
+      setAiMessagesByLesson((prev) => ({
+        ...prev,
+        [lessonId]: priorMessages,
+      }));
+      setAiPrompt(trimmed);
+      const errMsg =
+        err instanceof ApiClientError ? err.message : "AI Tutor could not answer right now.";
+      setAiDrawerError(errMsg);
     } finally {
       setAiBusy(false);
     }
@@ -855,15 +879,24 @@ export function CoursePlayerPage() {
                                   </div>
 
                                   {assistMap[question.questionId] ? (
-                                    <div className="mt-2 rounded-lg border border-brand-primary/20 bg-brand-primary/5 p-3 text-xs text-text-main">
+                                    <div className="mt-2 space-y-1.5 rounded-lg border border-brand-primary/20 bg-brand-primary/5 p-3 text-xs text-text-main">
                                       <p className="font-semibold text-brand-primary">
                                         {assistMap[question.questionId]!.mode === "hint"
                                           ? "AI Study Hint"
                                           : "AI Mistake Breakdown"}
                                       </p>
-                                      <p className="mt-1">
-                                        {assistMap[question.questionId]!.guidance}
-                                      </p>
+                                      <p>{assistMap[question.questionId]!.guidance}</p>
+                                      {assistMap[question.questionId]!.keyConcepts.length > 0 ? (
+                                        <div className="flex flex-wrap gap-1.5 pt-1">
+                                          {assistMap[question.questionId]!.keyConcepts.map(
+                                            (concept, kIdx) => (
+                                              <Badge key={`${concept}-${kIdx}`} tone="neutral">
+                                                {concept}
+                                              </Badge>
+                                            ),
+                                          )}
+                                        </div>
+                                      ) : null}
                                     </div>
                                   ) : null}
                                 </fieldset>
@@ -1037,14 +1070,23 @@ export function CoursePlayerPage() {
                 </button>
               </div>
 
+              {aiDrawerError ? (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+                >
+                  {aiDrawerError}
+                </div>
+              ) : null}
+
               <div className="max-h-60 space-y-2.5 overflow-y-auto rounded-xl border border-border-subtle bg-surface-bg p-3">
-                {aiMessages.length === 0 ? (
+                {activeAiMessages.length === 0 ? (
                   <p className="text-xs text-text-secondary">
                     Ask a question about &ldquo;{activeLesson.title}&rdquo;. Responses stay grounded
                     in your enrolled curriculum.
                   </p>
                 ) : (
-                  aiMessages.map((msg, idx) => (
+                  activeAiMessages.map((msg, idx) => (
                     <div
                       key={`${msg.createdAt}-${idx}`}
                       className={`rounded-lg p-2.5 text-xs ${
@@ -1055,16 +1097,21 @@ export function CoursePlayerPage() {
                     >
                       <p className="whitespace-pre-line">{msg.content}</p>
                       {msg.citations && msg.citations.length > 0 ? (
-                        <p className="mt-1 text-[11px] text-text-secondary">
-                          Source: {msg.citations[0]!.sourceTitle}
-                        </p>
+                        <div className="mt-1.5 space-y-1 border-t border-border-subtle pt-1 text-[11px] text-text-secondary">
+                          {msg.citations.map((cit, cIdx) => (
+                            <p key={`${cit.sourceTitle}-${cIdx}`}>
+                              <strong>Source:</strong> {cit.sourceTitle}
+                              {cit.snippet ? ` — ${cit.snippet}` : ""}
+                            </p>
+                          ))}
+                        </div>
                       ) : null}
                     </div>
                   ))
                 )}
               </div>
 
-              <div className="flex items-end gap-2">
+              <form onSubmit={(e) => void handleAskCourseAi(e)} className="flex items-end gap-2">
                 <div className="flex-1">
                   <Input
                     label="Ask lesson AI tutor"
@@ -1073,17 +1120,11 @@ export function CoursePlayerPage() {
                     onChange={(e) => setAiPrompt(e.target.value)}
                   />
                 </div>
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  disabled={aiBusy}
-                  onClick={() => void handleAskCourseAi()}
-                >
+                <Button type="submit" variant="primary" size="sm" disabled={aiBusy}>
                   <Send className="h-3.5 w-3.5" aria-hidden="true" />
                   {aiBusy ? "Asking..." : "Ask"}
                 </Button>
-              </div>
+              </form>
             </CardContent>
           </Card>
         ) : null}

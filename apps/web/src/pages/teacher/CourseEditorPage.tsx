@@ -56,7 +56,7 @@ import {
   uploadOwnerThumbnail,
   upsertOwnerAssessment,
 } from "@/services/ownerService";
-import { generateTeacherQuizDraft } from "@/services/aiService";
+import { generateOwnerQuizDraft, generateTeacherQuizDraft } from "@/services/aiService";
 import { getTeacherAssessment, upsertTeacherAssessment } from "@/services/learningService";
 
 type EditorTab = "basic" | "pricing" | "thumbnail" | "curriculum";
@@ -150,6 +150,7 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
   const [aiQuizDifficulty, setAiQuizDifficulty] = useState<TopicDifficulty>("intermediate");
   const [aiQuizCount, setAiQuizCount] = useState("5");
   const [aiGeneratingQuiz, setAiGeneratingQuiz] = useState(false);
+  const [quizModalError, setQuizModalError] = useState<string | null>(null);
   const [quizQuestions, setQuizQuestions] = useState<
     Array<{
       questionId?: string;
@@ -248,16 +249,20 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
   const handleGenerateAiQuiz = async () => {
     if (!course || !quizLessonId) return;
     setError(null);
+    setQuizModalError(null);
     setNotice(null);
     setAiGeneratingQuiz(true);
     try {
-      const draft = await generateTeacherQuizDraft({
+      const payload = {
         courseId: course.id,
         lessonId: quizLessonId,
         topicFocus: quizTitle.trim(),
         questionCount: Math.max(1, Math.min(10, Number(aiQuizCount) || 5)),
         difficulty: aiQuizDifficulty,
-      });
+      };
+      const draft = isOwnerMode
+        ? await generateOwnerQuizDraft(payload)
+        : await generateTeacherQuizDraft(payload);
       setQuizTitle(draft.title);
       setQuizPassingScore(String(draft.passingScorePercent));
       setQuizQuestions(
@@ -270,7 +275,9 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
       );
       setNotice("AI quiz draft populated! Review the questions below before saving.");
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Could not generate AI quiz draft.");
+      const msg = err instanceof ApiClientError ? err.message : "Could not generate AI quiz draft.";
+      setQuizModalError(msg);
+      setError(msg);
     } finally {
       setAiGeneratingQuiz(false);
     }
@@ -1343,11 +1350,22 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
 
       <Modal
         open={Boolean(quizLessonId)}
-        onClose={() => setQuizLessonId(null)}
+        onClose={() => {
+          setQuizModalError(null);
+          setQuizLessonId(null);
+        }}
         title="Quiz Assessment Builder"
         description="Configure questions, passing score, and max attempts for this quiz lesson."
       >
         <div className="space-y-4">
+          {quizModalError ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
+            >
+              {quizModalError}
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-brand-primary/20 bg-brand-primary/5 p-3">
             <div className="flex flex-wrap items-center gap-3">
               <label className="text-xs font-semibold text-text-main">

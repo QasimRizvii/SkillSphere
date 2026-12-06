@@ -23,11 +23,23 @@ class CourseContextRetriever:
             return []
 
         chunks: list[CourseChunk] = []
+        for raw in context.chunks:
+            src = str(raw.get("source_title") or raw.get("sourceTitle") or "Course Section").strip()
+            body = str(raw.get("content") or raw.get("snippet") or "").strip()
+            if body:
+                chunks.append(CourseChunk(source_title=src, text=body[:500]))
+
         if context.title or context.subtitle or context.description:
+            level_tag = f" ({context.level})" if context.level else ""
             overview = " ".join(
                 part for part in [context.title, context.subtitle, context.description] if part
             )
-            chunks.append(CourseChunk(source_title=f"Course: {context.title or 'Overview'}", text=overview[:500]))
+            chunks.append(
+                CourseChunk(
+                    source_title=f"Course: {context.title or 'Overview'}{level_tag}",
+                    text=overview[:500],
+                )
+            )
 
         if context.learning_outcomes:
             chunks.append(
@@ -53,7 +65,16 @@ class CourseContextRetriever:
                     )
                 )
 
-        return chunks
+        # Deduplicate preserving order
+        seen: set[tuple[str, str]] = set()
+        unique: list[CourseChunk] = []
+        for c in chunks:
+            key = (c.source_title, c.text)
+            if key not in seen:
+                seen.add(key)
+                unique.append(c)
+
+        return unique
 
     def retrieve(
         self,

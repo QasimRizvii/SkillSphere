@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -22,6 +23,9 @@ class Settings(BaseSettings):
     ai_model: str = Field(default="unconfigured", alias="AI_MODEL")
     ai_api_key: str = Field(default="", alias="AI_API_KEY")
     ai_provider_base_url: str = Field(default="", alias="AI_PROVIDER_BASE_URL")
+    ai_allow_deterministic_fallback: bool = Field(
+        default=False, alias="AI_ALLOW_DETERMINISTIC_FALLBACK"
+    )
     ai_service_internal_secret: str = Field(
         default="dev_only_internal_ai_service_secret_min_32_chars",
         alias="AI_SERVICE_INTERNAL_SECRET",
@@ -36,9 +40,26 @@ class Settings(BaseSettings):
         """Return True only when an external AI provider and non-placeholder key are configured."""
         return (
             self.ai_provider.lower() not in {"", "none", "mock", "fallback"}
-            and bool(self.ai_api_key)
-            and not self.ai_api_key.startswith("replace_with_")
+            and bool(self.ai_api_key.strip())
+            and not self.ai_api_key.strip().startswith("replace_with_")
         )
+
+    @property
+    def allow_fallback_provider(self) -> bool:
+        """Allow deterministic test fallback only when explicitly enabled or during test suites."""
+        return (
+            self.ai_allow_deterministic_fallback
+            or self.environment.lower() == "test"
+            or bool(os.getenv("PYTEST_CURRENT_TEST"))
+        )
+
+    @property
+    def resolved_base_url(self) -> str:
+        if self.ai_provider_base_url.strip():
+            return self.ai_provider_base_url.strip().rstrip("/")
+        if self.ai_provider.lower() == "gemini":
+            return "https://generativelanguage.googleapis.com/v1beta/openai"
+        return "https://api.openai.com/v1"
 
 
 @lru_cache(maxsize=1)

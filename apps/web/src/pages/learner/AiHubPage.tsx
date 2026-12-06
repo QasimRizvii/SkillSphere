@@ -4,6 +4,7 @@ import type {
   AiQuotaSummaryDto,
   AiTutorMessageDto,
   CourseRecommendationDto,
+  EnrollmentDto,
   LearningPlanDto,
   TopicDifficulty,
   TopicExplanationDto,
@@ -14,7 +15,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
-import { Input } from "@/components/ui/FormControls";
+import { Input, Select } from "@/components/ui/FormControls";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { ApiClientError } from "@/services/apiClient";
 import {
@@ -26,6 +27,8 @@ import {
   listMyLearningRoadmaps,
   sendTutorMessage,
 } from "@/services/aiService";
+import { listMyEnrollments } from "@/services/learningService";
+import { useAuthStore } from "@/store/authStore";
 
 type AiHubTab = "tutor" | "roadmap" | "explainer" | "insights" | "recommendations";
 
@@ -44,13 +47,27 @@ const DIFFICULTIES: Array<{ id: TopicDifficulty; label: string }> = [
 ];
 
 export function AiHubPage() {
+  const userId = useAuthStore((s) => s.user?.id ?? "guest");
+  const tutorStorageKey = `skillsphere.ai_tutor.${userId}`;
+
   const [activeTab, setActiveTab] = useState<AiHubTab>("tutor");
   const [quota, setQuota] = useState<AiQuotaSummaryDto | null>(null);
+  const [enrolledCourses, setEnrolledCourses] = useState<EnrollmentDto[]>([]);
+  const [selectedCourseId, setSelectedCourseId] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
 
-  // Tutor state
+  // Tutor state (persisted per user in sessionStorage)
   const [tutorInput, setTutorInput] = useState("");
-  const [tutorHistory, setTutorHistory] = useState<AiTutorMessageDto[]>([]);
+  const [tutorHistory, setTutorHistory] = useState<AiTutorMessageDto[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = window.sessionStorage.getItem(`skillsphere.ai_tutor.${userId}`);
+      const parsed = raw ? (JSON.parse(raw) as AiTutorMessageDto[]) : [];
+      return Array.isArray(parsed) ? parsed.slice(-20) : [];
+    } catch {
+      return [];
+    }
+  });
   const [tutorBusy, setTutorBusy] = useState(false);
 
   // Roadmap state
@@ -87,6 +104,15 @@ export function AiHubPage() {
   }, []);
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.sessionStorage.setItem(tutorStorageKey, JSON.stringify(tutorHistory.slice(-20)));
+    } catch {
+      // Non-fatal if sessionStorage unavailable
+    }
+  }, [tutorHistory, tutorStorageKey]);
+
+  useEffect(() => {
     let active = true;
     Promise.all([getAiQuota(), listMyLearningRoadmaps()])
       .then(([q, savedPlans]) => {
@@ -100,6 +126,13 @@ export function AiHubPage() {
           err instanceof ApiClientError ? err.message : "Could not load AI workspace status.",
         );
       });
+    listMyEnrollments()
+      .then((list) => {
+        if (active) setEnrolledCourses(list.filter((e) => e.status !== "revoked"));
+      })
+      .catch(() => {
+        // Optional course context lookup
+      });
     return () => {
       active = false;
     };
@@ -112,21 +145,21 @@ export function AiHubPage() {
 
     setError(null);
     setTutorBusy(true);
+    const previousHistory = tutorHistory;
     const userMsg: AiTutorMessageDto = {
       role: "user",
       content: trimmed,
       createdAt: new Date().toISOString(),
     };
-    const nextHistory = [...tutorHistory, userMsg];
-    setTutorHistory(nextHistory);
+    setTutorHistory([...previousHistory, userMsg]);
     setTutorInput("");
 
     try {
       const res = await sendTutorMessage({
         message: trimmed,
-        courseId: null,
+        courseId: selectedCourseId || null,
         lessonId: null,
-        history: tutorHistory.slice(-6).map((m) => ({ role: m.role, content: m.content })),
+        history: previousHistory.slice(-6).map((m) => ({ role: m.role, content: m.content })),
       });
       setTutorHistory((prev) => [
         ...prev,
@@ -139,6 +172,8 @@ export function AiHubPage() {
       ]);
       setQuota(res.quota);
     } catch (err) {
+      setTutorHistory(previousHistory);
+      setTutorInput(trimmed);
       setError(err instanceof ApiClientError ? err.message : "AI Tutor could not respond.");
     } finally {
       setTutorBusy(false);
@@ -176,7 +211,7 @@ export function AiHubPage() {
       const result = await explainTopic({
         topic: clean,
         difficulty: diffValue,
-        contextCourseId: null,
+        contextCourseId: selectedCourseId || null,
       });
       setExplanation(result);
       await refreshQuota();
@@ -331,12 +366,42 @@ export function AiHubPage() {
           {activeTab === "tutor" ? (
             <Card>
               <CardContent className="space-y-5">
-                <div>
-                  <h2 className="text-lg font-bold text-text-main">Interactive AI Tutor</h2>
-                  <p className="text-xs text-text-secondary">
-                    Ask conceptual, debugging, or study-strategy questions. For lesson-cited help,
-                    you can also open Ask SkillSphere inside any enrolled course player.
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-text-main">Interactive AI Tutor</h2>
+                    <p className="text-xs text-text-secondary">
+                      Ask conceptual, debugging, or study-strategy questions, optionally grounded in
+                      one of your enrolled courses.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {enrolledCourses.length > 0 ? (
+                      <div className="w-56">
+                        <Select
+                          label="Course context"
+                          value={selectedCourseId}
+                          onChange={(e) => setSelectedCourseId(e.target.value)}
+                        >
+                          <option value="">General curriculum</option>
+                          {enrolledCourses.map((enr) => (
+                            <option key={enr.courseId} value={enr.courseId}>
+                              {enr.courseTitle ?? enr.courseId}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                    ) : null}
+                    {tutorHistory.length > 0 ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setTutorHistory([])}
+                      >
+                        Clear Chat
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
 
                 <div className="max-h-96 space-y-3 overflow-y-auto rounded-2xl border border-border-subtle bg-surface-bg p-4">
@@ -357,11 +422,16 @@ export function AiHubPage() {
                       >
                         <p className="whitespace-pre-line">{msg.content}</p>
                         {msg.citations && msg.citations.length > 0 ? (
-                          <div className="mt-2 space-y-1 border-t border-border-subtle pt-2 text-xs text-text-secondary">
+                          <div className="mt-2 space-y-1.5 border-t border-border-subtle pt-2 text-xs text-text-secondary">
                             {msg.citations.map((c, cIdx) => (
-                              <p key={`${c.sourceTitle}-${cIdx}`}>
-                                <strong>Source:</strong> {c.sourceTitle}
-                              </p>
+                              <div key={`${c.sourceTitle}-${cIdx}`}>
+                                <p>
+                                  <strong>Source:</strong> {c.sourceTitle}
+                                </p>
+                                {c.snippet ? (
+                                  <p className="mt-0.5 text-[11px] opacity-90">{c.snippet}</p>
+                                ) : null}
+                              </div>
                             ))}
                           </div>
                         ) : null}

@@ -465,4 +465,147 @@ describe("M6 AI Learning Engine API: Tutor, Roadmaps, Quizzes, Caching, Quotas &
     expect(res.status).toBe(503);
     expect(res.body.error.code).toBe("AI_SERVICE_UNAVAILABLE");
   });
+
+  it("blocks revoked enrollments from course AI tutor, charges single quota for insights, and allows owner quiz generation", async () => {
+    const harness = setupHarness();
+    const teacher = await createAccount(harness, {
+      fullName: "Prof Teacher",
+      email: "prof-rev@example.com",
+      isTeacher: true,
+    });
+    const learner = await createAccount(harness, {
+      fullName: "Revoked Learner",
+      email: "revoked-learner@example.com",
+    });
+    const owner = await createAccount(harness, {
+      fullName: "Platform Owner",
+      email: "owner-ai@example.com",
+    });
+    harness.authRepository.users.get(owner.userId)!.adminRole = "owner";
+
+    const catRes = await request(harness.app)
+      .post("/api/v1/admin/categories")
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({
+        name: "Systems",
+        slug: "systems-ai-test",
+        description: "Systems engineering",
+        icon: "Cpu",
+        displayOrder: 0,
+      });
+    expect(catRes.status).toBe(201);
+    const categoryId = catRes.body.data.category.id as string;
+
+    const courseRes = await request(harness.app)
+      .post("/api/v1/owner/courses")
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({
+        title: "Reliability Patterns",
+        subtitle: "Graceful degradation and quotas",
+        description: "Covers retries, timeouts, and revocation safety across SkillSphere.",
+        categoryId,
+        level: "intermediate",
+        language: "English",
+        pricing: { isFree: true, amount: 0, currency: "INR" },
+        learningOutcomes: ["Handle revocations cleanly"],
+        prerequisites: [],
+        tags: ["reliability"],
+      });
+    expect(courseRes.status).toBe(201);
+    const courseId = courseRes.body.data.course.id as string;
+
+    const currRes = await request(harness.app)
+      .put(`/api/v1/owner/courses/${courseId}/curriculum`)
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({
+        sections: [
+          {
+            title: "Core Module",
+            description: "Resilience",
+            order: 0,
+            lessons: [
+              {
+                title: "Quota Boundaries",
+                description: "Prevent double charges.",
+                type: "quiz",
+                durationMinutes: 5,
+                isFreePreview: false,
+                isMandatory: true,
+                order: 0,
+              },
+            ],
+          },
+        ],
+      });
+    expect(currRes.status).toBe(200);
+    const lessonId = currRes.body.data.course.sections[0].lessons[0].lessonId as string;
+
+    const pubRes = await request(harness.app)
+      .post(`/api/v1/owner/courses/${courseId}/publish`)
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({});
+    expect(pubRes.status).toBe(200);
+
+    const enrollRes = await request(harness.app)
+      .post(`/api/v1/courses/${courseId}/enroll`)
+      .set("Authorization", `Bearer ${learner.token}`)
+      .send({});
+    expect(enrollRes.status).toBe(201);
+    const enrollmentId = enrollRes.body.data.enrollment.id as string;
+
+    // Revoke enrollment via Owner governance endpoint
+    const revokeRes = await request(harness.app)
+      .patch(`/api/v1/owner/users/${learner.userId}/enrollments/${enrollmentId}`)
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({ status: "revoked", reason: "Policy violation test" });
+    expect(revokeRes.status).toBe(200);
+
+    // 1. Revoked learner must NOT access course-scoped AI tutor
+    const blockedTutor = await request(harness.app)
+      .post("/api/v1/ai/tutor/chat")
+      .set("Authorization", `Bearer ${learner.token}`)
+      .send({
+        courseId,
+        lessonId,
+        message: "Explain quota boundaries",
+      });
+    expect(blockedTutor.status).toBe(403);
+    expect(blockedTutor.body.error.code).toBe("NOT_ENROLLED");
+
+    // 2. Insights consumes 1 quota request (not 2)
+    const insightsRes = await request(harness.app)
+      .get("/api/v1/ai/insights?targetRole=Platform+Engineer")
+      .set("Authorization", `Bearer ${learner.token}`);
+    expect(insightsRes.status).toBe(200);
+    const quotaAfter = await request(harness.app)
+      .get("/api/v1/ai/quota")
+      .set("Authorization", `Bearer ${learner.token}`);
+    expect(quotaAfter.body.data.quota.dailyRequestsUsed).toBe(1);
+
+    // 3. Owner quiz generation works via /owner/ai/generate-quiz (and regular teacher cannot access owner route)
+    const ownerGen = await request(harness.app)
+      .post("/api/v1/owner/ai/generate-quiz")
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({
+        courseId,
+        lessonId,
+        topicFocus: "Quota Boundaries",
+        questionCount: 2,
+        difficulty: "intermediate",
+      });
+    expect(ownerGen.status).toBe(200);
+    expect(ownerGen.body.data.draft.questions.length).toBeGreaterThan(0);
+
+    const teacherBlockedOwner = await request(harness.app)
+      .post("/api/v1/owner/ai/generate-quiz")
+      .set("Authorization", `Bearer ${teacher.token}`)
+      .send({
+        courseId,
+        lessonId,
+        topicFocus: "Quota Boundaries",
+        questionCount: 2,
+        difficulty: "intermediate",
+      });
+    expect(teacherBlockedOwner.status).toBe(403);
+  });
 });

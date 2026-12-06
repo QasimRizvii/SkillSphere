@@ -300,7 +300,7 @@ export interface ILearningRepository {
   }): Promise<StoredAssessmentRecord>;
 
   listUserAttempts(userId: string, assessmentId: string): Promise<StoredAssessmentAttemptRecord[]>;
-  listCourseAttempts(courseId: string): Promise<StoredAssessmentAttemptRecord[]>;
+  listCourseAttempts(courseId: string, userId?: string): Promise<StoredAssessmentAttemptRecord[]>;
   createAttempt(input: {
     userId: string;
     courseId: string;
@@ -700,9 +700,17 @@ export class MongoLearningRepository implements ILearningRepository {
     }));
   }
 
-  public async listCourseAttempts(courseId: string): Promise<StoredAssessmentAttemptRecord[]> {
+  public async listCourseAttempts(
+    courseId: string,
+    userId?: string,
+  ): Promise<StoredAssessmentAttemptRecord[]> {
     if (!isObjectIdString(courseId)) return [];
-    const docs = await AssessmentAttemptModel.find({ courseId }).lean();
+    const filter: Record<string, unknown> = { courseId };
+    if (userId) {
+      if (!isObjectIdString(userId)) return [];
+      filter.userId = userId;
+    }
+    const docs = await AssessmentAttemptModel.find(filter).lean();
     return docs.map((doc) => ({
       id: doc._id.toString(),
       userId: doc.userId.toString(),
@@ -1178,9 +1186,12 @@ export class InMemoryLearningRepository implements ILearningRepository {
       .map((a) => ({ ...a }));
   }
 
-  public async listCourseAttempts(courseId: string): Promise<StoredAssessmentAttemptRecord[]> {
+  public async listCourseAttempts(
+    courseId: string,
+    userId?: string,
+  ): Promise<StoredAssessmentAttemptRecord[]> {
     return [...this.attempts.values()]
-      .filter((a) => a.courseId === courseId)
+      .filter((a) => a.courseId === courseId && (!userId || a.userId === userId))
       .map((a) => ({ ...a }));
   }
 

@@ -65,7 +65,7 @@ def test_tutor_rag_grounding_and_all_ai_endpoints() -> None:
     assert tutor_body["tokens_input"] > 0
     assert tutor_body["tokens_output"] > 0
 
-    # 2. Roadmap + Study plan
+    # 2. Roadmap + Study plan (verifies course_id AND multi-word goal matching)
     roadmap_res = client.post(
         "/internal/v1/roadmaps/generate",
         headers=headers,
@@ -74,11 +74,37 @@ def test_tutor_rag_grounding_and_all_ai_endpoints() -> None:
             "target_role": "Backend Engineer",
             "current_level": "beginner",
             "weekly_hours": 8,
-            "available_courses": [{"id": "c-1", "title": "Distributed Systems"}],
+            "available_courses": [
+                {"course_id": "c-1", "title": "Distributed Systems", "tags": ["apis", "backend"]}
+            ],
         },
     )
     assert roadmap_res.status_code == 200
-    assert len(roadmap_res.json()["milestones"]) == 3
+    roadmap_data = roadmap_res.json()
+    assert len(roadmap_data["milestones"]) == 3
+    assert "c-1" in roadmap_data["milestones"][0]["recommended_course_ids"]
+
+    # Grounded Tutor using structured chunks sent by Node API
+    chunks_tutor = client.post(
+        "/internal/v1/tutor/chat",
+        headers=headers,
+        json={
+            "message": "How do circuit breakers work?",
+            "course_context": {
+                "course_id": "c-1",
+                "title": "Distributed Systems",
+                "level": "intermediate",
+                "chunks": [
+                    {
+                        "source_title": "Module 2 > Circuit Breakers",
+                        "content": "Trip open after consecutive upstream timeouts to fail fast.",
+                    }
+                ],
+            },
+        },
+    )
+    assert chunks_tutor.status_code == 200
+    assert any("Circuit Breakers" in c["source_title"] for c in chunks_tutor.json()["citations"])
 
     study_res = client.post(
         "/internal/v1/study-plans/generate",
@@ -153,4 +179,26 @@ def test_tutor_rag_grounding_and_all_ai_endpoints() -> None:
     )
     assert ins_res.status_code == 200
     assert "50%" in ins_res.json()["summary"]
+
+
+def test_unconfigured_provider_raises_503_when_fallback_disabled(monkeypatch) -> None:
+    import pytest
+    from fastapi import HTTPException
+    from app.core.config import Settings
+    from app.providers.http_providers import get_ai_provider
+
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    settings = Settings(
+        NODE_ENV="production",
+        AI_PROVIDER="none",
+        AI_API_KEY="replace_with_ai_provider_api_key",
+        AI_ALLOW_DETERMINISTIC_FALLBACK=False,
+    )
+    assert settings.has_configured_provider is False
+    assert settings.allow_fallback_provider is False
+    with pytest.raises(HTTPException) as exc:
+        get_ai_provider(settings)
+    assert exc.value.status_code == 503
+    assert exc.value.detail["code"] == "AI_PROVIDER_NOT_CONFIGURED"
+
 

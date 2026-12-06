@@ -70,7 +70,15 @@ function getUtcBoundaries(now: Date = new Date()): { dayStart: Date; monthStart:
 }
 
 function estimateCostUsd(provider: string, tokensInput: number, tokensOutput: number): number {
-  if (provider === "mock-rule-based" || provider === "deterministic") {
+  const nonBillableProviders = new Set([
+    "mock-rule-based",
+    "deterministic",
+    "deterministic-fallback",
+    "fallback",
+    "quota-gate",
+    "upstream",
+  ]);
+  if (nonBillableProviders.has(provider.toLowerCase())) {
     return 0;
   }
   const usd = (tokensInput * 0.00015 + tokensOutput * 0.0006) / 1000;
@@ -190,11 +198,11 @@ export class AiService {
     courseId: string | null,
   ): Promise<AiQuotaSummaryDto> {
     const quota = await this.getQuotaSummary(userId);
-    if (
-      quota.dailyRequestsUsed >= quota.dailyRequestLimit ||
-      quota.dailyTokensUsed >= quota.dailyTokenLimit ||
-      quota.monthlyRequestsUsed >= quota.monthlyRequestLimit
-    ) {
+    const dailyRequestsExceeded = quota.dailyRequestsUsed >= quota.dailyRequestLimit;
+    const dailyTokensExceeded = quota.dailyTokensUsed >= quota.dailyTokenLimit;
+    const monthlyRequestsExceeded = quota.monthlyRequestsUsed >= quota.monthlyRequestLimit;
+
+    if (dailyRequestsExceeded || dailyTokensExceeded || monthlyRequestsExceeded) {
       await this.aiRepository.recordInteraction({
         userId,
         courseId,
@@ -207,8 +215,13 @@ export class AiService {
         cached: false,
         status: "quota_exceeded",
       });
+      const reason = dailyRequestsExceeded
+        ? `${quota.dailyRequestsUsed}/${quota.dailyRequestLimit} daily requests`
+        : dailyTokensExceeded
+          ? `${quota.dailyTokensUsed}/${quota.dailyTokenLimit} daily tokens`
+          : `${quota.monthlyRequestsUsed}/${quota.monthlyRequestLimit} monthly requests`;
       throw new AppError(
-        `AI usage limit reached for your ${quota.tier} plan (${quota.dailyRequestsUsed}/${quota.dailyRequestLimit} daily requests).`,
+        `AI usage limit reached for your ${quota.tier} plan (${reason}).`,
         429,
         "AI_QUOTA_EXCEEDED",
       );
@@ -231,7 +244,7 @@ export class AiService {
     }
 
     const enrollment = await this.learningRepository.findEnrollment(userId, course.id);
-    if (enrollment) {
+    if (enrollment && enrollment.status !== "revoked") {
       return course;
     }
 
@@ -331,6 +344,7 @@ export class AiService {
             role: item.role,
             content: item.content.slice(0, 600),
           })),
+          max_output_tokens: quota.maxOutputTokens,
         }),
     );
 
@@ -354,7 +368,7 @@ export class AiService {
     userId: string,
     input: GenerateRoadmapInput,
   ): Promise<LearningPlanDto> {
-    await this.ensureQuotaAvailable(userId, "roadmap", null);
+    const quota = await this.ensureQuotaAvailable(userId, "roadmap", null);
 
     const published = await this.courseRepository.listPublicCourses(
       courseCatalogQuerySchema.parse({ page: 1, limit: 12, sort: "popular" }),
@@ -373,6 +387,7 @@ export class AiService {
           level: course.level,
           tags: course.tags,
         })),
+        max_output_tokens: quota.maxOutputTokens,
       }),
     );
 
@@ -431,7 +446,11 @@ export class AiService {
       return { ...cached, cached: true };
     }
 
-    await this.ensureQuotaAvailable(userId, "topic_explain", input.contextCourseId ?? null);
+    const quota = await this.ensureQuotaAvailable(
+      userId,
+      "topic_explain",
+      input.contextCourseId ?? null,
+    );
 
     const upstream = await this.runWithProviderLogging(
       userId,
@@ -442,6 +461,7 @@ export class AiService {
           topic: input.topic,
           difficulty: input.difficulty,
           course_context: courseContext,
+          max_output_tokens: quota.maxOutputTokens,
         }),
     );
 
@@ -539,7 +559,9 @@ export class AiService {
     provider: string;
     model: string;
   }> {
-    const enrollments = await this.learningRepository.listUserEnrollments(userId);
+    const enrollments = (await this.learningRepository.listUserEnrollments(userId)).filter(
+      (e) => e.status !== "revoked",
+    );
     const enrolledIds = enrollments.map((e) => e.courseId).sort();
     const cacheKey = `rec::${userId}::${enrolledIds.join(",")}`;
     const cached = this.getCached<{
@@ -621,7 +643,9 @@ export class AiService {
   }
 
   public async getInsights(userId: string, query: AiInsightsQuery): Promise<AiInsightsPayloadDto> {
-    const enrollments = await this.learningRepository.listUserEnrollments(userId);
+    const enrollments = (await this.learningRepository.listUserEnrollments(userId)).filter(
+      (e) => e.status !== "revoked",
+    );
     const completedTopics = enrollments
       .filter((e) => e.status === "completed")
       .map((e) => e.courseTitle || e.courseId);
@@ -666,12 +690,11 @@ export class AiService {
       const attemptGroups = await Promise.all(
         enrollments
           .slice(0, 5)
-          .map((enrollment) => this.learningRepository.listCourseAttempts(enrollment.courseId)),
+          .map((enrollment) =>
+            this.learningRepository.listCourseAttempts(enrollment.courseId, userId),
+          ),
       );
-      const userScores = attemptGroups
-        .flat()
-        .filter((attempt) => attempt.userId === userId)
-        .map((attempt) => attempt.scorePercent);
+      const userScores = attemptGroups.flat().map((attempt) => attempt.scorePercent);
       if (userScores.length > 0) {
         assessmentAveragePercent = Math.round(
           userScores.reduce((sum, score) => sum + score, 0) / userScores.length,
@@ -679,24 +702,35 @@ export class AiService {
       }
     }
 
-    const [gapRes, insightsRes] = await Promise.all([
-      this.runWithProviderLogging(userId, null, "skill_gap", () =>
-        this.aiClient.analyzeSkillGap({
-          target_role: query.targetRole,
-          completed_topics: completedTopics,
-          in_progress_topics: inProgressTopics,
-        }),
-      ),
-      this.runWithProviderLogging(userId, null, "progress_insights", () =>
-        this.aiClient.progressInsights({
-          active_courses_count: inProgressTopics.length,
-          completed_courses_count: completedTopics.length,
-          average_progress_percent: averageProgressPercent,
-          assessment_average_percent: assessmentAveragePercent,
-          recent_topics: [...inProgressTopics, ...completedTopics].slice(0, 6),
-        }),
-      ),
-    ]);
+    const [gapRes, insightsRes] = await this.runWithProviderLogging(
+      userId,
+      null,
+      "progress_insights",
+      async () => {
+        const [gap, insights] = await Promise.all([
+          this.aiClient.analyzeSkillGap({
+            target_role: query.targetRole,
+            completed_topics: completedTopics,
+            in_progress_topics: inProgressTopics,
+          }),
+          this.aiClient.progressInsights({
+            active_courses_count: inProgressTopics.length,
+            completed_courses_count: completedTopics.length,
+            average_progress_percent: averageProgressPercent,
+            assessment_average_percent: assessmentAveragePercent,
+            recent_topics: [...inProgressTopics, ...completedTopics].slice(0, 6),
+          }),
+        ]);
+        return {
+          0: gap,
+          1: insights,
+          provider_used: insights.provider_used,
+          model_used: insights.model_used,
+          tokens_input: gap.tokens_input + insights.tokens_input,
+          tokens_output: gap.tokens_output + insights.tokens_output,
+        };
+      },
+    ).then((combined) => [combined[0], combined[1]] as const);
 
     const dto: AiInsightsPayloadDto = {
       skillGap: {
@@ -728,15 +762,16 @@ export class AiService {
   }
 
   public async generateQuizDraft(
-    teacherId: string,
+    actorId: string,
     input: GenerateQuizDraftInput,
+    options: { allowOwner?: boolean } = {},
   ): Promise<AiGeneratedQuizDraftDto> {
     const course = await this.courseRepository.findCourseById(input.courseId);
     if (!course) {
       throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
     }
 
-    if (course.teacherId !== teacherId) {
+    if (course.teacherId !== actorId && !options.allowOwner) {
       throw new AppError("You can only generate quizzes for your own courses", 403, "FORBIDDEN");
     }
 
@@ -747,16 +782,17 @@ export class AiService {
       throw new AppError("Lesson not found in this course", 404, "LESSON_NOT_FOUND");
     }
 
-    await this.ensureQuotaAvailable(teacherId, "quiz_generate", course.id);
+    const quota = await this.ensureQuotaAvailable(actorId, "quiz_generate", course.id);
 
     const { payload: courseContext } = buildCourseContextPayload(course, lesson.lessonId);
-    const upstream = await this.runWithProviderLogging(teacherId, course.id, "quiz_generate", () =>
+    const upstream = await this.runWithProviderLogging(actorId, course.id, "quiz_generate", () =>
       this.aiClient.generateQuiz({
         course_context: courseContext,
         lesson_title: lesson.title,
         topic_focus: input.topicFocus,
         question_count: input.questionCount,
         difficulty: input.difficulty,
+        max_output_tokens: quota.maxOutputTokens,
       }),
     );
 

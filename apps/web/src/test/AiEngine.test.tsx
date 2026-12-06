@@ -369,7 +369,7 @@ describe("SkillSphere M6 Engine: AI Hub, Topic Explainer, Tutor Drawer & Quiz Hi
 
     expect(await screen.findByText(/Why use delimiters in tutor prompts\?/i)).toBeInTheDocument();
 
-    // Quiz hint button
+    // Quiz hint button + keyConcepts rendering
     await user.click(screen.getByRole("button", { name: /Get Hint/i }));
     expect(assistSpy).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -380,11 +380,14 @@ describe("SkillSphere M6 Engine: AI Hub, Topic Explainer, Tutor Drawer & Quiz Hi
       }),
     );
     expect(await screen.findByText(/Think about prompt injection isolation/i)).toBeInTheDocument();
+    expect(screen.getByText("Delimiter boundaries")).toBeInTheDocument();
 
-    // Open in-player AI Tutor drawer
+    // Open in-player AI Tutor drawer & test Enter-key submit
     await user.click(screen.getByRole("button", { name: /Ask SkillSphere/i }));
-    await user.type(screen.getByLabelText(/Ask lesson AI tutor/i), "Explain delimiter safety");
-    await user.click(screen.getByRole("button", { name: /^Ask$/i }));
+    await user.type(
+      screen.getByLabelText(/Ask lesson AI tutor/i),
+      "Explain delimiter safety{Enter}",
+    );
 
     expect(tutorSpy).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -396,5 +399,13 @@ describe("SkillSphere M6 Engine: AI Hub, Topic Explainer, Tutor Drawer & Quiz Hi
     expect(
       await screen.findByText(/Delimiters keep user input untrusted inside structured blocks/i),
     ).toBeInTheDocument();
-  });
+
+    // Failed AI request rolls back optimistic message and keeps typed prompt for retry
+    tutorSpy.mockRejectedValueOnce(new Error("Temporary upstream error"));
+    const inputEl = screen.getByLabelText(/Ask lesson AI tutor/i) as HTMLInputElement;
+    await user.type(inputEl, "Retryable question{Enter}");
+    expect(await screen.findByText(/AI Tutor could not answer right now/i)).toBeInTheDocument();
+    expect(screen.queryByText("Retryable question")).not.toBeInTheDocument();
+    expect(inputEl.value).toBe("Retryable question");
+  }, 15000);
 });

@@ -92,17 +92,6 @@ export function createOwnerRouter(options: {
     guardOwner,
     options.controller.updateUserEnrollmentStatus,
   );
-  router.delete(
-    "/users/:userId/sessions/:sessionId",
-    guardOwner,
-    options.controller.revokeUserSession,
-  );
-  router.post("/users/:userId/logout-all", guardOwner, options.controller.revokeAllUserSessions);
-  router.patch(
-    "/users/:userId/enrollments/:enrollmentId",
-    guardOwner,
-    options.controller.updateUserEnrollmentStatus,
-  );
 
   // Certificates (Read for Admin/Owner; Revoke/Restore strictly Owner)
   router.get("/certificates", guardAdmin, options.controller.listCertificates);
