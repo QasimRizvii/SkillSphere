@@ -3,7 +3,9 @@ import type {
   AdminRole,
   AiPlanTier,
   TeacherCapabilityStatus,
+  ThemePreference,
   UserCapabilities,
+  UserNotificationPreferences,
 } from "@skillsphere/shared-types";
 import mongoose, { type HydratedDocument, type Model, Schema } from "mongoose";
 
@@ -22,9 +24,13 @@ export interface UserDocument {
   lockedUntil: Date | null;
   headline: string;
   bio: string;
+  phone: string;
   timezone: string;
   preferredLanguage: string;
   avatarUrl: string | null;
+  avatarStorageKey: string | null;
+  themePreference: ThemePreference;
+  notificationPreferences: UserNotificationPreferences;
   mfaEnabled: boolean;
   mfaSecretEncrypted: string | null;
   mfaPendingSecretEncrypted: string | null;
@@ -118,6 +124,12 @@ const userSchema = new Schema<UserDocument>(
       maxlength: 1000,
       default: "",
     },
+    phone: {
+      type: String,
+      trim: true,
+      maxlength: 32,
+      default: "",
+    },
     timezone: {
       type: String,
       trim: true,
@@ -134,6 +146,22 @@ const userSchema = new Schema<UserDocument>(
       type: String,
       trim: true,
       default: null,
+    },
+    avatarStorageKey: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    themePreference: {
+      type: String,
+      enum: ["system", "light", "dark"],
+      default: "system",
+      required: true,
+    },
+    notificationPreferences: {
+      emailAnnouncements: { type: Boolean, default: true },
+      courseUpdates: { type: Boolean, default: true },
+      securityAlerts: { type: Boolean, default: true },
     },
     lastLoginAt: {
       type: Date,

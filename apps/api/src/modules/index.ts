@@ -114,7 +114,11 @@ export interface ApiV1Dependencies {
 
 export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
   const router: ExpressRouter = Router();
-  const authService = new AuthService(deps.authRepository, deps.authNotifier);
+  const authService = new AuthService(
+    deps.authRepository,
+    deps.authNotifier,
+    deps.courseMediaStorage,
+  );
   const teacherService = new TeacherService(
     deps.teacherRepository,
     deps.authRepository,
@@ -217,6 +221,7 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
       p.startsWith("/owner") ||
       p.startsWith("/admin") ||
       p.startsWith("/users/me") ||
+      p.startsWith("/users/avatars") ||
       p.startsWith("/users/admin-check")
     ) {
       next();

@@ -15,6 +15,8 @@ import {
   listMyPayments,
   setSubscriptionCancelAtPeriodEnd,
 } from "@/services/billingService";
+import { useAuthStore } from "@/store/authStore";
+import { formatDateOnly } from "@/utils/dateTime";
 
 const PAYMENT_TONE: Record<PaymentRecordDto["status"], "teal" | "blue" | "amber" | "neutral"> = {
   paid: "teal",
@@ -25,6 +27,7 @@ const PAYMENT_TONE: Record<PaymentRecordDto["status"], "teal" | "blue" | "amber"
 };
 
 export function BillingPage() {
+  const user = useAuthStore((s) => s.user);
   const [tier, setTier] = useState<"free" | "pro">("free");
   const [subscription, setSubscription] = useState<SubscriptionDto | null>(null);
   const [payments, setPayments] = useState<PaymentRecordDto[]>([]);
@@ -140,7 +143,10 @@ export function BillingPage() {
                   <p className="text-xs text-text-secondary">
                     Plan: <strong>{subscription.planCode.replace("_", " ")}</strong> • Status:{" "}
                     <strong>{subscription.status}</strong> • Period ends:{" "}
-                    {new Date(subscription.currentPeriodEnd).toLocaleDateString()}
+                    {formatDateOnly(subscription.currentPeriodEnd, {
+                      timeZone: user?.timezone,
+                      language: user?.preferredLanguage,
+                    })}
                     {subscription.cancelAtPeriodEnd ? " (Cancels at period end)" : ""}
                   </p>
                 ) : (
@@ -198,8 +204,11 @@ export function BillingPage() {
                         </div>
                         <p className="mt-1 text-text-secondary">
                           {payment.invoiceNumber} •{" "}
-                          {new Date(payment.createdAt).toLocaleDateString()} • {payment.currency}{" "}
-                          {payment.grossAmount}
+                          {formatDateOnly(payment.createdAt, {
+                            timeZone: user?.timezone,
+                            language: user?.preferredLanguage,
+                          })}{" "}
+                          • {payment.currency} {payment.grossAmount}
                         </p>
                       </div>
                       <Button

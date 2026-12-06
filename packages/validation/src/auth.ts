@@ -82,22 +82,66 @@ export const resendVerificationSchema = z
   })
   .strict();
 
+function isValidIanaTimeZone(tz: string): boolean {
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const phoneSchema = z
+  .string()
+  .trim()
+  .max(32, "Phone number must not exceed 32 characters")
+  .refine((value) => value === "" || /^\+?[0-9\s\-().]{6,24}$/.test(value), {
+    message: "Please enter a valid phone number",
+  });
+
+export const notificationPreferencesSchema = z
+  .object({
+    emailAnnouncements: z.boolean().optional(),
+    courseUpdates: z.boolean().optional(),
+    securityAlerts: z.boolean().optional(),
+  })
+  .strict();
+
 export const updateProfileSchema = z
   .object({
     fullName: fullNameSchema.optional(),
     headline: z.string().trim().max(140, "Headline must not exceed 140 characters").optional(),
     bio: z.string().trim().max(1000, "Bio must not exceed 1000 characters").optional(),
-    timezone: z.string().trim().min(1).max(64).optional(),
-    preferredLanguage: z.string().trim().min(2).max(16).optional(),
+    phone: phoneSchema.optional(),
+    timezone: z
+      .string()
+      .trim()
+      .min(1, "Timezone is required")
+      .max(64, "Timezone is too long")
+      .refine(isValidIanaTimeZone, { message: "Please select a valid IANA timezone" })
+      .optional(),
+    preferredLanguage: z
+      .enum(["en", "hi", "es"], {
+        errorMap: () => ({
+          message: "Supported UI languages are English (en), Hindi (hi), and Spanish (es)",
+        }),
+      })
+      .optional(),
+    themePreference: z.enum(["system", "light", "dark"]).optional(),
+    notificationPreferences: notificationPreferencesSchema.optional(),
     avatarUrl: z
       .union([
         z
           .string()
           .trim()
-          .url("Avatar URL must be a valid http/https URL")
-          .refine((value) => /^https?:\/\//i.test(value), {
-            message: "Avatar URL must use http or https",
-          }),
+          .refine(
+            (value) =>
+              /^\/api\/v1\/users\/avatars\/[a-zA-Z0-9._-]+$/.test(value) ||
+              (/^https?:\/\//i.test(value) && z.string().url().safeParse(value).success),
+            {
+              message: "Avatar URL must be a valid http/https URL or uploaded avatar asset",
+            },
+          ),
         z.literal(""),
         z.null(),
       ])

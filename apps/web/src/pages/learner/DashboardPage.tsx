@@ -24,6 +24,7 @@ import {
   listMyEnrollments,
 } from "@/services/learningService";
 import { useAuthStore } from "@/store/authStore";
+import { formatDateOnly } from "@/utils/dateTime";
 
 type DashboardTab = "in_progress" | "completed" | "certificates";
 
@@ -373,7 +374,10 @@ export function DashboardPage() {
                           </div>
                           <p className="mt-1 text-xs text-text-secondary">
                             ID: {cert.certificateNumber} • Issued{" "}
-                            {new Date(cert.issuedAt).toLocaleDateString()}
+                            {formatDateOnly(cert.issuedAt, {
+                              timeZone: user.timezone,
+                              language: user.preferredLanguage,
+                            })}
                           </p>
                         </div>
                         <div className="flex flex-wrap gap-2">

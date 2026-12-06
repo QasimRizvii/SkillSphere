@@ -91,6 +91,30 @@ export async function revokeActiveSession(sessionId: string): Promise<void> {
   await apiClient.delete(`/auth/sessions/${sessionId}`);
 }
 
+export async function revokeOtherSessions(): Promise<void> {
+  await apiClient.delete("/auth/sessions/others");
+}
+
+export async function uploadProfileAvatar(file: File): Promise<PublicUserDto> {
+  const formData = new FormData();
+  formData.append("avatar", file);
+  const response = await apiClient.post<UserProfileApiResponse>("/users/me/avatar", formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  if (!response.data.data?.user) {
+    throw new Error("Avatar upload did not return updated user");
+  }
+  return response.data.data.user;
+}
+
+export async function removeProfileAvatar(): Promise<PublicUserDto> {
+  const response = await apiClient.delete<UserProfileApiResponse>("/users/me/avatar");
+  if (!response.data.data?.user) {
+    throw new Error("Avatar removal did not return updated user");
+  }
+  return response.data.data.user;
+}
+
 export async function verifyEmailToken(input: VerifyEmailInput): Promise<PublicUserDto> {
   const response = await apiClient.post<ApiResponse<{ verified: boolean; user: PublicUserDto }>>(
     "/auth/verify-email",

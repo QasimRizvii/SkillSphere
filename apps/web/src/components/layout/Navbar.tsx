@@ -22,6 +22,7 @@ import { Button, LinkButton } from "@/components/ui/Button";
 import { BRAND } from "@/constants/brand";
 import { PRIMARY_NAV_ITEMS, type NavItem } from "@/data/navigation";
 import { useRealtimeSocket } from "@/hooks/useRealtimeSocket";
+import { useI18n } from "@/i18n/I18nProvider";
 import { logoutUser } from "@/services/authService";
 import {
   listNotifications,
@@ -76,6 +77,7 @@ function isNavRouteActive(to: string, pathname: string, search: string): boolean
 function resolveRoleNav(
   user: PublicUserDto | null,
   cmsLinks: NavItem[] | undefined,
+  t: (key: string, fallback?: string) => string,
 ): RoleNavConfig {
   if (!user) {
     const guestLinks = cmsLinks && cmsLinks.length > 0 ? cmsLinks : PRIMARY_NAV_ITEMS;
@@ -93,19 +95,19 @@ function resolveRoleNav(
       { label: "Billing & Payouts", to: "/admin/billing" },
       { label: "Teacher Approvals", to: "/admin/teacher-applications" },
       { label: "Course Moderation", to: "/admin/courses" },
-      { label: "Student Dashboard", to: "/dashboard" },
-      { label: "Teacher Studio", to: "/teacher/dashboard" },
+      { label: t("nav.dashboard", "Student Dashboard"), to: "/dashboard" },
+      { label: t("nav.teacherDashboard", "Teacher Studio"), to: "/teacher/dashboard" },
     ];
     return {
       roleLabel: user.adminRole === "super_admin" ? "Super Admin" : "Owner",
       primary: [
-        { label: "Owner Portal", to: "/owner?tab=overview" },
+        { label: t("nav.ownerPortal", "Owner Portal"), to: "/owner?tab=overview" },
         { label: "Courses", to: "/owner?tab=courses" },
         { label: "Users", to: "/owner?tab=users" },
         { label: "Website CMS", to: "/owner?tab=cms" },
         { label: "Settings", to: "/owner?tab=settings" },
       ],
-      dropdownLabel: "Workspace",
+      dropdownLabel: t("nav.workspace", "Workspace"),
       dropdownItems: ownerWorkspace,
       mobileSecondary: ownerWorkspace,
     };
@@ -113,8 +115,8 @@ function resolveRoleNav(
 
   if (isPrivilegedAdminRole(user.adminRole)) {
     const adminExtras: NavItem[] = [
-      { label: "Explore Courses", to: "/courses" },
-      { label: "Messages", to: "/messages" },
+      { label: t("nav.exploreCourses", "Explore Courses"), to: "/courses" },
+      { label: t("nav.messages", "Messages"), to: "/messages" },
     ];
     return {
       roleLabel: "Admin",
@@ -122,10 +124,10 @@ function resolveRoleNav(
         { label: "Teacher Approvals", to: "/admin/teacher-applications" },
         { label: "Course Moderation", to: "/admin/courses" },
         { label: "Billing & Payouts", to: "/admin/billing" },
-        { label: "Dashboard", to: "/dashboard" },
-        { label: "AI Hub", to: "/ai-hub" },
+        { label: t("nav.dashboard", "Dashboard"), to: "/dashboard" },
+        { label: t("nav.aiHub", "AI Hub"), to: "/ai-hub" },
       ],
-      dropdownLabel: "More",
+      dropdownLabel: t("nav.more", "More"),
       dropdownItems: adminExtras,
       mobileSecondary: adminExtras,
     };
@@ -134,39 +136,39 @@ function resolveRoleNav(
   if (user.capabilities.teacher) {
     const teacherMore: NavItem[] = [
       { label: "Student Dashboard", to: "/dashboard" },
-      { label: "Explore Courses", to: "/courses" },
-      { label: "AI Hub", to: "/ai-hub" },
-      { label: "Billing", to: "/billing" },
+      { label: t("nav.exploreCourses", "Explore Courses"), to: "/courses" },
+      { label: t("nav.aiHub", "AI Hub"), to: "/ai-hub" },
+      { label: t("nav.billing", "Billing"), to: "/billing" },
     ];
     return {
       roleLabel: "Teacher",
       primary: [
-        { label: "Teacher Dashboard", to: "/teacher/dashboard" },
-        { label: "Course Studio", to: "/teacher/courses/new" },
-        { label: "Live Classes", to: "/live-classes" },
-        { label: "Messages", to: "/messages" },
+        { label: t("nav.teacherDashboard", "Teacher Dashboard"), to: "/teacher/dashboard" },
+        { label: t("nav.courseStudio", "Course Studio"), to: "/teacher/courses/new" },
+        { label: t("nav.liveClasses", "Live Classes"), to: "/live-classes" },
+        { label: t("nav.messages", "Messages"), to: "/messages" },
       ],
-      dropdownLabel: "Learning",
+      dropdownLabel: t("nav.learning", "Learning"),
       dropdownItems: teacherMore,
       mobileSecondary: teacherMore,
     };
   }
 
   const studentMore: NavItem[] = [
-    { label: "Live Classes", to: "/live-classes" },
-    { label: "Messages", to: "/messages" },
-    { label: "Billing", to: "/billing" },
+    { label: t("nav.liveClasses", "Live Classes"), to: "/live-classes" },
+    { label: t("nav.messages", "Messages"), to: "/messages" },
+    { label: t("nav.billing", "Billing"), to: "/billing" },
     { label: "Teach on SkillSphere", to: "/teach/apply" },
   ];
   return {
     roleLabel: "Student",
     primary: [
-      { label: "Dashboard", to: "/dashboard" },
-      { label: "Explore Courses", to: "/courses" },
-      { label: "AI Hub", to: "/ai-hub" },
-      { label: "Certificates", to: "/dashboard?tab=certificates" },
+      { label: t("nav.dashboard", "Dashboard"), to: "/dashboard" },
+      { label: t("nav.exploreCourses", "Explore Courses"), to: "/courses" },
+      { label: t("nav.aiHub", "AI Hub"), to: "/ai-hub" },
+      { label: t("nav.certificates", "Certificates"), to: "/dashboard?tab=certificates" },
     ],
-    dropdownLabel: "More",
+    dropdownLabel: t("nav.more", "More"),
     dropdownItems: studentMore,
     mobileSecondary: studentMore,
   };
@@ -176,6 +178,7 @@ export function Navbar() {
   const navigate = useNavigate();
   const location = useLocation();
   const headerRef = useRef<HTMLElement>(null);
+  const { t } = useI18n();
 
   const isMobileNavOpen = useUiStore((state) => state.isMobileNavOpen);
   const toggleMobileNav = useUiStore((state) => state.toggleMobileNav);
@@ -201,7 +204,10 @@ export function Navbar() {
   const isOwner = isOwnerAdminRole(user?.adminRole);
   const isAdmin = isPrivilegedAdminRole(user?.adminRole);
 
-  const navConfig = useMemo(() => resolveRoleNav(user, cms?.navbarLinks), [user, cms?.navbarLinks]);
+  const navConfig = useMemo(
+    () => resolveRoleNav(user, cms?.navbarLinks, t),
+    [user, cms?.navbarLinks, t],
+  );
 
   const closeAllMenus = useCallback(() => {
     setNotifOpen(false);
@@ -450,7 +456,9 @@ export function Navbar() {
                   className="fixed left-4 right-4 top-[68px] z-50 rounded-2xl border border-border-subtle bg-surface-card p-3 shadow-xl sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80"
                 >
                   <div className="flex items-center justify-between border-b border-border-subtle pb-2">
-                    <span className="text-xs font-bold text-text-main">Notifications</span>
+                    <span className="text-xs font-bold text-text-main">
+                      {t("nav.notifications", "Notifications")}
+                    </span>
                     {unreadCount > 0 ? (
                       <button
                         type="button"
@@ -462,7 +470,7 @@ export function Navbar() {
                         }}
                         className="text-[11px] font-semibold text-brand-primary hover:underline"
                       >
-                        Mark all read
+                        {t("nav.markAllRead", "Mark all read")}
                       </button>
                     ) : null}
                   </div>
@@ -568,7 +576,7 @@ export function Navbar() {
                         className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-text-main hover:bg-surface-muted"
                       >
                         <User className="h-3.5 w-3.5 text-text-secondary" aria-hidden="true" />
-                        Profile &amp; Settings
+                        {t("nav.profileSettings", "Profile & Settings")}
                       </Link>
                       <Link
                         to="/messages"
@@ -576,7 +584,7 @@ export function Navbar() {
                         onClick={() => setProfileMenuOpen(false)}
                         className="block rounded-lg px-2.5 py-2 text-xs font-medium text-text-main hover:bg-surface-muted"
                       >
-                        Messages
+                        {t("nav.messages", "Messages")}
                       </Link>
                       <Link
                         to="/billing"
@@ -604,16 +612,16 @@ export function Navbar() {
 
               <Button variant="outline" size="sm" onClick={handleSignOut}>
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                Sign Out
+                {t("nav.signOut", "Sign Out")}
               </Button>
             </div>
           ) : (
             <div className="hidden items-center gap-2 lg:flex">
               <LinkButton to="/login" variant="ghost" size="sm" className="text-text-main">
-                Log In
+                {t("nav.logIn", "Log In")}
               </LinkButton>
               <LinkButton to="/register" variant="primary" size="sm" className="px-4">
-                Sign Up Free
+                {t("nav.signUpFree", "Sign Up Free")}
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </LinkButton>
             </div>

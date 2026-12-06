@@ -50,6 +50,7 @@ export function createAuthRouter(options: {
     controller.disableMfa,
   );
   router.get("/sessions", options.requireAuth, controller.listSessions);
+  router.delete("/sessions/others", options.requireAuth, controller.revokeOtherSessions);
   router.delete(
     "/sessions/:sessionId",
     options.requireAuth,

@@ -4,6 +4,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "@/i18n/I18nProvider";
 import { AppRoutes } from "@/routes/AppRouter";
 import { ProtectedRoute } from "@/routes/ProtectedRoute";
 import * as authService from "@/services/authService";
@@ -32,9 +33,11 @@ function renderAt(path: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[path]}>
-        <AppRoutes />
-      </MemoryRouter>
+      <I18nProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </I18nProvider>
     </QueryClientProvider>,
   );
 }
@@ -199,5 +202,61 @@ describe("SkillSphere M2 Authentication & Protected Routes", () => {
     expect(
       await screen.findByRole("heading", { name: /Teach on SkillSphere/i }),
     ).toBeInTheDocument();
+  });
+
+  it("saves regional/language preferences, displays parsed session devices, and confirms Sign Out Other Devices", async () => {
+    const user = userEvent.setup();
+    useAuthStore.getState().setSession({
+      accessToken: "active-token",
+      user: { ...DEMO_USER, preferredLanguage: "en", timezone: "UTC" },
+    });
+
+    vi.spyOn(authService, "fetchActiveSessions").mockResolvedValue([
+      {
+        id: "65f1f77bcf86cd799439022b",
+        userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36",
+        ipAddress: "127.0.0.1",
+        createdAt: "2026-12-01T10:00:00.000Z",
+        lastUsedAt: "2026-12-01T12:00:00.000Z",
+        expiresAt: "2026-12-31T10:00:00.000Z",
+        isCurrent: true,
+      },
+      {
+        id: "65f1f77bcf86cd799439022c",
+        userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/605.1.15",
+        ipAddress: "10.0.0.12",
+        createdAt: "2026-11-30T10:00:00.000Z",
+        lastUsedAt: "2026-11-30T11:00:00.000Z",
+        expiresAt: "2026-12-30T10:00:00.000Z",
+        isCurrent: false,
+      },
+    ]);
+
+    const updateSpy = vi.spyOn(authService, "updateUserProfile").mockResolvedValue({
+      ...DEMO_USER,
+      timezone: "Asia/Kolkata",
+      preferredLanguage: "es",
+      themePreference: "dark",
+    });
+    const revokeOthersSpy = vi.spyOn(authService, "revokeOtherSessions").mockResolvedValue();
+
+    renderAt("/profile");
+
+    expect(await screen.findByText("Chrome on Windows")).toBeInTheDocument();
+    expect(screen.getByText("Safari on iOS")).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText(/Preferred language/i), "es");
+    await user.selectOptions(screen.getByLabelText(/Interface theme/i), "dark");
+    await user.click(screen.getByRole("button", { name: /Save Preferences/i }));
+
+    expect(updateSpy).toHaveBeenCalled();
+    expect(await screen.findByText(/Configuración de Cuenta/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Sign Out Other Devices/i }));
+    await user.click(await screen.findByRole("button", { name: /Confirm Sign Out/i }));
+
+    expect(revokeOthersSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Safari on iOS")).not.toBeInTheDocument();
+    expect(screen.getByText("Chrome on Windows")).toBeInTheDocument();
   });
 });

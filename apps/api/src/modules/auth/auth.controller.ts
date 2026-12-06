@@ -116,6 +116,15 @@ export class AuthController {
     });
   };
 
+  public revokeOtherSessions = async (req: Request, res: Response): Promise<void> => {
+    await this.authService.revokeOtherSessions(req.auth!.userId, req.auth!.sessionId);
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "All other sessions revoked",
+      data: { revokedOthers: true },
+    });
+  };
+
   public verifyEmail = async (req: Request, res: Response): Promise<void> => {
     const user = await this.authService.verifyEmail(req.body.token);
     sendSuccess(res, {

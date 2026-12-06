@@ -16,6 +16,7 @@ import {
   registerForLiveSession,
 } from "@/services/communityService";
 import { useAuthStore } from "@/store/authStore";
+import { formatDateTime } from "@/utils/dateTime";
 
 type SessionFilter = "all" | "enrolled" | "public_free" | "mine";
 
@@ -253,9 +254,11 @@ export function LiveClassesPage() {
                       <div className="flex flex-wrap items-center gap-4 text-xs text-text-secondary">
                         <span className="inline-flex items-center gap-1.5">
                           <CalendarClock className="h-3.5 w-3.5 text-brand-primary" />
-                          {new Date(session.scheduledStartAt).toLocaleString()} (
-                          {session.durationMinutes}
-                          m)
+                          {formatDateTime(session.scheduledStartAt, {
+                            timeZone: user?.timezone,
+                            language: user?.preferredLanguage,
+                          })}{" "}
+                          ({session.durationMinutes}m)
                         </span>
                         <span className="inline-flex items-center gap-1.5">
                           <Users className="h-3.5 w-3.5 text-brand-primary" />

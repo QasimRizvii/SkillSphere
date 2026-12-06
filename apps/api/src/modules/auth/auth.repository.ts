@@ -6,7 +6,9 @@ import type {
   AuthSessionDto,
   PublicUserDto,
   TeacherCapabilityStatus,
+  ThemePreference,
   UserCapabilities,
+  UserNotificationPreferences,
 } from "@skillsphere/shared-types";
 import type { UpdateProfileInput } from "@skillsphere/validation";
 import mongoose from "mongoose";
@@ -33,9 +35,13 @@ export interface StoredUserRecord {
   lockedUntil: Date | null;
   headline: string;
   bio: string;
+  phone?: string;
   timezone: string;
   preferredLanguage: string;
   avatarUrl: string | null;
+  avatarStorageKey?: string | null;
+  themePreference?: ThemePreference;
+  notificationPreferences?: UserNotificationPreferences;
   mfaEnabled?: boolean;
   mfaSecretEncrypted?: string | null;
   mfaPendingSecretEncrypted?: string | null;
@@ -83,9 +89,16 @@ export function toPublicUserDto(user: StoredUserRecord): PublicUserDto {
     status: user.status,
     headline: user.headline,
     bio: user.bio,
+    phone: user.phone ?? "",
     timezone: user.timezone,
     preferredLanguage: user.preferredLanguage,
     avatarUrl: user.avatarUrl,
+    themePreference: user.themePreference ?? "system",
+    notificationPreferences: user.notificationPreferences ?? {
+      emailAnnouncements: true,
+      courseUpdates: true,
+      securityAlerts: true,
+    },
     mfaEnabled: Boolean(user.mfaEnabled),
     lastLoginAt: user.lastLoginAt ? user.lastLoginAt.toISOString() : null,
     createdAt: user.createdAt.toISOString(),
@@ -125,6 +138,11 @@ export interface IAuthRepository {
   markEmailVerified(userId: string, verifiedAt: Date): Promise<StoredUserRecord | null>;
   updatePasswordHash(userId: string, passwordHash: string): Promise<void>;
   updateUserProfile(userId: string, patch: UpdateProfileInput): Promise<StoredUserRecord | null>;
+  updateUserAvatar(
+    userId: string,
+    avatarUrl: string | null,
+    avatarStorageKey: string | null,
+  ): Promise<StoredUserRecord | null>;
   updateUserSubscriptionTier(userId: string, tier: AiPlanTier): Promise<void>;
   setPendingMfaSecret(userId: string, pendingSecretEncrypted: string): Promise<void>;
   enableMfa(
@@ -153,6 +171,7 @@ export interface IAuthRepository {
     lastUsedAt: Date;
   }): Promise<StoredSessionRecord | null>;
   listActiveSessionsForUser(userId: string, now?: Date): Promise<StoredSessionRecord[]>;
+  touchSessionLastUsed(sessionId: string, lastUsedAt?: Date): Promise<void>;
   revokeSession(sessionId: string, reason: string, revokedAt?: Date): Promise<void>;
   revokeSessionFamily(familyId: string, reason: string, revokedAt?: Date): Promise<void>;
   revokeAllUserSessions(
@@ -192,9 +211,13 @@ function mapMongoUser(doc: {
   lockedUntil?: Date | null;
   headline: string;
   bio: string;
+  phone?: string;
   timezone: string;
   preferredLanguage: string;
   avatarUrl: string | null;
+  avatarStorageKey?: string | null;
+  themePreference?: ThemePreference;
+  notificationPreferences?: UserNotificationPreferences;
   mfaEnabled?: boolean;
   mfaSecretEncrypted?: string | null;
   mfaPendingSecretEncrypted?: string | null;
@@ -222,9 +245,19 @@ function mapMongoUser(doc: {
     lockedUntil: doc.lockedUntil ?? null,
     headline: doc.headline,
     bio: doc.bio,
+    phone: doc.phone ?? "",
     timezone: doc.timezone,
     preferredLanguage: doc.preferredLanguage,
     avatarUrl: doc.avatarUrl,
+    avatarStorageKey: doc.avatarStorageKey ?? null,
+    themePreference: doc.themePreference ?? "system",
+    notificationPreferences: doc.notificationPreferences
+      ? {
+          emailAnnouncements: doc.notificationPreferences.emailAnnouncements ?? true,
+          courseUpdates: doc.notificationPreferences.courseUpdates ?? true,
+          securityAlerts: doc.notificationPreferences.securityAlerts ?? true,
+        }
+      : { emailAnnouncements: true, courseUpdates: true, securityAlerts: true },
     mfaEnabled: Boolean(doc.mfaEnabled),
     mfaSecretEncrypted: doc.mfaSecretEncrypted ?? null,
     mfaPendingSecretEncrypted: doc.mfaPendingSecretEncrypted ?? null,
@@ -357,18 +390,53 @@ export class MongoAuthRepository implements IAuthRepository {
     if (patch.fullName !== undefined) updateFields.fullName = patch.fullName;
     if (patch.headline !== undefined) updateFields.headline = patch.headline;
     if (patch.bio !== undefined) updateFields.bio = patch.bio;
+    if (patch.phone !== undefined) updateFields.phone = patch.phone;
     if (patch.timezone !== undefined) updateFields.timezone = patch.timezone;
     if (patch.preferredLanguage !== undefined) {
       updateFields.preferredLanguage = patch.preferredLanguage;
     }
+    if (patch.themePreference !== undefined) {
+      updateFields.themePreference = patch.themePreference;
+    }
+    if (patch.notificationPreferences !== undefined) {
+      if (patch.notificationPreferences.emailAnnouncements !== undefined) {
+        updateFields["notificationPreferences.emailAnnouncements"] =
+          patch.notificationPreferences.emailAnnouncements;
+      }
+      if (patch.notificationPreferences.courseUpdates !== undefined) {
+        updateFields["notificationPreferences.courseUpdates"] =
+          patch.notificationPreferences.courseUpdates;
+      }
+      if (patch.notificationPreferences.securityAlerts !== undefined) {
+        updateFields["notificationPreferences.securityAlerts"] =
+          patch.notificationPreferences.securityAlerts;
+      }
+    }
     if (patch.avatarUrl !== undefined) {
       updateFields.avatarUrl = patch.avatarUrl === "" ? null : patch.avatarUrl;
+      if (patch.avatarUrl === "" || patch.avatarUrl === null) {
+        updateFields.avatarStorageKey = null;
+      }
     }
 
     const updated = await UserModel.findByIdAndUpdate(
       userId,
       { $set: updateFields },
       { new: true, runValidators: true },
+    ).lean();
+    return updated ? mapMongoUser(updated) : null;
+  }
+
+  public async updateUserAvatar(
+    userId: string,
+    avatarUrl: string | null,
+    avatarStorageKey: string | null,
+  ): Promise<StoredUserRecord | null> {
+    if (!mongoose.Types.ObjectId.isValid(userId)) return null;
+    const updated = await UserModel.findByIdAndUpdate(
+      userId,
+      { $set: { avatarUrl, avatarStorageKey } },
+      { new: true },
     ).lean();
     return updated ? mapMongoUser(updated) : null;
   }
@@ -537,6 +605,11 @@ export class MongoAuthRepository implements IAuthRepository {
     await SessionModel.updateMany(filter, { $set: { revokedAt, revokedReason: reason } });
   }
 
+  public async touchSessionLastUsed(sessionId: string, lastUsedAt = new Date()): Promise<void> {
+    if (!mongoose.Types.ObjectId.isValid(sessionId)) return;
+    await SessionModel.updateOne({ _id: sessionId, revokedAt: null }, { $set: { lastUsedAt } });
+  }
+
   public async createAuthToken(input: {
     userId: string;
     type: AuthTokenType;
@@ -629,9 +702,17 @@ export class InMemoryAuthRepository implements IAuthRepository {
       lockedUntil: null,
       headline: "",
       bio: "",
+      phone: "",
       timezone: "UTC",
       preferredLanguage: "en",
       avatarUrl: null,
+      avatarStorageKey: null,
+      themePreference: "system",
+      notificationPreferences: {
+        emailAnnouncements: true,
+        courseUpdates: true,
+        securityAlerts: true,
+      },
       mfaEnabled: false,
       mfaSecretEncrypted: null,
       mfaPendingSecretEncrypted: null,
@@ -714,11 +795,45 @@ export class InMemoryAuthRepository implements IAuthRepository {
     if (patch.fullName !== undefined) user.fullName = patch.fullName;
     if (patch.headline !== undefined) user.headline = patch.headline;
     if (patch.bio !== undefined) user.bio = patch.bio;
+    if (patch.phone !== undefined) user.phone = patch.phone;
     if (patch.timezone !== undefined) user.timezone = patch.timezone;
     if (patch.preferredLanguage !== undefined) user.preferredLanguage = patch.preferredLanguage;
+    if (patch.themePreference !== undefined) user.themePreference = patch.themePreference;
+    if (patch.notificationPreferences !== undefined) {
+      user.notificationPreferences = {
+        emailAnnouncements:
+          patch.notificationPreferences.emailAnnouncements ??
+          user.notificationPreferences?.emailAnnouncements ??
+          true,
+        courseUpdates:
+          patch.notificationPreferences.courseUpdates ??
+          user.notificationPreferences?.courseUpdates ??
+          true,
+        securityAlerts:
+          patch.notificationPreferences.securityAlerts ??
+          user.notificationPreferences?.securityAlerts ??
+          true,
+      };
+    }
     if (patch.avatarUrl !== undefined) {
       user.avatarUrl = patch.avatarUrl === "" ? null : patch.avatarUrl;
+      if (patch.avatarUrl === "" || patch.avatarUrl === null) {
+        user.avatarStorageKey = null;
+      }
     }
+    user.updatedAt = new Date();
+    return { ...user, capabilities: { ...user.capabilities } };
+  }
+
+  public async updateUserAvatar(
+    userId: string,
+    avatarUrl: string | null,
+    avatarStorageKey: string | null,
+  ): Promise<StoredUserRecord | null> {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    user.avatarUrl = avatarUrl;
+    user.avatarStorageKey = avatarStorageKey;
     user.updatedAt = new Date();
     return { ...user, capabilities: { ...user.capabilities } };
   }
@@ -833,6 +948,14 @@ export class InMemoryAuthRepository implements IAuthRepository {
       .filter((s) => s.userId === userId && s.revokedAt === null && s.expiresAt > now)
       .sort((a, b) => b.lastUsedAt.getTime() - a.lastUsedAt.getTime())
       .map((s) => ({ ...s }));
+  }
+
+  public async touchSessionLastUsed(sessionId: string, lastUsedAt = new Date()): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (session && session.revokedAt === null) {
+      session.lastUsedAt = lastUsedAt;
+      session.updatedAt = new Date();
+    }
   }
 
   public async revokeSession(

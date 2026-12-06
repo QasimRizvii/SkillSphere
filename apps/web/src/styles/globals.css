@@ -28,6 +28,16 @@
 }
 
 @layer base {
+  html[data-theme="dark"] {
+    --color-surface-bg: #0f172a;
+    --color-surface-card: #1e293b;
+    --color-surface-muted: #334155;
+    --color-text-main: #f8fafc;
+    --color-text-secondary: #cbd5e1;
+    --color-border-subtle: #334155;
+    color-scheme: dark;
+  }
+
   html,
   body {
     background-color: var(--color-surface-bg);

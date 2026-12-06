@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { AppError } from "../../utils/appError.js";
 import { sendSuccess } from "../../utils/apiResponse.js";
 import type { AuthService } from "../auth/auth.service.js";
 
@@ -21,6 +22,36 @@ export class UsersController {
       message: "User profile updated",
       data: { user },
     });
+  };
+
+  public uploadAvatar = async (req: Request, res: Response): Promise<void> => {
+    const user = await this.authService.uploadAvatar(req.auth!.userId, req.file);
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "Profile photo updated",
+      data: { user },
+    });
+  };
+
+  public removeAvatar = async (req: Request, res: Response): Promise<void> => {
+    const user = await this.authService.removeAvatar(req.auth!.userId);
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "Profile photo removed",
+      data: { user },
+    });
+  };
+
+  public getAvatar = async (req: Request, res: Response): Promise<void> => {
+    const storageKey = String(req.params.storageKey ?? "").trim();
+    if (!storageKey) {
+      throw new AppError("Avatar storage key is required", 400, "VALIDATION_ERROR");
+    }
+    const file = await this.authService.getAvatarFile(storageKey);
+    res.setHeader("Content-Type", file.mimeType);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.status(200).send(file.buffer);
   };
 
   public changePassword = async (req: Request, res: Response): Promise<void> => {

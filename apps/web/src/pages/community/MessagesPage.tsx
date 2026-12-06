@@ -19,6 +19,7 @@ import {
   sendConversationMessage,
 } from "@/services/communityService";
 import { useAuthStore } from "@/store/authStore";
+import { formatDateTime } from "@/utils/dateTime";
 
 export function MessagesPage() {
   const user = useAuthStore((state) => state.user);
@@ -256,7 +257,10 @@ export function MessagesPage() {
                                 }`}
                               >
                                 {msg.senderName ?? "User"} •{" "}
-                                {new Date(msg.createdAt).toLocaleTimeString()}
+                                {formatDateTime(msg.createdAt, {
+                                  timeZone: user?.timezone,
+                                  language: user?.preferredLanguage,
+                                })}
                               </p>
                             </div>
                           );

@@ -9,7 +9,9 @@ import type {
 } from "../modules/auth/auth.mailer.js";
 import { InMemoryAuthRepository } from "../modules/auth/auth.repository.js";
 import { REFRESH_COOKIE_NAME } from "../utils/cookies.js";
+import { InMemoryDocumentStorage } from "../utils/documentStorage.js";
 import { signAccessToken, signRefreshToken } from "../utils/tokens.js";
+import { generateTotpCode } from "../utils/totp.js";
 
 class CapturingNotifier implements AuthNotificationSender {
   public verifications: AuthTokenDispatchPayload[] = [];
@@ -30,6 +32,7 @@ function setupTestHarness(authRateMax?: number) {
   const app = createApp({
     authRepository: repo,
     authNotifier: notifier,
+    courseMediaStorage: new InMemoryDocumentStorage(),
     ...(authRateMax ? { authLimiter: createAuthRateLimiter(authRateMax) } : {}),
   });
   return { app, repo, notifier };
@@ -417,5 +420,131 @@ describe("M2 Authentication, Sessions, RBAC & Profile API", () => {
     });
     expect(blocked.status).toBe(429);
     expect(blocked.body.error.code).toBe("RATE_LIMIT_EXCEEDED");
+  });
+
+  it("supports phone, timezone, language, theme, avatar upload/remove, session others revocation, and accurate MFA backup codes", async () => {
+    const { app } = setupTestHarness();
+
+    const regRes = await request(app).post("/api/v1/auth/register").send({
+      fullName: "Amina Rahman",
+      email: "amina-prefs@example.com",
+      password: "StrongPassword1!",
+    });
+    expect(regRes.status).toBe(201);
+    const token1 = regRes.body.data.accessToken as string;
+
+    // 1. Update regional, language, theme, notification preferences & phone
+    const badTz = await request(app)
+      .patch("/api/v1/users/me")
+      .set("Authorization", `Bearer ${token1}`)
+      .send({ timezone: "Mars/Olympus_Mons" });
+    expect(badTz.status).toBe(400);
+
+    const prefsRes = await request(app)
+      .patch("/api/v1/users/me")
+      .set("Authorization", `Bearer ${token1}`)
+      .send({
+        phone: "+91 98765 43210",
+        timezone: "Asia/Kolkata",
+        preferredLanguage: "hi",
+        themePreference: "dark",
+        notificationPreferences: { emailAnnouncements: false, securityAlerts: true },
+      });
+    expect(prefsRes.status).toBe(200);
+    expect(prefsRes.body.data.user.phone).toBe("+91 98765 43210");
+    expect(prefsRes.body.data.user.timezone).toBe("Asia/Kolkata");
+    expect(prefsRes.body.data.user.preferredLanguage).toBe("hi");
+    expect(prefsRes.body.data.user.themePreference).toBe("dark");
+    expect(prefsRes.body.data.user.notificationPreferences.emailAnnouncements).toBe(false);
+
+    // 2. Upload real PNG avatar, verify served bytes, reject fake bytes, and remove
+    const validPng = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+      0x52,
+    ]);
+    const badUpload = await request(app)
+      .post("/api/v1/users/me/avatar")
+      .set("Authorization", `Bearer ${token1}`)
+      .attach("avatar", Buffer.from("not-an-image-payload"), {
+        filename: "fake.png",
+        contentType: "image/png",
+      });
+    expect(badUpload.status).toBe(400);
+
+    const uploadRes = await request(app)
+      .post("/api/v1/users/me/avatar")
+      .set("Authorization", `Bearer ${token1}`)
+      .attach("avatar", validPng, { filename: "avatar.png", contentType: "image/png" });
+    expect(uploadRes.status).toBe(200);
+    const avatarUrl = uploadRes.body.data.user.avatarUrl as string;
+    expect(avatarUrl).toMatch(/^\/api\/v1\/users\/avatars\/.+\.png$/);
+
+    const fetchedAvatar = await request(app).get(avatarUrl);
+    expect(fetchedAvatar.status).toBe(200);
+    expect(fetchedAvatar.headers["content-type"]).toContain("image/png");
+
+    const removedAvatar = await request(app)
+      .delete("/api/v1/users/me/avatar")
+      .set("Authorization", `Bearer ${token1}`);
+    expect(removedAvatar.status).toBe(200);
+    expect(removedAvatar.body.data.user.avatarUrl).toBeNull();
+
+    // 3. Create 2nd session & verify DELETE /auth/sessions/others keeps current while revoking session 1
+    const login2 = await request(app)
+      .post("/api/v1/auth/login")
+      .set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36")
+      .send({
+        email: "amina-prefs@example.com",
+        password: "StrongPassword1!",
+      });
+    expect(login2.status).toBe(200);
+    const token2 = login2.body.data.accessToken as string;
+
+    const listBefore = await request(app)
+      .get("/api/v1/auth/sessions")
+      .set("Authorization", `Bearer ${token2}`);
+    expect(listBefore.status).toBe(200);
+    expect(listBefore.body.data.sessions).toHaveLength(2);
+
+    const revokeOthers = await request(app)
+      .delete("/api/v1/auth/sessions/others")
+      .set("Authorization", `Bearer ${token2}`);
+    expect(revokeOthers.status).toBe(200);
+
+    const listAfter = await request(app)
+      .get("/api/v1/auth/sessions")
+      .set("Authorization", `Bearer ${token2}`);
+    expect(listAfter.status).toBe(200);
+    expect(listAfter.body.data.sessions).toHaveLength(1);
+    expect(listAfter.body.data.sessions[0].isCurrent).toBe(true);
+
+    const revokedToken1Check = await request(app)
+      .get("/api/v1/auth/me")
+      .set("Authorization", `Bearer ${token1}`);
+    expect(revokedToken1Check.status).toBe(401);
+
+    // 4. MFA setup emits no fake backup codes; enableMfa issues working single-use backup code
+    const setupRes = await request(app)
+      .post("/api/v1/auth/mfa/setup")
+      .set("Authorization", `Bearer ${token2}`);
+    expect(setupRes.status).toBe(200);
+    expect(setupRes.body.data.backupCodes).toEqual([]);
+    const secret = setupRes.body.data.secret as string;
+
+    const enableRes = await request(app)
+      .post("/api/v1/auth/mfa/enable")
+      .set("Authorization", `Bearer ${token2}`)
+      .send({ code: generateTotpCode(secret) });
+    expect(enableRes.status).toBe(200);
+    const issuedBackupCodes = enableRes.body.data.backupCodes as string[];
+    expect(issuedBackupCodes.length).toBeGreaterThan(0);
+
+    const backupLogin = await request(app).post("/api/v1/auth/login").send({
+      email: "amina-prefs@example.com",
+      password: "StrongPassword1!",
+      totpCode: issuedBackupCodes[0],
+    });
+    expect(backupLogin.status).toBe(200);
+    expect(backupLogin.body.data.accessToken).toBeTruthy();
   });
 });

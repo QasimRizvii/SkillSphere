@@ -1,0 +1,142 @@
+import type { SupportedUiLanguage } from "@skillsphere/shared-types";
+
+export const LANGUAGE_META: Record<
+  SupportedUiLanguage,
+  {
+    code: SupportedUiLanguage;
+    nativeName: string;
+    englishName: string;
+    coverageBadge: string;
+    coverageNote: string;
+  }
+> = {
+  en: {
+    code: "en",
+    nativeName: "English",
+    englishName: "English",
+    coverageBadge: "100% Complete",
+    coverageNote: "All navigation, dashboards, settings, and forms are authored in English.",
+  },
+  hi: {
+    code: "hi",
+    nativeName: "हिन्दी",
+    englishName: "Hindi",
+    coverageBadge: "Core UI + Settings",
+    coverageNote:
+      "Navigation, Profile, Security, and core action buttons adapt to Hindi. Author-written course lessons stay in their original language.",
+  },
+  es: {
+    code: "es",
+    nativeName: "Español",
+    englishName: "Spanish",
+    coverageBadge: "Core UI + Settings",
+    coverageNote:
+      "Navigation, Profile, Security, and core action buttons adapt to Spanish. Author-written course lessons stay in their original language.",
+  },
+};
+
+export const UI_TRANSLATIONS: Record<SupportedUiLanguage, Record<string, string>> = {
+  en: {
+    "nav.dashboard": "Dashboard",
+    "nav.exploreCourses": "Explore Courses",
+    "nav.aiHub": "AI Hub",
+    "nav.certificates": "Certificates",
+    "nav.liveClasses": "Live Classes",
+    "nav.messages": "Messages",
+    "nav.billing": "Billing",
+    "nav.more": "More",
+    "nav.learning": "Learning",
+    "nav.workspace": "Workspace",
+    "nav.teacherDashboard": "Teacher Dashboard",
+    "nav.courseStudio": "Course Studio",
+    "nav.ownerPortal": "Owner Portal",
+    "nav.profileSettings": "Profile & Settings",
+    "nav.signOut": "Sign Out",
+    "nav.logIn": "Log In",
+    "nav.signUpFree": "Sign Up Free",
+    "nav.notifications": "Notifications",
+    "nav.markAllRead": "Mark all read",
+    "profile.eyebrow": "Account Settings",
+    "profile.pageTitle": "Profile & Session Security",
+    "profile.infoTitle": "Personal Information & Photo",
+    "profile.infoSubtitle":
+      "Keep your public name, phone, headline, bio, and profile photo up to date.",
+    "profile.saveBtn": "Save Profile",
+    "profile.prefsTitle": "Language, Timezone & Experience Preferences",
+    "profile.prefsSubtitle":
+      "Dates across dashboards, live classes, and sessions adapt immediately to your timezone and language.",
+    "profile.savePrefsBtn": "Save Preferences",
+    "profile.passwordTitle": "Change Password",
+    "profile.mfaTitle": "Two-Factor Authentication (TOTP MFA)",
+    "profile.sessionsTitle": "Active Sessions & Connected Devices",
+    "profile.accountInfoTitle": "Account Status & Identity",
+  },
+  hi: {
+    "nav.dashboard": "डैशबोर्ड",
+    "nav.exploreCourses": "कोर्स देखें",
+    "nav.aiHub": "AI हब",
+    "nav.certificates": "प्रमाणपत्र",
+    "nav.liveClasses": "लाइव क्लास",
+    "nav.messages": "संदेश",
+    "nav.billing": "बिलिंग",
+    "nav.more": "अधिक",
+    "nav.learning": "लर्निंग",
+    "nav.workspace": "वर्कस्पेस",
+    "nav.teacherDashboard": "शिक्षक डैशबोर्ड",
+    "nav.courseStudio": "कोर्स स्टूडियो",
+    "nav.ownerPortal": "ओनर पोर्टल",
+    "nav.profileSettings": "प्रोफ़ाइल और सेटिंग्स",
+    "nav.signOut": "साइन आउट",
+    "nav.logIn": "लॉग इन",
+    "nav.signUpFree": "मुफ़्त जुड़ें",
+    "nav.notifications": "सूचनाएं",
+    "nav.markAllRead": "सभी पढ़ा हुआ मानें",
+    "profile.eyebrow": "खाता सेटिंग्स",
+    "profile.pageTitle": "प्रोफ़ाइल और सत्र सुरक्षा",
+    "profile.infoTitle": "व्यक्तिगत जानकारी और फोटो",
+    "profile.infoSubtitle": "अपना नाम, फ़ोन नंबर, हेडलाइन, बायो और प्रोफ़ाइल फ़ोटो अपडेट रखें।",
+    "profile.saveBtn": "प्रोफ़ाइल सहेजें",
+    "profile.prefsTitle": "भाषा, समय क्षेत्र और अनुभव प्राथमिकताएँ",
+    "profile.prefsSubtitle": "डैशबोर्ड, लाइव क्लास और सत्र की तिथियाँ तुरंत आपके समय क्षेत्र के अनुसार दिखती हैं।",
+    "profile.savePrefsBtn": "प्राथमिकताएँ सहेजें",
+    "profile.passwordTitle": "पासवर्ड बदलें",
+    "profile.mfaTitle": "टू-फैक्टर प्रमाणीकरण (TOTP MFA)",
+    "profile.sessionsTitle": "सक्रिय सत्र और जुड़े डिवाइस",
+    "profile.accountInfoTitle": "खाते की स्थिति और पहचान",
+  },
+  es: {
+    "nav.dashboard": "Panel",
+    "nav.exploreCourses": "Explorar Cursos",
+    "nav.aiHub": "Centro de IA",
+    "nav.certificates": "Certificados",
+    "nav.liveClasses": "Clases en Vivo",
+    "nav.messages": "Mensajes",
+    "nav.billing": "Facturación",
+    "nav.more": "Más",
+    "nav.learning": "Aprendizaje",
+    "nav.workspace": "Espacio de trabajo",
+    "nav.teacherDashboard": "Panel Docente",
+    "nav.courseStudio": "Estudio de Cursos",
+    "nav.ownerPortal": "Portal del Propietario",
+    "nav.profileSettings": "Perfil y Configuración",
+    "nav.signOut": "Cerrar Sesión",
+    "nav.logIn": "Iniciar Sesión",
+    "nav.signUpFree": "Regístrate Gratis",
+    "nav.notifications": "Notificaciones",
+    "nav.markAllRead": "Marcar todo leído",
+    "profile.eyebrow": "Configuración de Cuenta",
+    "profile.pageTitle": "Perfil y Seguridad de Sesión",
+    "profile.infoTitle": "Información Personal y Foto",
+    "profile.infoSubtitle":
+      "Mantén actualizados tu nombre, teléfono, titular, biografía y foto de perfil.",
+    "profile.saveBtn": "Guardar Perfil",
+    "profile.prefsTitle": "Idioma, Zona Horaria y Preferencias",
+    "profile.prefsSubtitle":
+      "Las fechas del panel, clases en vivo y sesiones se adaptan al instante a tu zona horaria e idioma.",
+    "profile.savePrefsBtn": "Guardar Preferencias",
+    "profile.passwordTitle": "Cambiar Contraseña",
+    "profile.mfaTitle": "Autenticación de Dos Factores (TOTP MFA)",
+    "profile.sessionsTitle": "Sesiones Activas y Dispositivos",
+    "profile.accountInfoTitle": "Estado de Cuenta e Identidad",
+  },
+};

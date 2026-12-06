@@ -17,6 +17,12 @@ import type {
   UpdateProfileInput,
 } from "@skillsphere/validation";
 import { AppError } from "../../utils/appError.js";
+import {
+  InMemoryDocumentStorage,
+  inferThumbnailMimeType,
+  validateUploadedCourseThumbnail,
+  type DocumentStorageProvider,
+} from "../../utils/documentStorage.js";
 import { recordAuditEvent } from "../../utils/securityAudit.js";
 import {
   buildOtpAuthUri,
@@ -65,11 +71,15 @@ export interface IssuedAuthResult {
 
 export class AuthService {
   private platformSettingsProvider?: () => Promise<PlatformSettingsDto>;
+  private readonly avatarStorage: DocumentStorageProvider;
 
   constructor(
     private readonly repo: IAuthRepository,
     private readonly notifier: AuthNotificationSender,
-  ) {}
+    avatarStorage?: DocumentStorageProvider,
+  ) {
+    this.avatarStorage = avatarStorage ?? new InMemoryDocumentStorage();
+  }
 
   public setPlatformSettingsProvider(provider: () => Promise<PlatformSettingsDto>): void {
     this.platformSettingsProvider = provider;
@@ -408,6 +418,10 @@ export class AuthService {
     await this.repo.revokeSession(session.id, "user_revoked_session");
   }
 
+  public async revokeOtherSessions(userId: string, currentSessionId: string): Promise<void> {
+    await this.repo.revokeAllUserSessions(userId, "user_revoked_other_sessions", currentSessionId);
+  }
+
   public async verifyEmail(rawToken: string): Promise<PublicUserDto> {
     const tokenHash = hashTokenSecret(rawToken);
     const tokenRecord = await this.repo.findAuthTokenByHash(tokenHash, "email_verification");
@@ -491,6 +505,61 @@ export class AuthService {
     return toPublicUserDto(updated);
   }
 
+  public async uploadAvatar(
+    userId: string,
+    file: Express.Multer.File | undefined,
+  ): Promise<PublicUserDto> {
+    if (!file) {
+      throw new AppError("Avatar image file is required", 400, "FILE_REQUIRED");
+    }
+    const existing = await this.repo.findUserById(userId);
+    if (!existing) {
+      throw new AppError("User account not found", 404, "USER_NOT_FOUND");
+    }
+
+    const validated = validateUploadedCourseThumbnail(file);
+    const storageKey = await this.avatarStorage.saveDocument({
+      buffer: file.buffer,
+      extension: validated.extension,
+    });
+
+    if (existing.avatarStorageKey) {
+      await this.avatarStorage.deleteDocument(existing.avatarStorageKey);
+    }
+
+    const avatarUrl = `/api/v1/users/avatars/${storageKey}`;
+    const updated = await this.repo.updateUserAvatar(userId, avatarUrl, storageKey);
+    if (!updated) {
+      await this.avatarStorage.deleteDocument(storageKey);
+      throw new AppError("User account not found", 404, "USER_NOT_FOUND");
+    }
+    return toPublicUserDto(updated);
+  }
+
+  public async removeAvatar(userId: string): Promise<PublicUserDto> {
+    const existing = await this.repo.findUserById(userId);
+    if (!existing) {
+      throw new AppError("User account not found", 404, "USER_NOT_FOUND");
+    }
+    if (existing.avatarStorageKey) {
+      await this.avatarStorage.deleteDocument(existing.avatarStorageKey);
+    }
+    const updated = await this.repo.updateUserAvatar(userId, null, null);
+    if (!updated) {
+      throw new AppError("User account not found", 404, "USER_NOT_FOUND");
+    }
+    return toPublicUserDto(updated);
+  }
+
+  public async getAvatarFile(storageKey: string): Promise<{ buffer: Buffer; mimeType: string }> {
+    const mimeType = inferThumbnailMimeType(storageKey);
+    if (!mimeType) {
+      throw new AppError("Avatar file format not supported", 400, "INVALID_FILE_TYPE");
+    }
+    const buffer = await this.avatarStorage.readDocument(storageKey);
+    return { buffer, mimeType };
+  }
+
   public async changePassword(
     userId: string,
     currentSessionId: string,
@@ -518,13 +587,12 @@ export class AuthService {
     }
 
     const secret = generateTotpSecret();
-    const { plainCodes } = generateMfaBackupCodes(8);
     await this.repo.setPendingMfaSecret(user.id, encryptMfaSecret(secret));
 
     return {
       secret,
       otpauthUri: buildOtpAuthUri(user.email, secret),
-      backupCodes: plainCodes,
+      backupCodes: [],
     };
   }
 

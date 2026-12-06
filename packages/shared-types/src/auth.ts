@@ -2,6 +2,14 @@ import type { AiPlanTier } from "./ai.js";
 
 export type AccountCapability = "learner" | "teacher";
 export type AdminRole = "none" | "admin" | "owner" | "super_admin";
+export type SupportedUiLanguage = "en" | "hi" | "es";
+export type ThemePreference = "system" | "light" | "dark";
+
+export interface UserNotificationPreferences {
+  emailAnnouncements: boolean;
+  courseUpdates: boolean;
+  securityAlerts: boolean;
+}
 
 export function isOwnerAdminRole(role: AdminRole | undefined | null): boolean {
   return role === "owner" || role === "super_admin";
@@ -34,9 +42,12 @@ export interface PublicUserDto {
   status: AccountStatus;
   headline: string;
   bio: string;
+  phone?: string;
   timezone: string;
   preferredLanguage: string;
   avatarUrl: string | null;
+  themePreference?: ThemePreference;
+  notificationPreferences?: UserNotificationPreferences;
   mfaEnabled?: boolean;
   lastLoginAt: string | null;
   createdAt: string;
@@ -69,7 +80,7 @@ export interface AuthSessionPayload {
 export interface MfaSetupPayload {
   secret: string;
   otpauthUri: string;
-  backupCodes: string[];
+  backupCodes?: string[];
 }
 
 export interface MfaLoginChallengePayload {

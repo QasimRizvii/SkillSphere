@@ -39,6 +39,11 @@ async function resolveBearerAuth(authRepo: IAuthRepository, req: Request) {
     throw new AppError("Account is not active", 403, "ACCOUNT_INACTIVE");
   }
 
+  const now = new Date();
+  if (now.getTime() - session.lastUsedAt.getTime() > 60_000) {
+    void authRepo.touchSessionLastUsed(session.id, now).catch(() => {});
+  }
+
   return {
     userId: user.id,
     sessionId: session.id,

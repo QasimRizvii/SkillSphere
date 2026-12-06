@@ -23,10 +23,12 @@ export const AUTH_ENDPOINTS = {
   forgotPassword: `${API_V1_PREFIX}/auth/forgot-password`,
   resetPassword: `${API_V1_PREFIX}/auth/reset-password`,
   sessions: `${API_V1_PREFIX}/auth/sessions`,
+  revokeOtherSessions: `${API_V1_PREFIX}/auth/sessions/others`,
 } as const;
 
 export const USER_ENDPOINTS = {
   me: `${API_V1_PREFIX}/users/me`,
+  avatar: `${API_V1_PREFIX}/users/me/avatar`,
   changePassword: `${API_V1_PREFIX}/users/me/change-password`,
   teacherCheck: `${API_V1_PREFIX}/users/teacher-check`,
   adminCheck: `${API_V1_PREFIX}/users/admin-check`,
