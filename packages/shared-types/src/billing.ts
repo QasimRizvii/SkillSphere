@@ -141,5 +141,6 @@ export interface InstitutionalInquiryDto {
   seatCount: number;
   notes: string;
   status: "new" | "contacted" | "closed";
+  adminNotes?: string;
   createdAt: string;
 }

@@ -5,6 +5,10 @@ export interface PlatformSettingsDocument {
   siteName: string;
   tagline: string;
   supportEmail: string;
+  supportPhone: string;
+  supportAddress: string;
+  copyrightEntity: string;
+  logoUrl: string | null;
   maintenanceMode: boolean;
   maintenanceMessage: string;
   allowRegistration: boolean;
@@ -28,6 +32,10 @@ const platformSettingsSchema = new Schema<PlatformSettingsDocument>(
       default: "support@skillsphere.example",
       maxlength: 254,
     },
+    supportPhone: { type: String, default: "", maxlength: 40 },
+    supportAddress: { type: String, default: "", maxlength: 240 },
+    copyrightEntity: { type: String, default: "SkillSphere", maxlength: 120 },
+    logoUrl: { type: String, default: null, maxlength: 500 },
     maintenanceMode: { type: Boolean, required: true, default: false },
     maintenanceMessage: {
       type: String,

@@ -1,5 +1,6 @@
 import type {
   AdminCoursesQuery,
+  BroadcastNotificationInput,
   CreateContactSubmissionInput,
   CreateCourseInput,
   UpdateCertificateStatusInput,
@@ -9,6 +10,7 @@ import type {
   UpdateInstitutionalInquiryInput,
   UpdatePlatformCmsInput,
   UpdatePlatformSettingsInput,
+  UpdateUserEnrollmentStatusInput,
   UpdateUserRoleInput,
   UpdateUserStatusInput,
   UpsertAssessmentInput,
@@ -21,6 +23,7 @@ import type {
   CourseSummaryDto,
   InstitutionalInquiryDto,
   OwnerAuditLogDto,
+  OwnerBroadcastNotificationSummaryDto,
   OwnerCertificateSummaryDto,
   OwnerOverviewDto,
   OwnerUserDetailDto,
@@ -208,6 +211,18 @@ export async function archiveOwnerCourse(
   return res.data.data.course;
 }
 
+export async function restoreOwnerCourse(
+  courseId: string,
+  notes?: string,
+): Promise<CourseDetailDto> {
+  const res = await apiClient.post<ApiResponse<{ course: CourseDetailDto }>>(
+    `/owner/courses/${courseId}/restore`,
+    { notes },
+  );
+  if (!res.data.data?.course) throw new Error("Restore failed");
+  return res.data.data.course;
+}
+
 export async function deleteOwnerCourse(courseId: string): Promise<void> {
   await apiClient.delete(`/owner/courses/${courseId}`);
 }
@@ -273,6 +288,56 @@ export async function updateOwnerUserRole(
   );
   if (!res.data.data) throw new Error("Role update failed");
   return res.data.data;
+}
+
+export async function revokeOwnerUserSession(
+  userId: string,
+  sessionId: string,
+): Promise<OwnerUserDetailDto> {
+  const res = await apiClient.delete<ApiResponse<OwnerUserDetailDto>>(
+    `/owner/users/${userId}/sessions/${sessionId}`,
+  );
+  if (!res.data.data) throw new Error("Session revocation failed");
+  return res.data.data;
+}
+
+export async function revokeAllOwnerUserSessions(userId: string): Promise<OwnerUserDetailDto> {
+  const res = await apiClient.post<ApiResponse<OwnerUserDetailDto>>(
+    `/owner/users/${userId}/logout-all`,
+    {},
+  );
+  if (!res.data.data) throw new Error("Revoking all user sessions failed");
+  return res.data.data;
+}
+
+export async function updateOwnerUserEnrollmentStatus(
+  userId: string,
+  enrollmentId: string,
+  input: UpdateUserEnrollmentStatusInput,
+): Promise<OwnerUserDetailDto> {
+  const res = await apiClient.patch<ApiResponse<OwnerUserDetailDto>>(
+    `/owner/users/${userId}/enrollments/${enrollmentId}`,
+    input,
+  );
+  if (!res.data.data) throw new Error("Enrollment update failed");
+  return res.data.data;
+}
+
+export async function listRecentOwnerBroadcasts(): Promise<OwnerBroadcastNotificationSummaryDto[]> {
+  const res = await apiClient.get<
+    ApiResponse<{ broadcasts: OwnerBroadcastNotificationSummaryDto[] }>
+  >("/owner/notifications/recent");
+  return res.data.data?.broadcasts ?? [];
+}
+
+export async function broadcastOwnerNotification(
+  input: BroadcastNotificationInput,
+): Promise<OwnerBroadcastNotificationSummaryDto> {
+  const res = await apiClient.post<
+    ApiResponse<{ broadcast: OwnerBroadcastNotificationSummaryDto }>
+  >("/owner/notifications/broadcast", input);
+  if (!res.data.data?.broadcast) throw new Error("Broadcast failed");
+  return res.data.data.broadcast;
 }
 
 export async function listOwnerCertificates(q?: string): Promise<OwnerCertificateSummaryDto[]> {

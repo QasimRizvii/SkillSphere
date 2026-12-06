@@ -156,6 +156,7 @@ export interface IBillingRepository {
   updateInstitutionalInquiryStatus(
     id: string,
     status: "new" | "contacted" | "closed",
+    adminNotes?: string,
   ): Promise<InstitutionalInquiryDto | null>;
 }
 
@@ -674,6 +675,7 @@ export class MongoBillingRepository implements IBillingRepository {
       seatCount: doc.seatCount,
       notes: doc.notes,
       status: doc.status,
+      adminNotes: doc.adminNotes ?? "",
       createdAt: doc.createdAt.toISOString(),
     }));
   }
@@ -681,11 +683,16 @@ export class MongoBillingRepository implements IBillingRepository {
   public async updateInstitutionalInquiryStatus(
     id: string,
     status: "new" | "contacted" | "closed",
+    adminNotes?: string,
   ): Promise<InstitutionalInquiryDto | null> {
     if (!isObjectIdString(id)) return null;
+    const setFields: Record<string, unknown> = { status };
+    if (adminNotes !== undefined) {
+      setFields.adminNotes = adminNotes;
+    }
     const updated = await InstitutionalInquiryModel.findByIdAndUpdate(
       id,
-      { $set: { status } },
+      { $set: setFields },
       { new: true },
     ).lean();
     if (!updated) return null;
@@ -697,6 +704,7 @@ export class MongoBillingRepository implements IBillingRepository {
       seatCount: updated.seatCount,
       notes: updated.notes,
       status: updated.status,
+      adminNotes: updated.adminNotes ?? "",
       createdAt: updated.createdAt.toISOString(),
     };
   }
@@ -1020,10 +1028,14 @@ export class InMemoryBillingRepository implements IBillingRepository {
   public async updateInstitutionalInquiryStatus(
     id: string,
     status: "new" | "contacted" | "closed",
+    adminNotes?: string,
   ): Promise<InstitutionalInquiryDto | null> {
     const found = this.inquiries.find((i) => i.id === id);
     if (!found) return null;
     found.status = status;
+    if (adminNotes !== undefined) {
+      found.adminNotes = adminNotes;
+    }
     return { ...found };
   }
 }

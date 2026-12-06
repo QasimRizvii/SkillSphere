@@ -1,8 +1,10 @@
 import {
   adminCoursesQuerySchema,
+  broadcastNotificationSchema,
   createContactSubmissionSchema,
   createCourseSchema,
   ownerAuditLogsQuerySchema,
+  ownerCourseActionSchema,
   ownerUsersQuerySchema,
   updateCertificateStatusSchema,
   updateContactSubmissionSchema,
@@ -11,6 +13,7 @@ import {
   updateInstitutionalInquirySchema,
   updatePlatformCmsSchema,
   updatePlatformSettingsSchema,
+  updateUserEnrollmentStatusSchema,
   updateUserRoleSchema,
   updateUserStatusSchema,
   upsertAssessmentSchema,
@@ -182,8 +185,12 @@ export class OwnerController {
 
   public unpublishCourse = async (req: Request, res: Response): Promise<void> => {
     const courseId = String(req.params.courseId ?? "").trim();
-    const notes = typeof req.body?.notes === "string" ? req.body.notes : undefined;
-    const course = await this.ownerService.unpublishCourseDirect(req.auth!.userId, courseId, notes);
+    const body = ownerCourseActionSchema.parse(req.body ?? {});
+    const course = await this.ownerService.unpublishCourseDirect(
+      req.auth!.userId,
+      courseId,
+      body.notes,
+    );
     sendSuccess(res, {
       statusCode: 200,
       message: "Course moved to draft",
@@ -193,11 +200,30 @@ export class OwnerController {
 
   public archiveCourse = async (req: Request, res: Response): Promise<void> => {
     const courseId = String(req.params.courseId ?? "").trim();
-    const notes = typeof req.body?.notes === "string" ? req.body.notes : undefined;
-    const course = await this.ownerService.archiveCourseDirect(req.auth!.userId, courseId, notes);
+    const body = ownerCourseActionSchema.parse(req.body ?? {});
+    const course = await this.ownerService.archiveCourseDirect(
+      req.auth!.userId,
+      courseId,
+      body.notes,
+    );
     sendSuccess(res, {
       statusCode: 200,
       message: "Course archived",
+      data: { course },
+    });
+  };
+
+  public restoreCourseToDraft = async (req: Request, res: Response): Promise<void> => {
+    const courseId = String(req.params.courseId ?? "").trim();
+    const body = ownerCourseActionSchema.parse(req.body ?? {});
+    const course = await this.ownerService.restoreCourseToDraftDirect(
+      req.auth!.userId,
+      courseId,
+      body.notes,
+    );
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "Course restored to draft",
       data: { course },
     });
   };
@@ -256,6 +282,73 @@ export class OwnerController {
       statusCode: 200,
       message: "User role updated",
       data: detail,
+    });
+  };
+
+  public revokeUserSession = async (req: Request, res: Response): Promise<void> => {
+    const userId = String(req.params.userId ?? "").trim();
+    const sessionId = String(req.params.sessionId ?? "").trim();
+    const detail = await this.ownerService.revokeUserSessionDirect(
+      req.auth!.userId,
+      req.auth!.adminRole,
+      userId,
+      sessionId,
+    );
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "User session revoked",
+      data: detail,
+    });
+  };
+
+  public revokeAllUserSessions = async (req: Request, res: Response): Promise<void> => {
+    const userId = String(req.params.userId ?? "").trim();
+    const detail = await this.ownerService.revokeAllUserSessionsDirect(
+      req.auth!.userId,
+      req.auth!.adminRole,
+      userId,
+    );
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "All active user sessions revoked",
+      data: detail,
+    });
+  };
+
+  public updateUserEnrollmentStatus = async (req: Request, res: Response): Promise<void> => {
+    const userId = String(req.params.userId ?? "").trim();
+    const enrollmentId = String(req.params.enrollmentId ?? "").trim();
+    const input = updateUserEnrollmentStatusSchema.parse(req.body);
+    const detail = await this.ownerService.updateUserEnrollmentStatusDirect(
+      req.auth!.userId,
+      req.auth!.adminRole,
+      userId,
+      enrollmentId,
+      input,
+    );
+    sendSuccess(res, {
+      statusCode: 200,
+      message: `Enrollment ${input.status}`,
+      data: detail,
+    });
+  };
+
+  public broadcastNotification = async (req: Request, res: Response): Promise<void> => {
+    const input = broadcastNotificationSchema.parse(req.body);
+    const broadcast = await this.ownerService.broadcastNotification(req.auth!.userId, input);
+    sendSuccess(res, {
+      statusCode: 201,
+      message: `Broadcast sent to ${broadcast.recipientsCount} active recipient(s)`,
+      data: { broadcast },
+    });
+  };
+
+  public listRecentBroadcasts = async (_req: Request, res: Response): Promise<void> => {
+    const broadcasts = await this.ownerService.listRecentBroadcasts();
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "Recent broadcasts retrieved",
+      data: { broadcasts },
     });
   };
 

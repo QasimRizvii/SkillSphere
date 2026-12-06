@@ -16,6 +16,7 @@ import { PRICING_COMPARISON_ROWS, PRICING_TIERS } from "@/data/pricing";
 import { ApiClientError } from "@/services/apiClient";
 import { getBillingPlans, submitInstitutionalInquiry } from "@/services/billingService";
 import { useAuthStore } from "@/store/authStore";
+import { usePlatformStore } from "@/store/platformStore";
 import { cn } from "@/utils/cn";
 
 type BillingCycle = "monthly" | "annual";
@@ -23,6 +24,7 @@ type BillingCycle = "monthly" | "annual";
 export function PricingPage() {
   const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
+  const cms = usePlatformStore((state) => state.cms);
   const [billingCycle, setBillingCycle] = useState<BillingCycle>("annual");
   const [liveConfig, setLiveConfig] = useState<BillingPlanConfigDto | null>(null);
   const [checkoutTarget, setCheckoutTarget] = useState<CheckoutTarget | null>(null);
@@ -132,7 +134,12 @@ export function PricingPage() {
             </div>
           </div>
 
-          <div className="mt-8">
+          <div className="mt-8 space-y-3">
+            {cms?.pricingNote ? (
+              <p className="text-center text-sm font-medium text-text-secondary">
+                {cms.pricingNote}
+              </p>
+            ) : null}
             <DemoNoticeBanner message="Sandbox Checkout Mode — Server-verified pricing, Pro subscription upgrades, and downloadable invoices run end-to-end with zero real-money charges until live gateway activation." />
           </div>
         </Container>

@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { BRAND } from "@/constants/brand";
+import { usePlatformStore } from "@/store/platformStore";
 
 const MISSION_PRINCIPLES = [
   {
@@ -38,22 +39,46 @@ const MISSION_PRINCIPLES = [
 ] as const;
 
 export function AboutPage() {
+  const settings = usePlatformStore((s) => s.settings);
+  const cms = usePlatformStore((s) => s.cms);
+  const siteName = settings?.siteName || BRAND.name;
+  const tagline = settings?.tagline || BRAND.tagline;
+  const heading =
+    cms?.aboutHeading || "Building a global home for structured learning and teaching";
+  const mission =
+    cms?.aboutMission ||
+    `${siteName} (“${tagline}”) removes barriers between motivated learners and vetted educators through transparent workflows and practical AI guidance.`;
+  const highlights = cms?.aboutHighlights ?? [];
+
   return (
     <>
       <PageMeta
-        title="About SkillSphere"
-        description="Learn about SkillSphere's mission to connect global learners, verified educators, and institutions through human instruction and grounded AI tools."
+        title={`About ${siteName}`}
+        description={`Learn about ${siteName}'s mission to connect global learners, verified educators, and institutions through human instruction and grounded AI tools.`}
       />
 
       <section className="border-b border-border-subtle bg-surface-card py-14 sm:py-20">
         <Container>
           <SectionHeading
             as="h1"
-            eyebrow="About SkillSphere"
+            eyebrow={`About ${siteName}`}
             eyebrowTone="violet"
-            title="Building a global home for structured learning and teaching"
-            description={`${BRAND.name} (“${BRAND.tagline}”) removes barriers between motivated learners and vetted educators through transparent workflows and practical AI guidance.`}
+            title={heading}
+            description={mission}
           />
+
+          {highlights.length > 0 ? (
+            <ul className="mt-6 grid gap-2 text-sm text-text-secondary sm:grid-cols-2">
+              {highlights.map((item) => (
+                <li
+                  key={item}
+                  className="rounded-xl border border-border-subtle bg-surface-bg px-3.5 py-2.5"
+                >
+                  {item}
+                </li>
+              ))}
+            </ul>
+          ) : null}
 
           <div className="mt-8 flex flex-wrap gap-3">
             <LinkButton to="/courses" variant="primary">

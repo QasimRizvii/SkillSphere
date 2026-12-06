@@ -86,6 +86,16 @@ describe("SkillSphere Owner Control Center UI", () => {
     expect(await screen.findByRole("heading", { name: /Access Restricted/i })).toBeInTheDocument();
     cleanup();
 
+    // Regular admins are also blocked from /owner UI route (Owner-only portal)
+    useAuthStore.setState({
+      accessToken: "admin-token",
+      user: makeOwnerUser({ adminRole: "admin" }),
+      isInitialized: true,
+    });
+    renderAt("/owner");
+    expect(await screen.findByRole("heading", { name: /Access Restricted/i })).toBeInTheDocument();
+    cleanup();
+
     useAuthStore.setState({
       accessToken: "owner-token",
       user: makeOwnerUser(),

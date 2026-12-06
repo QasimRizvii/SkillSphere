@@ -28,7 +28,17 @@ type ContactFormValues = z.infer<typeof contactSchema>;
 
 export function ContactPage() {
   const settings = usePlatformStore((s) => s.settings);
+  const cms = usePlatformStore((s) => s.cms);
+  const siteName = settings?.siteName || BRAND.name;
   const supportEmail = settings?.supportEmail || BRAND.supportEmail;
+  const supportPhone = settings?.supportPhone || "";
+  const supportAddress = settings?.supportAddress || "";
+  const heading = cms?.contactHeading || "Start a conversation with our team";
+  const intro =
+    cms?.contactIntro ||
+    "Reach out for learner support, teacher onboarding questions, copyright inquiries, or institutional partnerships.";
+  const supportHours =
+    cms?.supportHours || "Within 1–2 business days for educator, compliance, and campus requests.";
   const [submittedValues, setSubmittedValues] = useState<ContactFormValues | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -91,10 +101,10 @@ export function ContactPage() {
         <Container>
           <SectionHeading
             as="h1"
-            eyebrow="Contact SkillSphere"
+            eyebrow={`Contact ${siteName}`}
             eyebrowTone="teal"
-            title="Start a conversation with our team"
-            description="Reach out for learner support, teacher onboarding questions, copyright inquiries, or institutional partnerships."
+            title={heading}
+            description={intro}
           />
 
           <div className="mt-6">
@@ -123,6 +133,12 @@ export function ContactPage() {
                       >
                         {supportEmail}
                       </a>
+                      {supportPhone ? (
+                        <p className="mt-1 text-xs text-text-secondary">{supportPhone}</p>
+                      ) : null}
+                      {supportAddress ? (
+                        <p className="mt-1 text-xs text-text-secondary">{supportAddress}</p>
+                      ) : null}
                     </div>
                   </div>
 
@@ -132,9 +148,7 @@ export function ContactPage() {
                     </div>
                     <div>
                       <h2 className="text-base font-bold text-text-main">Target Response Window</h2>
-                      <p className="mt-1 text-sm text-text-secondary">
-                        Within 1–2 business days for educator, compliance, and campus requests.
-                      </p>
+                      <p className="mt-1 text-sm text-text-secondary">{supportHours}</p>
                     </div>
                   </div>
 

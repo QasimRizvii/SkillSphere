@@ -112,6 +112,11 @@ export function CertificateVerificationPage() {
                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                   {certificate.isValid ? "Verified Credential" : "Revoked Credential"}
                 </Badge>
+                {!certificate.isValid && certificate.revocationReason ? (
+                  <p className="mx-auto max-w-md rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
+                    Revocation reason: {certificate.revocationReason}
+                  </p>
+                ) : null}
                 <p className="text-xs font-semibold uppercase tracking-widest text-text-secondary">
                   Certificate of Completion
                 </p>

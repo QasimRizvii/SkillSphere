@@ -56,25 +56,71 @@ import {
   type ITeacherRepository,
 } from "../teachers/teacher.repository.js";
 
-function cloneCmsContent(src: PlatformCmsContentDto): PlatformCmsContentDto {
-  return {
+function cloneCmsContent(
+  src: Partial<PlatformCmsContentDto> | PlatformCmsContentDto,
+): PlatformCmsContentDto {
+  const merged: PlatformCmsContentDto = {
+    ...DEFAULT_PLATFORM_CMS_CONTENT,
     ...src,
-    faqItems: src.faqItems.map((item) => ({ ...item })),
+  };
+  return {
+    ...merged,
+    faqItems: (merged.faqItems ?? []).map((item) => ({ ...item })),
+    aboutHighlights: [
+      ...(merged.aboutHighlights ?? DEFAULT_PLATFORM_CMS_CONTENT.aboutHighlights ?? []),
+    ],
+    navbarLinks: (merged.navbarLinks ?? DEFAULT_PLATFORM_CMS_CONTENT.navbarLinks ?? []).map(
+      (l) => ({
+        ...l,
+      }),
+    ),
+    footerLinks: (merged.footerLinks ?? DEFAULT_PLATFORM_CMS_CONTENT.footerLinks ?? []).map(
+      (l) => ({
+        ...l,
+      }),
+    ),
+  };
+}
+
+const DEFAULT_SETTINGS_BASE: Omit<PlatformSettingsDto, "updatedAt"> = {
+  siteName: "SkillSphere",
+  tagline: "Learn • Practice • Grow",
+  supportEmail: "support@skillsphere.example",
+  supportPhone: "",
+  supportAddress: "",
+  copyrightEntity: "SkillSphere",
+  logoUrl: null,
+  maintenanceMode: false,
+  maintenanceMessage:
+    "Scheduled platform maintenance is underway. Learners and teachers will regain access shortly.",
+  allowRegistration: true,
+  allowTeacherApplications: true,
+  freeDailyAiLimit: 10,
+  proDailyAiLimit: 60,
+};
+
+function normalizeSettingsDto(
+  src: Omit<Partial<PlatformSettingsDto>, "updatedAt"> & { updatedAt?: Date | string },
+): PlatformSettingsDto {
+  return {
+    ...DEFAULT_SETTINGS_BASE,
+    ...src,
+    supportPhone: src.supportPhone ?? "",
+    supportAddress: src.supportAddress ?? "",
+    copyrightEntity: src.copyrightEntity ?? src.siteName ?? "SkillSphere",
+    logoUrl: src.logoUrl ?? null,
+    updatedAt:
+      typeof src.updatedAt === "string"
+        ? src.updatedAt
+        : src.updatedAt
+          ? src.updatedAt.toISOString()
+          : new Date().toISOString(),
   };
 }
 
 export class OwnerRepository {
   private inMemorySettings: PlatformSettingsDto = {
-    siteName: "SkillSphere",
-    tagline: "Learn • Practice • Grow",
-    supportEmail: "support@skillsphere.example",
-    maintenanceMode: false,
-    maintenanceMessage:
-      "Scheduled platform maintenance is underway. Learners and teachers will regain access shortly.",
-    allowRegistration: true,
-    allowTeacherApplications: true,
-    freeDailyAiLimit: 10,
-    proDailyAiLimit: 60,
+    ...DEFAULT_SETTINGS_BASE,
     updatedAt: new Date().toISOString(),
   };
 
@@ -107,39 +153,18 @@ export class OwnerRepository {
     const doc = await PlatformSettingsModel.findOne({ key: "default" }).lean();
     if (!doc) {
       const created = await PlatformSettingsModel.create({ key: "default" });
-      return {
-        siteName: created.siteName,
-        tagline: created.tagline,
-        supportEmail: created.supportEmail,
-        maintenanceMode: created.maintenanceMode,
-        maintenanceMessage: created.maintenanceMessage,
-        allowRegistration: created.allowRegistration,
-        allowTeacherApplications: created.allowTeacherApplications,
-        freeDailyAiLimit: created.freeDailyAiLimit,
-        proDailyAiLimit: created.proDailyAiLimit,
-        updatedAt: created.updatedAt.toISOString(),
-      };
+      return normalizeSettingsDto(created.toObject());
     }
-    return {
-      siteName: doc.siteName,
-      tagline: doc.tagline,
-      supportEmail: doc.supportEmail,
-      maintenanceMode: doc.maintenanceMode,
-      maintenanceMessage: doc.maintenanceMessage,
-      allowRegistration: doc.allowRegistration,
-      allowTeacherApplications: doc.allowTeacherApplications,
-      freeDailyAiLimit: doc.freeDailyAiLimit,
-      proDailyAiLimit: doc.proDailyAiLimit,
-      updatedAt: doc.updatedAt.toISOString(),
-    };
+    return normalizeSettingsDto(doc);
   }
 
   public async updateSettings(input: UpdatePlatformSettingsInput): Promise<PlatformSettingsDto> {
     if (!this.isMongoReady()) {
-      this.inMemorySettings = {
+      this.inMemorySettings = normalizeSettingsDto({
+        ...this.inMemorySettings,
         ...input,
         updatedAt: new Date().toISOString(),
-      };
+      });
       return { ...this.inMemorySettings };
     }
     const doc = await PlatformSettingsModel.findOneAndUpdate(
@@ -147,18 +172,7 @@ export class OwnerRepository {
       { $set: input, $setOnInsert: { key: "default" } },
       { new: true, upsert: true, runValidators: true },
     ).lean();
-    return {
-      siteName: doc.siteName,
-      tagline: doc.tagline,
-      supportEmail: doc.supportEmail,
-      maintenanceMode: doc.maintenanceMode,
-      maintenanceMessage: doc.maintenanceMessage,
-      allowRegistration: doc.allowRegistration,
-      allowTeacherApplications: doc.allowTeacherApplications,
-      freeDailyAiLimit: doc.freeDailyAiLimit,
-      proDailyAiLimit: doc.proDailyAiLimit,
-      updatedAt: doc.updatedAt.toISOString(),
-    };
+    return normalizeSettingsDto(doc);
   }
 
   public async getCmsState(): Promise<PlatformCmsStateDto> {
@@ -181,10 +195,14 @@ export class OwnerRepository {
   }
 
   public async updateCmsDraft(input: UpdatePlatformCmsInput): Promise<PlatformCmsStateDto> {
+    const mergedDraft = cloneCmsContent({
+      ...(await this.getCmsState()).draft,
+      ...input,
+    });
     if (!this.isMongoReady()) {
       this.inMemoryCms = {
         ...this.inMemoryCms,
-        draft: cloneCmsContent(input),
+        draft: mergedDraft,
         updatedAt: new Date().toISOString(),
       };
       return this.getCmsState();
@@ -192,7 +210,7 @@ export class OwnerRepository {
     await PlatformContentModel.findOneAndUpdate(
       { key: "default" },
       {
-        $set: { draft: input },
+        $set: { draft: mergedDraft },
         $setOnInsert: {
           key: "default",
           published: cloneCmsContent(DEFAULT_PLATFORM_CMS_CONTENT),
@@ -342,8 +360,83 @@ export class OwnerRepository {
   public async updateInstitutionalInquiryStatus(
     id: string,
     status: "new" | "contacted" | "closed",
+    adminNotes?: string,
   ): Promise<InstitutionalInquiryDto | null> {
-    return this.billingRepo.updateInstitutionalInquiryStatus(id, status);
+    return this.billingRepo.updateInstitutionalInquiryStatus(id, status, adminNotes);
+  }
+
+  public async updateUserEnrollmentStatus(
+    userId: string,
+    enrollmentId: string,
+    status: "active" | "revoked",
+  ): Promise<boolean> {
+    if (!this.isMongoReady()) {
+      if (this.learningRepo instanceof InMemoryLearningRepository) {
+        for (const enrollment of this.learningRepo.enrollments.values()) {
+          if (enrollment.id === enrollmentId && enrollment.userId === userId) {
+            enrollment.status =
+              status === "revoked"
+                ? "revoked"
+                : enrollment.progressPercent >= 100
+                  ? "completed"
+                  : "active";
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+    if (
+      !mongoose.Types.ObjectId.isValid(enrollmentId) ||
+      !mongoose.Types.ObjectId.isValid(userId)
+    ) {
+      return false;
+    }
+    const existing = await EnrollmentModel.findOne({ _id: enrollmentId, userId }).lean();
+    if (!existing) return false;
+    const nextStatus =
+      status === "revoked" ? "revoked" : existing.progressPercent >= 100 ? "completed" : "active";
+    await EnrollmentModel.updateOne(
+      { _id: enrollmentId, userId },
+      { $set: { status: nextStatus } },
+    );
+    return true;
+  }
+
+  public async listBroadcastRecipientIds(
+    target: "all" | "students" | "teachers" | "user",
+    userId?: string,
+  ): Promise<string[]> {
+    if (target === "user") {
+      if (!userId) return [];
+      const direct = await this.authRepo.findUserById(userId);
+      if (direct && direct.status === "active") return [direct.id];
+      if (userId.includes("@")) {
+        const byEmail = await this.authRepo.findUserByEmail(userId);
+        if (byEmail && byEmail.status === "active") return [byEmail.id];
+      }
+      return [];
+    }
+    if (!this.isMongoReady()) {
+      if (!(this.authRepo instanceof InMemoryAuthRepository)) return [];
+      const ids: string[] = [];
+      for (const u of this.authRepo.users.values()) {
+        if (u.status !== "active") continue;
+        if (target === "teachers" && !u.capabilities.teacher) continue;
+        if (target === "students" && (u.capabilities.teacher || u.adminRole !== "none")) continue;
+        ids.push(u.id);
+      }
+      return ids;
+    }
+    const filter: Record<string, unknown> = { status: "active" };
+    if (target === "teachers") {
+      filter["capabilities.teacher"] = true;
+    } else if (target === "students") {
+      filter["capabilities.teacher"] = false;
+      filter.adminRole = "none";
+    }
+    const docs = await UserModel.find(filter).select("_id").limit(2000).lean();
+    return docs.map((d) => d._id.toString());
   }
 
   public async findCourseEnrollmentsCount(courseId: string): Promise<number> {
@@ -446,11 +539,32 @@ export class OwnerRepository {
   }): Promise<PaginatedResult<OwnerUserSummaryDto>> {
     const qLower = query.q.trim().toLowerCase();
 
-    let allUsers: StoredUserRecord[] = [];
+    let total = 0;
+    let pageUsers: StoredUserRecord[] = [];
     if (!this.isMongoReady()) {
-      if (this.authRepo instanceof InMemoryAuthRepository) {
-        allUsers = [...this.authRepo.users.values()];
-      }
+      const allUsers =
+        this.authRepo instanceof InMemoryAuthRepository ? [...this.authRepo.users.values()] : [];
+      const filtered = allUsers.filter((u) => {
+        if (query.status !== "all" && u.status !== query.status) return false;
+        if (query.role === "teacher" && !u.capabilities.teacher) return false;
+        if (query.role === "admin" && u.adminRole !== "admin") return false;
+        if (query.role === "owner" && !isOwnerAdminRole(u.adminRole)) return false;
+        if (query.role === "student" && (u.adminRole !== "none" || u.capabilities.teacher)) {
+          return false;
+        }
+        if (
+          qLower &&
+          !u.fullName.toLowerCase().includes(qLower) &&
+          !u.email.toLowerCase().includes(qLower)
+        ) {
+          return false;
+        }
+        return true;
+      });
+      filtered.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+      total = filtered.length;
+      const start = (query.page - 1) * query.limit;
+      pageUsers = filtered.slice(start, start + query.limit);
     } else {
       const filter: Record<string, unknown> = {};
       if (query.status !== "all") filter.status = query.status;
@@ -465,8 +579,16 @@ export class OwnerRepository {
         const regex = new RegExp(qLower.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
         filter.$or = [{ fullName: regex }, { email: regex }];
       }
-      const docs = await UserModel.find(filter).sort({ createdAt: -1 }).lean();
-      allUsers = docs.map((doc) => ({
+      const [docs, totalCount] = await Promise.all([
+        UserModel.find(filter)
+          .sort({ createdAt: -1 })
+          .skip((query.page - 1) * query.limit)
+          .limit(query.limit)
+          .lean(),
+        UserModel.countDocuments(filter),
+      ]);
+      total = totalCount;
+      pageUsers = docs.map((doc) => ({
         id: doc._id.toString(),
         fullName: doc.fullName,
         email: doc.email,
@@ -492,29 +614,7 @@ export class OwnerRepository {
       }));
     }
 
-    const filtered = allUsers.filter((u) => {
-      if (query.status !== "all" && u.status !== query.status) return false;
-      if (query.role === "teacher" && !u.capabilities.teacher) return false;
-      if (query.role === "admin" && u.adminRole !== "admin") return false;
-      if (query.role === "owner" && !isOwnerAdminRole(u.adminRole)) return false;
-      if (query.role === "student" && (u.adminRole !== "none" || u.capabilities.teacher)) {
-        return false;
-      }
-      if (
-        qLower &&
-        !u.fullName.toLowerCase().includes(qLower) &&
-        !u.email.toLowerCase().includes(qLower)
-      ) {
-        return false;
-      }
-      return true;
-    });
-
-    filtered.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-    const total = filtered.length;
     const totalPages = Math.max(1, Math.ceil(total / query.limit));
-    const start = (query.page - 1) * query.limit;
-    const pageUsers = filtered.slice(start, start + query.limit);
 
     const items = await Promise.all(
       pageUsers.map(async (u) => {
@@ -559,15 +659,12 @@ export class OwnerRepository {
     const user = await this.authRepo.findUserById(userId);
     if (!user) return null;
 
-    const [enrollments, certificates, auditRes] = await Promise.all([
+    const [enrollments, certificates, auditRes, activeSessions] = await Promise.all([
       this.learningRepo.listUserEnrollments(user.id),
       this.learningRepo.listUserCertificates(user.id),
-      queryAuditLogs({ page: 1, limit: 20 }),
+      queryAuditLogs({ actorOrTargetUserId: user.id, page: 1, limit: 25 }),
+      this.authRepo.listActiveSessionsForUser(user.id),
     ]);
-
-    const recentAuditActivity = auditRes.items.filter(
-      (log) => log.actorId === user.id || log.targetId === user.id,
-    );
 
     return {
       user: {
@@ -606,11 +703,20 @@ export class OwnerRepository {
         courseId: c.courseId,
         courseTitleSnapshot: c.courseTitleSnapshot,
         isValid: c.isValid,
-        revokedAt: null,
-        revocationReason: null,
+        revokedAt: c.revokedAt ? c.revokedAt.toISOString() : null,
+        revocationReason: c.revocationReason ?? null,
         issuedAt: c.issuedAt.toISOString(),
       })),
-      recentAuditActivity,
+      sessions: activeSessions.map((s) => ({
+        id: s.id,
+        userAgent: s.userAgent,
+        ipAddress: s.ipAddress,
+        createdAt: s.createdAt.toISOString(),
+        lastUsedAt: s.lastUsedAt.toISOString(),
+        expiresAt: s.expiresAt.toISOString(),
+        isCurrent: false,
+      })),
+      recentAuditActivity: auditRes.items,
     };
   }
 
@@ -659,6 +765,7 @@ export class OwnerRepository {
 
   public async getOverview(): Promise<OwnerOverviewDto> {
     const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const auditLogs = await queryAuditLogs({ page: 1, limit: 15 });
 
     if (!this.isMongoReady()) {
@@ -684,6 +791,7 @@ export class OwnerRepository {
       const contacts = await this.listContactSubmissions();
 
       const succeededRevenueByCurrency: Record<string, number> = {};
+      const liveSucceededRevenueByCurrency: Record<string, number> = {};
       const pendingRevenueByCurrency: Record<string, number> = {};
       const refundedRevenueByCurrency: Record<string, number> = {};
       let sandboxPaymentsCount = 0;
@@ -693,6 +801,10 @@ export class OwnerRepository {
         if (p.status === "paid") {
           succeededRevenueByCurrency[p.currency] =
             (succeededRevenueByCurrency[p.currency] ?? 0) + p.grossAmount;
+          if (p.provider !== "sandbox") {
+            liveSucceededRevenueByCurrency[p.currency] =
+              (liveSucceededRevenueByCurrency[p.currency] ?? 0) + p.grossAmount;
+          }
         } else if (p.status === "pending") {
           pendingRevenueByCurrency[p.currency] =
             (pendingRevenueByCurrency[p.currency] ?? 0) + p.grossAmount;
@@ -711,6 +823,42 @@ export class OwnerRepository {
             )
           : 0;
 
+      const userMap = new Map(users.map((u) => [u.id, u]));
+      const courseMap = new Map(courses.map((c) => [c.id, c]));
+
+      const recentRegistrations = [...users]
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .slice(0, 6)
+        .map((u) => ({
+          id: u.id,
+          fullName: u.fullName,
+          email: u.email,
+          roleLabel: isOwnerAdminRole(u.adminRole)
+            ? "Owner"
+            : u.adminRole === "admin"
+              ? "Admin"
+              : u.capabilities.teacher
+                ? "Teacher"
+                : "Student",
+          createdAt: u.createdAt.toISOString(),
+        }));
+
+      const recentEnrollments = [...enrollments]
+        .sort((a, b) => b.enrolledAt.getTime() - a.enrolledAt.getTime())
+        .slice(0, 6)
+        .map((e) => {
+          const u = userMap.get(e.userId);
+          const c = courseMap.get(e.courseId);
+          return {
+            id: e.id,
+            userName: u?.fullName ?? "Learner",
+            userEmail: u?.email ?? e.userId,
+            courseTitle: c?.title ?? e.courseTitle ?? e.courseId,
+            status: e.status,
+            enrolledAt: e.enrolledAt.toISOString(),
+          };
+        });
+
       return {
         users: {
           total: users.length,
@@ -722,6 +870,9 @@ export class OwnerRepository {
           suspended: users.filter((u) => u.status === "suspended").length,
           admins: users.filter((u) => u.adminRole === "admin").length,
           owners: users.filter((u) => isOwnerAdminRole(u.adminRole)).length,
+          activeAccounts: users.filter((u) => u.status === "active").length,
+          activeLast30Days: users.filter((u) => u.lastLoginAt && u.lastLoginAt >= thirtyDaysAgo)
+            .length,
         },
         courses: {
           total: courses.length,
@@ -743,6 +894,7 @@ export class OwnerRepository {
           proSubscriptions: users.filter((u) => u.subscriptionTier === "pro").length,
           freeSubscriptions: users.filter((u) => u.subscriptionTier !== "pro").length,
           succeededRevenueByCurrency,
+          liveSucceededRevenueByCurrency,
           pendingRevenueByCurrency,
           refundedRevenueByCurrency,
           sandboxPaymentsCount,
@@ -757,6 +909,10 @@ export class OwnerRepository {
         support: {
           openContactSubmissions: contacts.filter((c) => c.status !== "resolved").length,
           newInstitutionalInquiries: inquiries.filter((i) => i.status === "new").length,
+        },
+        activity: {
+          recentRegistrations,
+          recentEnrollments,
         },
         security: {
           failedLogins24h: auditLogs.items.filter(
@@ -780,6 +936,9 @@ export class OwnerRepository {
       suspendedUsers,
       adminUsers,
       ownerUsers,
+      activeAccountsCount,
+      activeLast30DaysCount,
+      recentUserDocs,
       totalCourses,
       publishedCourses,
       draftCourses,
@@ -787,11 +946,12 @@ export class OwnerRepository {
       archivedCourses,
       enrollmentStats,
       distinctLearners,
+      recentEnrollmentDocs,
       totalCertificates,
       validCertificates,
       revokedCertificates,
       proSubs,
-      paymentDocs,
+      paymentAgg,
       aiDocsCount,
       aiDistinctUsers,
       aiCostAgg,
@@ -807,6 +967,13 @@ export class OwnerRepository {
       UserModel.countDocuments({ status: "suspended" }),
       UserModel.countDocuments({ adminRole: "admin" }),
       UserModel.countDocuments({ adminRole: { $in: ["owner", "super_admin"] } }),
+      UserModel.countDocuments({ status: "active" }),
+      UserModel.countDocuments({ lastLoginAt: { $gte: thirtyDaysAgo } }),
+      UserModel.find({})
+        .sort({ createdAt: -1 })
+        .limit(6)
+        .select("fullName email capabilities adminRole createdAt")
+        .lean(),
       CourseModel.countDocuments({}),
       CourseModel.countDocuments({ status: "published" }),
       CourseModel.countDocuments({ status: "draft" }),
@@ -829,11 +996,36 @@ export class OwnerRepository {
         },
       ]),
       EnrollmentModel.distinct("userId", { status: { $ne: "revoked" } }),
+      EnrollmentModel.find({})
+        .sort({ enrolledAt: -1 })
+        .limit(6)
+        .populate<{ userId: { fullName?: string; email?: string } | null }>(
+          "userId",
+          "fullName email",
+        )
+        .populate<{ courseId: { title?: string } | null }>("courseId", "title")
+        .lean(),
       CertificateModel.countDocuments({}),
       CertificateModel.countDocuments({ isValid: true }),
       CertificateModel.countDocuments({ isValid: false }),
       SubscriptionModel.countDocuments({ status: "active" }),
-      PaymentModel.find({}).select("currency grossAmount status provider").lean(),
+      PaymentModel.aggregate<{
+        _id: { currency: string; status: string; isSandbox: boolean };
+        totalAmount: number;
+        count: number;
+      }>([
+        {
+          $group: {
+            _id: {
+              currency: "$currency",
+              status: "$status",
+              isSandbox: { $eq: ["$provider", "sandbox"] },
+            },
+            totalAmount: { $sum: "$grossAmount" },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
       AiInteractionModel.countDocuments({}),
       AiInteractionModel.distinct("userId"),
       AiInteractionModel.aggregate<{ _id: null; totalCost: number }>([
@@ -852,21 +1044,27 @@ export class OwnerRepository {
     ]);
 
     const succeededRevenueByCurrency: Record<string, number> = {};
+    const liveSucceededRevenueByCurrency: Record<string, number> = {};
     const pendingRevenueByCurrency: Record<string, number> = {};
     const refundedRevenueByCurrency: Record<string, number> = {};
     let sandboxPaymentsCount = 0;
 
-    for (const p of paymentDocs) {
-      if (p.provider === "sandbox") sandboxPaymentsCount += 1;
-      if (p.status === "paid") {
-        succeededRevenueByCurrency[p.currency] =
-          (succeededRevenueByCurrency[p.currency] ?? 0) + p.grossAmount;
-      } else if (p.status === "pending") {
-        pendingRevenueByCurrency[p.currency] =
-          (pendingRevenueByCurrency[p.currency] ?? 0) + p.grossAmount;
-      } else if (p.status === "refunded") {
-        refundedRevenueByCurrency[p.currency] =
-          (refundedRevenueByCurrency[p.currency] ?? 0) + p.grossAmount;
+    for (const row of paymentAgg) {
+      const { currency, status, isSandbox } = row._id;
+      if (isSandbox) sandboxPaymentsCount += row.count;
+      if (status === "paid") {
+        succeededRevenueByCurrency[currency] =
+          (succeededRevenueByCurrency[currency] ?? 0) + row.totalAmount;
+        if (!isSandbox) {
+          liveSucceededRevenueByCurrency[currency] =
+            (liveSucceededRevenueByCurrency[currency] ?? 0) + row.totalAmount;
+        }
+      } else if (status === "pending") {
+        pendingRevenueByCurrency[currency] =
+          (pendingRevenueByCurrency[currency] ?? 0) + row.totalAmount;
+      } else if (status === "refunded") {
+        refundedRevenueByCurrency[currency] =
+          (refundedRevenueByCurrency[currency] ?? 0) + row.totalAmount;
       }
     }
 
@@ -880,6 +1078,8 @@ export class OwnerRepository {
         suspended: suspendedUsers,
         admins: adminUsers,
         owners: ownerUsers,
+        activeAccounts: activeAccountsCount,
+        activeLast30Days: activeLast30DaysCount,
       },
       courses: {
         total: totalCourses,
@@ -901,6 +1101,7 @@ export class OwnerRepository {
         proSubscriptions: proSubs,
         freeSubscriptions: Math.max(0, totalUsers - proSubs),
         succeededRevenueByCurrency,
+        liveSucceededRevenueByCurrency,
         pendingRevenueByCurrency,
         refundedRevenueByCurrency,
         sandboxPaymentsCount,
@@ -913,6 +1114,29 @@ export class OwnerRepository {
       support: {
         openContactSubmissions: openContacts,
         newInstitutionalInquiries: newInquiries,
+      },
+      activity: {
+        recentRegistrations: recentUserDocs.map((u) => ({
+          id: u._id.toString(),
+          fullName: u.fullName,
+          email: u.email,
+          roleLabel: isOwnerAdminRole(u.adminRole)
+            ? "Owner"
+            : u.adminRole === "admin"
+              ? "Admin"
+              : u.capabilities.teacher
+                ? "Teacher"
+                : "Student",
+          createdAt: u.createdAt.toISOString(),
+        })),
+        recentEnrollments: recentEnrollmentDocs.map((e) => ({
+          id: e._id.toString(),
+          userName: e.userId?.fullName ?? "Learner",
+          userEmail: e.userId?.email ?? "",
+          courseTitle: e.courseId?.title ?? "Course",
+          status: e.status,
+          enrolledAt: e.enrolledAt.toISOString(),
+        })),
       },
       security: {
         failedLogins24h,

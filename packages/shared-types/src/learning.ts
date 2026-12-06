@@ -116,6 +116,8 @@ export interface CertificateVerificationDto {
   instructorNameSnapshot: string;
   issuedAt: string;
   isValid: boolean;
+  revokedAt?: string | null;
+  revocationReason?: string | null;
 }
 
 export interface AssessmentAttemptResultDto {

@@ -103,6 +103,8 @@ export interface StoredCertificateRecord {
   instructorNameSnapshot: string;
   issuedAt: Date;
   isValid: boolean;
+  revokedAt?: Date | null;
+  revocationReason?: string | null;
 }
 
 export function toEnrollmentDto(record: StoredEnrollmentRecord): EnrollmentDto {
@@ -244,6 +246,8 @@ export function toCertificateVerificationDto(
     instructorNameSnapshot: record.instructorNameSnapshot,
     issuedAt: record.issuedAt.toISOString(),
     isValid: record.isValid,
+    revokedAt: record.revokedAt ? record.revokedAt.toISOString() : null,
+    revocationReason: record.revocationReason ?? null,
   };
 }
 
@@ -315,6 +319,7 @@ export interface ILearningRepository {
   setCertificateValidity(
     certificateId: string,
     isValid: boolean,
+    reason?: string | null,
   ): Promise<StoredCertificateRecord | null>;
   listAllCertificatesAdmin(query?: {
     q?: string;
@@ -777,6 +782,8 @@ export class MongoLearningRepository implements ILearningRepository {
       instructorNameSnapshot: doc.instructorNameSnapshot,
       issuedAt: doc.issuedAt,
       isValid: doc.isValid,
+      revokedAt: doc.revokedAt ?? null,
+      revocationReason: doc.revocationReason ?? null,
     };
   }
 
@@ -798,6 +805,8 @@ export class MongoLearningRepository implements ILearningRepository {
         instructorNameSnapshot: doc.instructorNameSnapshot,
         issuedAt: doc.issuedAt,
         isValid: doc.isValid,
+        revokedAt: doc.revokedAt ?? null,
+        revocationReason: doc.revocationReason ?? null,
       });
     }
     return results;
@@ -844,11 +853,18 @@ export class MongoLearningRepository implements ILearningRepository {
   public async setCertificateValidity(
     certificateId: string,
     isValid: boolean,
+    reason?: string | null,
   ): Promise<StoredCertificateRecord | null> {
     if (!isObjectIdString(certificateId)) return null;
     const updated = await CertificateModel.findByIdAndUpdate(
       certificateId,
-      { $set: { isValid } },
+      {
+        $set: {
+          isValid,
+          revokedAt: isValid ? null : new Date(),
+          revocationReason: isValid ? null : (reason ?? null),
+        },
+      },
       { new: true },
     ).lean();
     if (!updated) return null;
@@ -865,6 +881,8 @@ export class MongoLearningRepository implements ILearningRepository {
       instructorNameSnapshot: updated.instructorNameSnapshot,
       issuedAt: updated.issuedAt,
       isValid: updated.isValid,
+      revokedAt: updated.revokedAt ?? null,
+      revocationReason: updated.revocationReason ?? null,
     };
   }
 
@@ -896,6 +914,8 @@ export class MongoLearningRepository implements ILearningRepository {
       instructorNameSnapshot: doc.instructorNameSnapshot,
       issuedAt: doc.issuedAt,
       isValid: doc.isValid,
+      revokedAt: doc.revokedAt ?? null,
+      revocationReason: doc.revocationReason ?? null,
     }));
   }
 }
@@ -1264,10 +1284,13 @@ export class InMemoryLearningRepository implements ILearningRepository {
   public async setCertificateValidity(
     certificateId: string,
     isValid: boolean,
+    reason?: string | null,
   ): Promise<StoredCertificateRecord | null> {
     const cert = this.certificates.get(certificateId);
     if (!cert) return null;
     cert.isValid = isValid;
+    cert.revokedAt = isValid ? null : new Date();
+    cert.revocationReason = isValid ? null : (reason ?? null);
     return { ...cert };
   }
 

@@ -26,6 +26,7 @@ export const OWNER_ENDPOINTS = {
   cms: `${API_V1_PREFIX}/owner/cms`,
   settings: `${API_V1_PREFIX}/owner/settings`,
   auditLogs: `${API_V1_PREFIX}/owner/audit-logs`,
+  notifications: `${API_V1_PREFIX}/owner/notifications`,
   contactSubmissions: `${API_V1_PREFIX}/owner/contact-submissions`,
   institutionalInquiries: `${API_V1_PREFIX}/owner/institutional-inquiries`,
 } as const;

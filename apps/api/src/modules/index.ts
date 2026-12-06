@@ -213,6 +213,7 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
       p.startsWith("/health") ||
       p.startsWith("/auth") ||
       p.startsWith("/platform") ||
+      p.startsWith("/contact") ||
       p.startsWith("/owner") ||
       p.startsWith("/admin") ||
       p.startsWith("/users/me") ||

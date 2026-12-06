@@ -30,6 +30,34 @@ export const DEFAULT_PLATFORM_CMS_CONTENT: PlatformCmsContentDto = {
         "Every issued certificate has a unique ID that anyone—including employers—can verify anytime on the public Verify Certificate page or via the PDF link.",
     },
   ],
+  aboutHeading: "Building a global home for structured learning and teaching",
+  aboutMission:
+    "SkillSphere removes barriers between motivated learners and vetted educators through transparent workflows, interactive progress tracking, and grounded AI study guidance.",
+  aboutHighlights: [
+    "Accessible structured courses with real progress tracking and verified certificates",
+    "Unified learner identity with vetted teacher onboarding and moderation",
+    "Separated owner & admin governance with immutable security audit trails",
+    "AI study companion grounded in course lessons alongside live human teaching",
+  ],
+  contactHeading: "Start a conversation with our team",
+  contactIntro:
+    "Reach out for learner support, teacher onboarding questions, copyright inquiries, or institutional partnerships.",
+  supportHours: "Monday – Friday, 09:00 – 18:00 UTC (24h target response)",
+  navbarLinks: [
+    { label: "Explore Courses", to: "/courses" },
+    { label: "AI Hub", to: "/ai-hub" },
+    { label: "How It Works", to: "/how-it-works" },
+    { label: "Teach on SkillSphere", to: "/teach" },
+    { label: "About", to: "/about" },
+    { label: "Contact", to: "/contact" },
+  ],
+  footerLinks: [
+    { label: "Courses", to: "/courses" },
+    { label: "Pricing", to: "/pricing" },
+    { label: "About", to: "/about" },
+    { label: "Contact", to: "/contact" },
+    { label: "Verify Certificate", to: "/verify" },
+  ],
 };
 
 export interface PlatformContentDocument {
@@ -62,6 +90,45 @@ const cmsSectionSchema = new Schema<PlatformCmsContentDto>(
         },
       ],
       default: [],
+    },
+    aboutHeading: {
+      type: String,
+      default: DEFAULT_PLATFORM_CMS_CONTENT.aboutHeading,
+      maxlength: 160,
+    },
+    aboutMission: {
+      type: String,
+      default: DEFAULT_PLATFORM_CMS_CONTENT.aboutMission,
+      maxlength: 600,
+    },
+    aboutHighlights: {
+      type: [String],
+      default: () => [...(DEFAULT_PLATFORM_CMS_CONTENT.aboutHighlights ?? [])],
+    },
+    contactHeading: {
+      type: String,
+      default: DEFAULT_PLATFORM_CMS_CONTENT.contactHeading,
+      maxlength: 160,
+    },
+    contactIntro: {
+      type: String,
+      default: DEFAULT_PLATFORM_CMS_CONTENT.contactIntro,
+      maxlength: 500,
+    },
+    supportHours: {
+      type: String,
+      default: DEFAULT_PLATFORM_CMS_CONTENT.supportHours,
+      maxlength: 140,
+    },
+    navbarLinks: {
+      type: [{ label: { type: String, maxlength: 50 }, to: { type: String, maxlength: 160 } }],
+      default: () => [...(DEFAULT_PLATFORM_CMS_CONTENT.navbarLinks ?? [])],
+      _id: false,
+    },
+    footerLinks: {
+      type: [{ label: { type: String, maxlength: 50 }, to: { type: String, maxlength: 160 } }],
+      default: () => [...(DEFAULT_PLATFORM_CMS_CONTENT.footerLinks ?? [])],
+      _id: false,
     },
   },
   { _id: false },

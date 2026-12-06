@@ -73,13 +73,36 @@ export function createOwnerRouter(options: {
   router.post("/courses/:courseId/publish", guardAdmin, options.controller.publishCourse);
   router.post("/courses/:courseId/unpublish", guardAdmin, options.controller.unpublishCourse);
   router.post("/courses/:courseId/archive", guardAdmin, options.controller.archiveCourse);
+  router.post("/courses/:courseId/restore", guardAdmin, options.controller.restoreCourseToDraft);
   router.delete("/courses/:courseId", guardOwner, options.controller.deleteCourse);
 
-  // Users, Students & Teachers (Read for Admin/Owner; Suspension & Role updates strictly Owner)
+  // Users, Students & Teachers (Read for Admin/Owner; Suspension, Role, Sessions & Enrollment changes strictly Owner)
   router.get("/users", guardAdmin, options.controller.listUsers);
   router.get("/users/:userId", guardAdmin, options.controller.getUserDetail);
   router.patch("/users/:userId/status", guardOwner, options.controller.updateUserStatus);
   router.patch("/users/:userId/role", guardOwner, options.controller.updateUserRole);
+  router.delete(
+    "/users/:userId/sessions/:sessionId",
+    guardOwner,
+    options.controller.revokeUserSession,
+  );
+  router.post("/users/:userId/logout-all", guardOwner, options.controller.revokeAllUserSessions);
+  router.patch(
+    "/users/:userId/enrollments/:enrollmentId",
+    guardOwner,
+    options.controller.updateUserEnrollmentStatus,
+  );
+  router.delete(
+    "/users/:userId/sessions/:sessionId",
+    guardOwner,
+    options.controller.revokeUserSession,
+  );
+  router.post("/users/:userId/logout-all", guardOwner, options.controller.revokeAllUserSessions);
+  router.patch(
+    "/users/:userId/enrollments/:enrollmentId",
+    guardOwner,
+    options.controller.updateUserEnrollmentStatus,
+  );
 
   // Certificates (Read for Admin/Owner; Revoke/Restore strictly Owner)
   router.get("/certificates", guardAdmin, options.controller.listCertificates);
@@ -104,9 +127,13 @@ export function createOwnerRouter(options: {
   router.put("/cms/draft", guardAdmin, options.controller.updateCmsDraft);
   router.post("/cms/publish", guardOwner, options.controller.publishCms);
 
-  // Platform Settings & Immutable Audit Logs (Strictly Owner only)
+  // Platform Settings, Broadcast Notifications & Immutable Audit Logs (Strictly Owner only)
   router.get("/settings", guardOwner, options.controller.getSettings);
   router.patch("/settings", guardOwner, options.controller.updateSettings);
+  router.get("/notifications/recent", guardOwner, options.controller.listRecentBroadcasts);
+  router.post("/notifications/broadcast", guardOwner, options.controller.broadcastNotification);
+  router.get("/notifications/recent", guardOwner, options.controller.listRecentBroadcasts);
+  router.post("/notifications/broadcast", guardOwner, options.controller.broadcastNotification);
   router.get("/audit-logs", guardOwner, options.controller.listAuditLogs);
 
   return router;

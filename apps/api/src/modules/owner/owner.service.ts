@@ -7,6 +7,7 @@ import {
   type CourseSummaryDto,
   type InstitutionalInquiryDto,
   type OwnerAuditLogDto,
+  type OwnerBroadcastNotificationSummaryDto,
   type OwnerCertificateSummaryDto,
   type OwnerOverviewDto,
   type OwnerUserDetailDto,
@@ -19,6 +20,7 @@ import {
 } from "@skillsphere/shared-types";
 import type {
   AdminCoursesQuery,
+  BroadcastNotificationInput,
   CreateContactSubmissionInput,
   CreateCourseInput,
   UpdateCertificateStatusInput,
@@ -28,6 +30,7 @@ import type {
   UpdateInstitutionalInquiryInput,
   UpdatePlatformCmsInput,
   UpdatePlatformSettingsInput,
+  UpdateUserEnrollmentStatusInput,
   UpdateUserRoleInput,
   UpdateUserStatusInput,
   UpsertAssessmentInput,
@@ -53,7 +56,6 @@ import {
   toCourseDetailDto,
 } from "../courses/course.repository.js";
 import mongoose from "mongoose";
-import { CertificateModel } from "../../database/models/index.js";
 import {
   type ILearningRepository,
   toTeacherAssessmentDto,
@@ -442,6 +444,30 @@ export class OwnerService {
     return this.buildCourseDetail(updated);
   }
 
+  public async restoreCourseToDraftDirect(
+    actorId: string,
+    courseId: string,
+    notes?: string,
+  ): Promise<CourseDetailDto> {
+    const course = await this.courseRepo.findCourseById(courseId);
+    if (!course) throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
+    const updated = await this.courseRepo.updateCourseStatus({
+      courseId,
+      status: "draft",
+      moderatedBy: actorId,
+      moderatedAt: new Date(),
+      moderationNotes: notes?.trim() || "Restored to draft by Owner.",
+    });
+    if (!updated) throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
+    await recordAuditEvent({
+      actorId,
+      action: "owner.course_restored_draft",
+      targetType: "course",
+      targetId: courseId,
+    });
+    return this.buildCourseDetail(updated);
+  }
+
   public async deleteCourseDirect(actorId: string, courseId: string): Promise<void> {
     const course = await this.courseRepo.findCourseById(courseId);
     if (!course) throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
@@ -562,6 +588,147 @@ export class OwnerService {
     return this.getUserDetail(target.id);
   }
 
+  public async revokeUserSessionDirect(
+    actorId: string,
+    actorRole: AdminRole,
+    targetUserId: string,
+    sessionId: string,
+  ): Promise<OwnerUserDetailDto> {
+    const target = await this.authRepo.findUserById(targetUserId);
+    if (!target) throw new AppError("User not found", 404, "USER_NOT_FOUND");
+    const session = await this.authRepo.findSessionById(sessionId);
+    if (!session || session.userId !== target.id) {
+      throw new AppError("Session not found for this user", 404, "SESSION_NOT_FOUND");
+    }
+    await this.authRepo.revokeSession(sessionId, "revoked_by_owner");
+    await recordAuditEvent({
+      actorId,
+      actorRole,
+      action: "user.session_revoked",
+      targetType: "user",
+      targetId: target.id,
+      metadata: { sessionId, email: target.email },
+    });
+    return this.getUserDetail(target.id);
+  }
+
+  public async revokeAllUserSessionsDirect(
+    actorId: string,
+    actorRole: AdminRole,
+    targetUserId: string,
+  ): Promise<OwnerUserDetailDto> {
+    const target = await this.authRepo.findUserById(targetUserId);
+    if (!target) throw new AppError("User not found", 404, "USER_NOT_FOUND");
+    await this.authRepo.revokeAllUserSessions(target.id, "all_sessions_revoked_by_owner");
+    await recordAuditEvent({
+      actorId,
+      actorRole,
+      action: "user.all_sessions_revoked",
+      targetType: "user",
+      targetId: target.id,
+      metadata: { email: target.email },
+    });
+    return this.getUserDetail(target.id);
+  }
+
+  public async updateUserEnrollmentStatusDirect(
+    actorId: string,
+    actorRole: AdminRole,
+    targetUserId: string,
+    enrollmentId: string,
+    input: UpdateUserEnrollmentStatusInput,
+  ): Promise<OwnerUserDetailDto> {
+    const target = await this.authRepo.findUserById(targetUserId);
+    if (!target) throw new AppError("User not found", 404, "USER_NOT_FOUND");
+    const ok = await this.ownerRepo.updateUserEnrollmentStatus(
+      target.id,
+      enrollmentId,
+      input.status,
+    );
+    if (!ok) {
+      throw new AppError("Enrollment not found for this user", 404, "ENROLLMENT_NOT_FOUND");
+    }
+    await recordAuditEvent({
+      actorId,
+      actorRole,
+      action: input.status === "revoked" ? "user.enrollment_revoked" : "user.enrollment_restored",
+      targetType: "user",
+      targetId: target.id,
+      metadata: { enrollmentId, status: input.status, reason: input.reason ?? "" },
+    });
+    return this.getUserDetail(target.id);
+  }
+
+  public async broadcastNotification(
+    actorId: string,
+    input: BroadcastNotificationInput,
+  ): Promise<OwnerBroadcastNotificationSummaryDto> {
+    const actor = await this.authRepo.findUserById(actorId);
+    const recipientIds = await this.ownerRepo.listBroadcastRecipientIds(input.target, input.userId);
+    if (recipientIds.length === 0) {
+      throw new AppError(
+        "No matching active recipients found for this broadcast target",
+        404,
+        "NO_RECIPIENTS_FOUND",
+      );
+    }
+    const link = input.link && input.link.trim() ? input.link.trim() : "/dashboard";
+    await this.notifications.notifyUsers(
+      recipientIds.map((userId) => ({
+        userId,
+        type: "announcement",
+        title: input.title,
+        body: input.body,
+        link,
+      })),
+    );
+    const id = new mongoose.Types.ObjectId().toString();
+    await recordAuditEvent({
+      actorId,
+      actorEmail: actor?.email ?? null,
+      actorRole: actor?.adminRole ?? "owner",
+      action: "notification.broadcast",
+      targetType: "notification",
+      targetId: id,
+      metadata: {
+        title: input.title,
+        body: input.body,
+        target: input.target,
+        recipientsCount: recipientIds.length,
+        link,
+      },
+    });
+    return {
+      id,
+      title: input.title,
+      body: input.body,
+      target: input.target,
+      recipientsCount: recipientIds.length,
+      link,
+      createdByEmail: actor?.email ?? null,
+      createdAt: new Date().toISOString(),
+    };
+  }
+
+  public async listRecentBroadcasts(): Promise<OwnerBroadcastNotificationSummaryDto[]> {
+    const logs = await queryAuditLogs({
+      action: "notification.broadcast",
+      targetType: "notification",
+      page: 1,
+      limit: 20,
+    });
+    return logs.items.map((log) => ({
+      id: log.targetId || log.id,
+      title: String(log.metadata.title ?? "Platform Notification"),
+      body: String(log.metadata.body ?? ""),
+      target: (log.metadata.target as OwnerBroadcastNotificationSummaryDto["target"]) ?? "all",
+      recipientsCount: Number(log.metadata.recipientsCount ?? 0),
+      link: String(log.metadata.link ?? "/dashboard"),
+      createdByEmail: log.actorEmail,
+      createdAt: log.createdAt,
+    }));
+  }
+
   public async listCertificates(q?: string): Promise<OwnerCertificateSummaryDto[]> {
     return this.ownerRepo.listCertificates(q);
   }
@@ -574,19 +741,12 @@ export class OwnerService {
     const existing = await this.learningRepo.findCertificateByNumber(certificateNumber);
     if (!existing) throw new AppError("Certificate not found", 404, "CERTIFICATE_NOT_FOUND");
 
-    const updated = await this.learningRepo.setCertificateValidity(existing.id, input.isValid);
+    const updated = await this.learningRepo.setCertificateValidity(
+      existing.id,
+      input.isValid,
+      input.reason ?? null,
+    );
     if (!updated) throw new AppError("Certificate not found", 404, "CERTIFICATE_NOT_FOUND");
-    if (mongoose.connection.readyState === 1) {
-      await CertificateModel.updateOne(
-        { certificateNumber: existing.certificateNumber },
-        {
-          $set: {
-            revokedAt: input.isValid ? null : new Date(),
-            revocationReason: input.isValid ? null : (input.reason ?? null),
-          },
-        },
-      );
-    }
 
     await recordAuditEvent({
       actorId,
@@ -620,6 +780,8 @@ export class OwnerService {
       instructorNameSnapshot: updated.instructorNameSnapshot,
       issuedAt: updated.issuedAt.toISOString(),
       isValid: updated.isValid,
+      revokedAt: updated.revokedAt ? updated.revokedAt.toISOString() : null,
+      revocationReason: updated.revocationReason ?? null,
     };
   }
 
@@ -658,14 +820,18 @@ export class OwnerService {
     id: string,
     input: UpdateInstitutionalInquiryInput,
   ): Promise<InstitutionalInquiryDto> {
-    const updated = await this.ownerRepo.updateInstitutionalInquiryStatus(id, input.status);
+    const updated = await this.ownerRepo.updateInstitutionalInquiryStatus(
+      id,
+      input.status,
+      input.adminNotes,
+    );
     if (!updated) throw new AppError("Institutional inquiry not found", 404, "NOT_FOUND");
     await recordAuditEvent({
       actorId,
       action: "institutional_inquiry.updated",
       targetType: "institutionalInquiry",
       targetId: id,
-      metadata: { status: input.status },
+      metadata: { status: input.status, hasAdminNotes: Boolean(input.adminNotes) },
     });
     return updated;
   }

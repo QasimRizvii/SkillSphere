@@ -11,7 +11,10 @@ export function Footer() {
   const siteName = settings?.siteName || BRAND.name;
   const tagline = settings?.tagline || BRAND.tagline;
   const supportEmail = settings?.supportEmail || BRAND.supportEmail;
+  const supportPhone = settings?.supportPhone || "";
+  const copyrightEntity = settings?.copyrightEntity || siteName;
   const description = cms?.footerTagline || BRAND.description;
+  const cmsFooterLinks = cms?.footerLinks ?? [];
   return (
     <footer className="border-t border-white/10 bg-[#0B0B0B] text-white">
       <Container className="py-14 sm:py-16">
@@ -31,6 +34,20 @@ export function Footer() {
                 <Mail className="h-3.5 w-3.5 text-teal-400" aria-hidden="true" />
                 {supportEmail}
               </a>
+              {supportPhone ? <p className="text-neutral-400">{supportPhone}</p> : null}
+              {cmsFooterLinks.length > 0 ? (
+                <div className="flex flex-wrap gap-3 pt-1">
+                  {cmsFooterLinks.map((lnk) => (
+                    <Link
+                      key={`${lnk.to}-${lnk.label}`}
+                      to={lnk.to}
+                      className="text-xs text-neutral-300 underline-offset-2 hover:text-white hover:underline"
+                    >
+                      {lnk.label}
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[11px] font-medium text-neutral-300">
                   <Globe2 className="h-3.5 w-3.5 text-teal-400" aria-hidden="true" />
@@ -68,7 +85,9 @@ export function Footer() {
         </div>
 
         <div className="mt-12 flex flex-col items-start justify-between gap-4 border-t border-white/10 pt-8 text-xs text-neutral-400 sm:flex-row sm:items-center">
-          <p>© {new Date().getFullYear()} SkillSphere. All rights reserved.</p>
+          <p>
+            © {new Date().getFullYear()} {copyrightEntity}. All rights reserved.
+          </p>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <Link to="/privacy" className="transition-colors hover:text-white">
               Privacy Policy

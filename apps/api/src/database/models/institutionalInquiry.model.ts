@@ -7,6 +7,7 @@ export interface InstitutionalInquiryDocument {
   seatCount: number;
   notes: string;
   status: "new" | "contacted" | "closed";
+  adminNotes: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -26,6 +27,7 @@ const institutionalInquirySchema = new Schema<InstitutionalInquiryDocument>(
       required: true,
       default: "new",
     },
+    adminNotes: { type: String, trim: true, maxlength: 1000, default: "" },
   },
   {
     collection: "institutionalInquiries",

@@ -280,7 +280,7 @@ export function AppRoutes() {
           <Route
             path="/owner"
             element={
-              <ProtectedRoute requireAdmin>
+              <ProtectedRoute requireOwner>
                 <OwnerControlCenterPage />
               </ProtectedRoute>
             }
@@ -288,7 +288,7 @@ export function AppRoutes() {
           <Route
             path="/owner/courses/new"
             element={
-              <ProtectedRoute requireAdmin>
+              <ProtectedRoute requireOwner>
                 <CourseEditorPage mode="owner" />
               </ProtectedRoute>
             }
@@ -296,7 +296,7 @@ export function AppRoutes() {
           <Route
             path="/owner/courses/:courseId/edit"
             element={
-              <ProtectedRoute requireAdmin>
+              <ProtectedRoute requireOwner>
                 <CourseEditorPage mode="owner" />
               </ProtectedRoute>
             }

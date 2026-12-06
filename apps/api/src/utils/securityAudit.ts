@@ -84,6 +84,7 @@ export async function queryAuditLogs(options: {
   action?: string;
   status?: AuditEventStatus;
   targetType?: string;
+  actorOrTargetUserId?: string;
   page?: number;
   limit?: number;
 }): Promise<{
@@ -105,6 +106,13 @@ export async function queryAuditLogs(options: {
     }
     if (options.status) filter.status = options.status;
     if (options.targetType) filter.targetType = options.targetType;
+    if (options.actorOrTargetUserId) {
+      const ors: Array<Record<string, unknown>> = [{ targetId: options.actorOrTargetUserId }];
+      if (mongoose.Types.ObjectId.isValid(options.actorOrTargetUserId)) {
+        ors.push({ actorId: new mongoose.Types.ObjectId(options.actorOrTargetUserId) });
+      }
+      filter.$or = ors;
+    }
 
     const [docs, total] = await Promise.all([
       AuditLogModel.find(filter)
@@ -142,6 +150,13 @@ export async function queryAuditLogs(options: {
     }
     if (options.status && item.status !== options.status) return false;
     if (options.targetType && item.targetType !== options.targetType) return false;
+    if (
+      options.actorOrTargetUserId &&
+      item.actorId !== options.actorOrTargetUserId &&
+      item.targetId !== options.actorOrTargetUserId
+    ) {
+      return false;
+    }
     return true;
   });
 

@@ -514,5 +514,142 @@ describe("M9-M10 Owner Control Center, RBAC, MFA, Mandatory Progress, PDF Certif
     });
     expect(regDisabled.status).toBe(403);
     expect(regDisabled.body.error.code).toBe("REGISTRATION_DISABLED");
+
+    // Public /contact remains reachable even while maintenanceMode is active
+    const contactDuringMaint = await request(harness.app).post("/api/v1/contact").send({
+      fullName: "Maint Contact",
+      email: "helpme@skillsphere.test",
+      category: "general",
+      message: "Checking if support remains reachable during maintenance.",
+    });
+    expect(contactDuringMaint.status).toBe(201);
+  });
+
+  it("supports session/enrollment governance, course restore, notifications broadcast, and admin RBAC isolation", async () => {
+    const harness = setupHarness();
+    const owner = await createAccount(harness, {
+      fullName: "Platform Owner",
+      email: "owner@skillsphere.test",
+      adminRole: "owner",
+    });
+    const admin = await createAccount(harness, {
+      fullName: "Secondary Admin",
+      email: "secadmin@skillsphere.test",
+      adminRole: "admin",
+    });
+    const learner = await createAccount(harness, {
+      fullName: "Gov Student",
+      email: "govstudent@skillsphere.test",
+      adminRole: "none",
+    });
+
+    // Owner broadcasts platform notification to students; regular admin is blocked (403)
+    const adminBroadcast = await request(harness.app)
+      .post("/api/v1/owner/notifications/broadcast")
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({
+        target: "students",
+        title: "Blocked",
+        body: "Regular admin cannot broadcast owner notices.",
+      });
+    expect(adminBroadcast.status).toBe(403);
+
+    const ownerBroadcast = await request(harness.app)
+      .post("/api/v1/owner/notifications/broadcast")
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({
+        target: "students",
+        title: "Welcome Cohort",
+        body: "New live classes and study paths are now open.",
+        link: "/courses",
+      });
+    expect(ownerBroadcast.status).toBe(201);
+    expect(ownerBroadcast.body.data.broadcast.recipientsCount).toBeGreaterThanOrEqual(1);
+
+    const recentBroadcasts = await request(harness.app)
+      .get("/api/v1/owner/notifications/recent")
+      .set("Authorization", `Bearer ${owner.token}`);
+    expect(recentBroadcasts.status).toBe(200);
+    expect(recentBroadcasts.body.data.broadcasts.length).toBeGreaterThanOrEqual(1);
+
+    // Owner inspects learner sessions and revokes individual + all active sessions immediately
+    const detailRes = await request(harness.app)
+      .get(`/api/v1/owner/users/${learner.userId}`)
+      .set("Authorization", `Bearer ${owner.token}`);
+    expect(detailRes.status).toBe(200);
+    const beforeCount = detailRes.body.data.sessions.length as number;
+    expect(beforeCount).toBeGreaterThanOrEqual(1);
+    const sid = detailRes.body.data.sessions[0].id as string;
+
+    const adminRevokeSession = await request(harness.app)
+      .delete(`/api/v1/owner/users/${learner.userId}/sessions/${sid}`)
+      .set("Authorization", `Bearer ${admin.token}`);
+    expect(adminRevokeSession.status).toBe(403);
+
+    const revokeRes = await request(harness.app)
+      .delete(`/api/v1/owner/users/${learner.userId}/sessions/${sid}`)
+      .set("Authorization", `Bearer ${owner.token}`);
+    expect(revokeRes.status).toBe(200);
+    expect(revokeRes.body.data.sessions).toHaveLength(beforeCount - 1);
+
+    const logoutAllRes = await request(harness.app)
+      .post(`/api/v1/owner/users/${learner.userId}/logout-all`)
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({});
+    expect(logoutAllRes.status).toBe(200);
+    expect(logoutAllRes.body.data.sessions).toHaveLength(0);
+
+    const learnerAfterRevoke = await request(harness.app)
+      .get("/api/v1/auth/me")
+      .set("Authorization", `Bearer ${learner.token}`);
+    expect(learnerAfterRevoke.status).toBe(401);
+
+    // Owner archives and restores a course back to draft
+    const cat = await harness.courseRepository.createCategory({
+      name: "Governance Systems",
+      slug: "governance-systems",
+      description: "Platform governance",
+      icon: "Shield",
+      isActive: true,
+      displayOrder: 0,
+    });
+    const courseRes = await request(harness.app)
+      .post("/api/v1/owner/courses")
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({
+        title: "Cloud Governance Restore Course",
+        subtitle: "Archive and restore lifecycle test",
+        description: "Testing course archive and restore workflow cleanly.",
+        categoryId: cat.id,
+        level: "beginner",
+        language: "English",
+        pricing: { isFree: true, amount: 0, currency: "INR" },
+        certificateSettings: {
+          requireAllMandatoryLessons: true,
+          requireAllQuizzesPassed: true,
+          minimumQuizPassingPercent: 70,
+          requireFinalAssessment: false,
+          finalAssessmentLessonId: null,
+        },
+        learningOutcomes: ["Understand governance"],
+        prerequisites: [],
+        tags: ["Governance"],
+      });
+    expect(courseRes.status).toBe(201);
+    const cid = courseRes.body.data.course.id as string;
+
+    const archRes = await request(harness.app)
+      .post(`/api/v1/owner/courses/${cid}/archive`)
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({ notes: "Seasonal pause" });
+    expect(archRes.status).toBe(200);
+    expect(archRes.body.data.course.status).toBe("archived");
+
+    const restoreRes = await request(harness.app)
+      .post(`/api/v1/owner/courses/${cid}/restore`)
+      .set("Authorization", `Bearer ${owner.token}`)
+      .send({ notes: "Re-opening edits" });
+    expect(restoreRes.status).toBe(200);
+    expect(restoreRes.body.data.course.status).toBe("draft");
   });
 });

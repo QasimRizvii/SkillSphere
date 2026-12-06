@@ -2,6 +2,7 @@ import type { AiPlanTier } from "./ai.js";
 import type {
   AccountStatus,
   AdminRole,
+  AuthSessionDto,
   TeacherCapabilityStatus,
   UserCapabilities,
 } from "./auth.js";
@@ -28,6 +29,11 @@ export interface PlatformCmsFaqItemDto {
   answer: string;
 }
 
+export interface PlatformCmsNavLinkDto {
+  label: string;
+  to: string;
+}
+
 export interface PlatformCmsContentDto {
   heroEyebrow: string;
   heroTitle: string;
@@ -39,6 +45,14 @@ export interface PlatformCmsContentDto {
   pricingNote: string;
   footerTagline: string;
   faqItems: PlatformCmsFaqItemDto[];
+  aboutHeading?: string;
+  aboutMission?: string;
+  aboutHighlights?: string[];
+  contactHeading?: string;
+  contactIntro?: string;
+  supportHours?: string;
+  navbarLinks?: PlatformCmsNavLinkDto[];
+  footerLinks?: PlatformCmsNavLinkDto[];
 }
 
 export interface PlatformCmsStateDto {
@@ -52,6 +66,10 @@ export interface PlatformSettingsDto {
   siteName: string;
   tagline: string;
   supportEmail: string;
+  supportPhone?: string;
+  supportAddress?: string;
+  copyrightEntity?: string;
+  logoUrl?: string | null;
   maintenanceMode: boolean;
   maintenanceMessage: string;
   allowRegistration: boolean;
@@ -124,6 +142,7 @@ export interface OwnerUserDetailDto {
     revocationReason: string | null;
     issuedAt: string;
   }>;
+  sessions?: AuthSessionDto[];
   recentAuditActivity: OwnerAuditLogDto[];
 }
 
@@ -150,6 +169,8 @@ export interface OwnerOverviewDto {
     suspended: number;
     admins: number;
     owners: number;
+    activeAccounts?: number;
+    activeLast30Days?: number;
   };
   courses: {
     total: number;
@@ -171,6 +192,7 @@ export interface OwnerOverviewDto {
     proSubscriptions: number;
     freeSubscriptions: number;
     succeededRevenueByCurrency: Record<string, number>;
+    liveSucceededRevenueByCurrency?: Record<string, number>;
     pendingRevenueByCurrency: Record<string, number>;
     refundedRevenueByCurrency: Record<string, number>;
     sandboxPaymentsCount: number;
@@ -184,9 +206,39 @@ export interface OwnerOverviewDto {
     openContactSubmissions: number;
     newInstitutionalInquiries: number;
   };
+  activity?: {
+    recentRegistrations: Array<{
+      id: string;
+      fullName: string;
+      email: string;
+      roleLabel: string;
+      createdAt: string;
+    }>;
+    recentEnrollments: Array<{
+      id: string;
+      userName: string;
+      userEmail: string;
+      courseTitle: string;
+      status: "active" | "completed" | "revoked";
+      enrolledAt: string;
+    }>;
+  };
   security: {
     failedLogins24h: number;
     unauthorizedAttempts24h: number;
     recentAuditLogs: OwnerAuditLogDto[];
   };
+}
+
+export type NotificationBroadcastTarget = "all" | "students" | "teachers" | "user";
+
+export interface OwnerBroadcastNotificationSummaryDto {
+  id: string;
+  title: string;
+  body: string;
+  target: NotificationBroadcastTarget;
+  recipientsCount: number;
+  link: string;
+  createdByEmail: string | null;
+  createdAt: string;
 }
