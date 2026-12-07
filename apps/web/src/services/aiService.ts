@@ -132,11 +132,11 @@ export async function generateTeacherQuizDraft(
   return response.data.data.draft;
 }
 
-export async function generateOwnerQuizDraft(
+export async function generateAdminQuizDraft(
   input: GenerateQuizDraftInput,
 ): Promise<AiGeneratedQuizDraftDto> {
   const response = await apiClient.post<AiGeneratedQuizDraftApiResponse>(
-    "/owner/ai/generate-quiz",
+    "/admin/ai/generate-quiz",
     input,
     { timeout: AI_REQUEST_TIMEOUT_MS },
   );

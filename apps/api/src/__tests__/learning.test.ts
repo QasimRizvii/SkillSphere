@@ -56,7 +56,7 @@ async function createAccount(
     user.teacherStatus = "approved";
   }
   if (opts.isAdmin) {
-    user.adminRole = "admin";
+    user.adminRole = "super_admin";
   }
 
   const login = await request(harness.app).post("/api/v1/auth/login").send({

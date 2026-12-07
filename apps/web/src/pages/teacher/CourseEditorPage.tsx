@@ -46,17 +46,17 @@ import {
   uploadTeacherThumbnail,
 } from "@/services/courseService";
 import {
-  createOwnerCourse,
-  getOwnerAssessment,
-  getOwnerCourseDetail,
-  publishOwnerCourse,
-  updateOwnerCourse,
-  updateOwnerCurriculum,
-  uploadOwnerLessonMedia,
-  uploadOwnerThumbnail,
-  upsertOwnerAssessment,
-} from "@/services/ownerService";
-import { generateOwnerQuizDraft, generateTeacherQuizDraft } from "@/services/aiService";
+  createAdminCourse,
+  getAdminAssessment,
+  getAdminStudioCourseDetail,
+  publishAdminCourse,
+  updateAdminCourse,
+  updateAdminCurriculum,
+  uploadAdminLessonMedia,
+  uploadAdminThumbnail,
+  upsertAdminAssessment,
+} from "@/services/adminService";
+import { generateAdminQuizDraft, generateTeacherQuizDraft } from "@/services/aiService";
 import { getTeacherAssessment, upsertTeacherAssessment } from "@/services/learningService";
 
 type EditorTab = "basic" | "pricing" | "thumbnail" | "curriculum";
@@ -86,8 +86,8 @@ function splitCommaOrLines(raw: string): string[] {
     .filter(Boolean);
 }
 
-export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "owner" } = {}) {
-  const isOwnerMode = mode === "owner";
+export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "admin" } = {}) {
+  const isAdminMode = mode === "admin";
   const { courseId } = useParams<{ courseId: string }>();
   const navigate = useNavigate();
 
@@ -183,8 +183,8 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
       },
     ]);
     try {
-      const existing = isOwnerMode
-        ? await getOwnerAssessment(course.id, lessonId)
+      const existing = isAdminMode
+        ? await getAdminAssessment(course.id, lessonId)
         : await getTeacherAssessment(course.id, lessonId);
       setQuizTitle(existing.title);
       setQuizPassingScore(String(existing.passingScorePercent));
@@ -232,8 +232,8 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
 
     setIsSaving(true);
     try {
-      if (isOwnerMode) {
-        await upsertOwnerAssessment(course.id, quizLessonId, parsed.data);
+      if (isAdminMode) {
+        await upsertAdminAssessment(course.id, quizLessonId, parsed.data);
       } else {
         await upsertTeacherAssessment(course.id, quizLessonId, parsed.data);
       }
@@ -260,8 +260,8 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
         questionCount: Math.max(1, Math.min(10, Number(aiQuizCount) || 5)),
         difficulty: aiQuizDifficulty,
       };
-      const draft = isOwnerMode
-        ? await generateOwnerQuizDraft(payload)
+      const draft = isAdminMode
+        ? await generateAdminQuizDraft(payload)
         : await generateTeacherQuizDraft(payload);
       setQuizTitle(draft.title);
       setQuizPassingScore(String(draft.passingScorePercent));
@@ -340,8 +340,8 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
     Promise.all([
       categoriesLoadedRef.current ? Promise.resolve(null) : listPublicCategories(),
       shouldFetchCourse && courseId
-        ? isOwnerMode
-          ? getOwnerCourseDetail(courseId)
+        ? isAdminMode
+          ? getAdminStudioCourseDetail(courseId)
           : getTeacherCourseDetail(courseId)
         : Promise.resolve(null),
     ])
@@ -368,11 +368,11 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
     return () => {
       active = false;
     };
-  }, [course, courseId, hydrateCourse, isOwnerMode]);
+  }, [course, courseId, hydrateCourse, isAdminMode]);
 
   const isEditable =
     !course ||
-    (isOwnerMode
+    (isAdminMode
       ? course.status !== "archived"
       : course.status === "draft" || course.status === "rejected");
 
@@ -412,18 +412,18 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
     setIsSaving(true);
     try {
       if (!course) {
-        const created = isOwnerMode
-          ? await createOwnerCourse(parsed.data)
+        const created = isAdminMode
+          ? await createAdminCourse(parsed.data)
           : await createTeacherCourse(parsed.data);
         hydrateCourse(created);
         setNotice("Course draft created! You can now build your curriculum and upload a cover.");
         navigate(
-          isOwnerMode ? `/owner/courses/${created.id}/edit` : `/teacher/courses/${created.id}/edit`,
+          isAdminMode ? `/admin/courses/${created.id}/edit` : `/teacher/courses/${created.id}/edit`,
           { replace: true },
         );
       } else {
-        const updated = isOwnerMode
-          ? await updateOwnerCourse(course.id, parsed.data)
+        const updated = isAdminMode
+          ? await updateAdminCourse(course.id, parsed.data)
           : await updateTeacherCourse(course.id, parsed.data);
         hydrateCourse(updated);
         setNotice("Course metadata & pricing saved.");
@@ -471,8 +471,8 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
 
     setIsSaving(true);
     try {
-      const updated = isOwnerMode
-        ? await updateOwnerCurriculum(course.id, parsed.data)
+      const updated = isAdminMode
+        ? await updateAdminCurriculum(course.id, parsed.data)
         : await updateTeacherCurriculum(course.id, parsed.data);
       hydrateCourse(updated);
       setNotice("Curriculum saved cleanly.");
@@ -496,8 +496,8 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
     setError(null);
     setIsSaving(true);
     try {
-      const updated = isOwnerMode
-        ? await uploadOwnerThumbnail(course.id, selectedThumbnail)
+      const updated = isAdminMode
+        ? await uploadAdminThumbnail(course.id, selectedThumbnail)
         : await uploadTeacherThumbnail(course.id, selectedThumbnail);
       hydrateCourse(updated);
       setSelectedThumbnail(null);
@@ -518,8 +518,8 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
     setError(null);
     setMediaUploadBusyId(lessonId);
     try {
-      const updated = isOwnerMode
-        ? await uploadOwnerLessonMedia(course.id, lessonId, file)
+      const updated = isAdminMode
+        ? await uploadAdminLessonMedia(course.id, lessonId, file)
         : await uploadTeacherLessonMedia(course.id, lessonId, file);
       hydrateCourse(updated);
       setNotice("Lesson media uploaded and ready for student playback.");
@@ -536,8 +536,8 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
     setError(null);
     setIsSaving(true);
     try {
-      if (isOwnerMode) {
-        const published = await publishOwnerCourse(course.id);
+      if (isAdminMode) {
+        const published = await publishAdminCourse(course.id);
         hydrateCourse(published);
         setNotice("Course published immediately and is now live in the catalog.");
       } else {
@@ -577,10 +577,10 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
       <Container className="max-w-5xl">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <SectionHeading
-            eyebrow={isOwnerMode ? "Owner Course Studio" : "Course Studio"}
+            eyebrow={isAdminMode ? "Admin Course Studio" : "Course Studio"}
             title={course ? course.title : "Create New Course Draft"}
             description={
-              isOwnerMode
+              isAdminMode
                 ? "Create or edit SkillSphere courses directly, attach videos/resources, configure completion rules, and publish immediately."
                 : "Configure course details, pricing, cover artwork, and structured sections before moderation review."
             }
@@ -588,11 +588,11 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
           <div className="flex items-center gap-2">
             {course ? <Badge tone="blue">{course.status.replace("_", " ")}</Badge> : null}
             <LinkButton
-              to={isOwnerMode ? "/owner" : "/teacher/dashboard"}
+              to={isAdminMode ? "/admin?section=courses" : "/teacher/dashboard"}
               variant="outline"
               size="sm"
             >
-              {isOwnerMode ? "Back to Control Center" : "Back to Studio"}
+              {isAdminMode ? "Back to Admin Panel" : "Back to Studio"}
             </LinkButton>
           </div>
         </div>
@@ -1329,8 +1329,8 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
             {course && isEditable ? (
               <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-surface-card p-4">
                 <p className="text-xs text-text-secondary">
-                  {isOwnerMode
-                    ? "Ready to go live? Owner Studio courses publish directly without moderation delay."
+                  {isAdminMode
+                    ? "Ready to go live? Admin Studio courses publish directly without moderation delay."
                     : "Ready for publication review? Ensure metadata, pricing, and at least 1 section with 1 lesson are saved first."}
                 </p>
                 <Button
@@ -1340,7 +1340,7 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "own
                   onClick={() => void handleSubmitForReview()}
                 >
                   <Send className="h-4 w-4" aria-hidden="true" />
-                  {isOwnerMode ? "Publish Course Immediately" : "Submit Course for Review"}
+                  {isAdminMode ? "Publish Course Immediately" : "Submit Course for Review"}
                 </Button>
               </div>
             ) : null}

@@ -13,7 +13,7 @@ export const FAQ_ITEMS: FaqItem[] = [
     category: "General",
     question: "Which SkillSphere features are active right now vs. sandbox mode?",
     answer:
-      "Account registration, email verification, teacher onboarding & admin approval, course authoring & moderation, free enrollment, course player progress, graded quizzes, public certificate verification, AI Hub (with external LLM or built-in deterministic fallback), live classes, and real-time messaging are all implemented. Payment checkout operates in safe Sandbox Mode with HMAC-signed verification and zero live money charges until platform owner activation.",
+      "Account registration, email verification, teacher onboarding & admin approval, course authoring & moderation, free enrollment, course player progress, graded quizzes, public certificate verification, AI Hub (with external LLM or built-in deterministic fallback), live classes, and real-time messaging are all implemented. Payment checkout operates in safe Sandbox Mode with HMAC-signed verification and zero live money charges until platform administrator activation.",
   },
   {
     id: "faq-3",

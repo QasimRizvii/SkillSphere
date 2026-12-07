@@ -1,9 +1,38 @@
 import type { AiPlanTier } from "./ai.js";
 
 export type AccountCapability = "learner" | "teacher";
-export type AdminRole = "none" | "admin" | "owner" | "super_admin";
+export type AdminRole = "none" | "admin" | "super_admin";
 export type SupportedUiLanguage = "en" | "hi" | "es";
 export type ThemePreference = "system" | "light" | "dark";
+
+export type AdminPermission =
+  | "analytics:read"
+  | "website:manage"
+  | "courses:manage"
+  | "students:manage"
+  | "teachers:manage"
+  | "features:manage"
+  | "ai:manage"
+  | "finance:manage"
+  | "marketing:manage"
+  | "settings:manage"
+  | "security:manage"
+  | "system:manage";
+
+export const ALL_ADMIN_PERMISSIONS: readonly AdminPermission[] = [
+  "analytics:read",
+  "website:manage",
+  "courses:manage",
+  "students:manage",
+  "teachers:manage",
+  "features:manage",
+  "ai:manage",
+  "finance:manage",
+  "marketing:manage",
+  "settings:manage",
+  "security:manage",
+  "system:manage",
+] as const;
 
 export interface UserNotificationPreferences {
   emailAnnouncements: boolean;
@@ -11,12 +40,70 @@ export interface UserNotificationPreferences {
   securityAlerts: boolean;
 }
 
-export function isOwnerAdminRole(role: AdminRole | undefined | null): boolean {
-  return role === "owner" || role === "super_admin";
+/**
+ * Normalizes legacy role values (for example migrating historical "owner" rows to "super_admin").
+ */
+export function normalizeAdminRole(role: string | undefined | null): AdminRole {
+  if (role === "super_admin" || role === "owner") {
+    return "super_admin";
+  }
+  if (role === "admin") {
+    return "admin";
+  }
+  return "none";
 }
 
-export function isPrivilegedAdminRole(role: AdminRole | undefined | null): boolean {
-  return role === "admin" || role === "owner" || role === "super_admin";
+export function isSuperAdminRole(role: AdminRole | string | undefined | null): boolean {
+  return normalizeAdminRole(role) === "super_admin";
+}
+
+export function isPrivilegedAdminRole(role: AdminRole | string | undefined | null): boolean {
+  const normalized = normalizeAdminRole(role);
+  return normalized === "admin" || normalized === "super_admin";
+}
+
+export function resolveAdminPermissions(
+  role: AdminRole | string | undefined | null,
+  explicitPermissions?: readonly string[] | null,
+): AdminPermission[] {
+  const normalized = normalizeAdminRole(role);
+  if (normalized === "super_admin") {
+    return [...ALL_ADMIN_PERMISSIONS];
+  }
+  if (normalized !== "admin" || !Array.isArray(explicitPermissions)) {
+    return [];
+  }
+  const validSet = new Set<string>(ALL_ADMIN_PERMISSIONS);
+  const resolved: AdminPermission[] = [];
+  for (const item of explicitPermissions) {
+    if (validSet.has(item) && !resolved.includes(item as AdminPermission)) {
+      resolved.push(item as AdminPermission);
+    }
+  }
+  return resolved;
+}
+
+export function hasAdminPermission(
+  user:
+    | {
+        adminRole?: AdminRole | string | null;
+        adminPermissions?: readonly string[] | null;
+      }
+    | undefined
+    | null,
+  permission: AdminPermission,
+): boolean {
+  if (!user) {
+    return false;
+  }
+  const normalized = normalizeAdminRole(user.adminRole);
+  if (normalized === "super_admin") {
+    return true;
+  }
+  if (normalized !== "admin") {
+    return false;
+  }
+  return Array.isArray(user.adminPermissions) && user.adminPermissions.includes(permission);
 }
 export type TeacherCapabilityStatus =
   "none" | "pending" | "changes_requested" | "approved" | "rejected";
@@ -37,7 +124,9 @@ export interface PublicUserDto {
   capabilities: UserCapabilities;
   teacherStatus: TeacherCapabilityStatus;
   adminRole: AdminRole;
+  adminPermissions?: AdminPermission[];
   subscriptionTier?: AiPlanTier;
+  customDailyAiLimit?: number | null;
   isEmailVerified: boolean;
   status: AccountStatus;
   headline: string;

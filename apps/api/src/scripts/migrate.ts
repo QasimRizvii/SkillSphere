@@ -1,7 +1,10 @@
+import { ALL_ADMIN_PERMISSIONS } from "@skillsphere/shared-types";
 import mongoose from "mongoose";
 import {
   CourseModel,
+  DEFAULT_FEATURE_FLAGS,
   DEFAULT_PLATFORM_CMS_CONTENT,
+  FeatureFlagModel,
   PlatformContentModel,
   PlatformSettingsModel,
   UserModel,
@@ -10,7 +13,9 @@ import { connectToDatabase, disconnectFromDatabase } from "../database/mongo.js"
 
 export async function runDatabaseMigrations(): Promise<{
   usersBackfilled: number;
+  legacyOwnersMigrated: number;
   coursesBackfilled: number;
+  featureFlagsSeeded: number;
   indexesSynced: number;
 }> {
   const userRes = await UserModel.updateMany(
@@ -64,12 +69,46 @@ export async function runDatabaseMigrations(): Promise<{
     { upsert: true },
   );
 
+  const legacyOwnerRes = await UserModel.updateMany(
+    { adminRole: "owner" },
+    {
+      $set: {
+        adminRole: "super_admin",
+        adminPermissions: [...ALL_ADMIN_PERMISSIONS],
+      },
+    },
+  );
+
+  await UserModel.updateMany(
+    {
+      adminRole: "super_admin",
+      $or: [{ adminPermissions: { $exists: false } }, { adminPermissions: { $size: 0 } }],
+    },
+    {
+      $set: {
+        adminPermissions: [...ALL_ADMIN_PERMISSIONS],
+      },
+    },
+  );
+
+  let featureFlagsSeeded = 0;
+  for (const flag of DEFAULT_FEATURE_FLAGS) {
+    const upserted = await FeatureFlagModel.updateOne(
+      { key: flag.key },
+      { $setOnInsert: flag },
+      { upsert: true },
+    );
+    featureFlagsSeeded += upserted.upsertedCount ?? 0;
+  }
+
   const models = Object.values(mongoose.models);
   await Promise.all(models.map((m) => m.syncIndexes()));
 
   return {
     usersBackfilled: userRes.modifiedCount ?? 0,
+    legacyOwnersMigrated: legacyOwnerRes.modifiedCount ?? 0,
     coursesBackfilled: courseCertRes.modifiedCount ?? 0,
+    featureFlagsSeeded,
     indexesSynced: models.length,
   };
 }

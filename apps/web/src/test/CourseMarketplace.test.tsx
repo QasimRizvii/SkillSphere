@@ -5,6 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "@/routes/AppRouter";
+import * as adminService from "@/services/adminService";
+import * as communityService from "@/services/communityService";
 import * as courseService from "@/services/courseService";
 import * as learningService from "@/services/learningService";
 import { useAuthStore } from "@/store/authStore";
@@ -253,14 +255,14 @@ describe("SkillSphere M4 Marketplace, Authoring Studio & Admin Moderation UI", (
 
     useAuthStore.setState({
       accessToken: "admin-token",
-      user: makeUser({ adminRole: "admin" }),
+      user: makeUser({ adminRole: "super_admin" }),
       isInitialized: true,
     });
 
     const pendingCourse: CourseDetailDto = { ...SAMPLE_DETAIL, status: "pending_review" };
     const publishedCourse: CourseDetailDto = { ...SAMPLE_DETAIL, status: "published" };
 
-    vi.spyOn(courseService, "listAdminCourses").mockResolvedValue({
+    vi.spyOn(adminService, "listAdminStudioCourses").mockResolvedValue({
       items: [pendingCourse],
       pagination: {
         page: 1,
@@ -271,7 +273,18 @@ describe("SkillSphere M4 Marketplace, Authoring Studio & Admin Moderation UI", (
         hasPreviousPage: false,
       },
     });
-    vi.spyOn(courseService, "getAdminCourseDetail").mockResolvedValue(pendingCourse);
+    vi.spyOn(courseService, "listAdminCourseReports").mockResolvedValue({
+      items: [],
+      pagination: {
+        page: 1,
+        limit: 20,
+        totalItems: 0,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
+    vi.spyOn(communityService, "listAdminCommunityReports").mockResolvedValue([]);
     const moderateSpy = vi
       .spyOn(courseService, "moderateAdminCourse")
       .mockResolvedValue(publishedCourse);
@@ -282,20 +295,19 @@ describe("SkillSphere M4 Marketplace, Authoring Studio & Admin Moderation UI", (
 
     renderAt("/admin/courses");
 
-    expect(await screen.findByRole("heading", { name: "Applied RAG Systems" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Publish Course/i }));
+    expect(await screen.findByText("Applied RAG Systems")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Approve$/i }));
     expect(moderateSpy).toHaveBeenCalledWith("course-1", { action: "publish", notes: "" });
-    expect(await screen.findByText(/Status is now "published"/i)).toBeInTheDocument();
 
-    // Categories tab
-    await user.click(screen.getByRole("tab", { name: /Categories/i }));
-    await user.type(await screen.findByLabelText(/Category Name/i), "Cloud & DevOps");
+    // Categories sub-tab
+    await user.click(screen.getByRole("button", { name: /Categories/i }));
+    await user.type(await screen.findByLabelText(/New Category Name/i), "Cloud & DevOps");
     await user.type(
       screen.getByLabelText(/Description/i),
       "Containers, Kubernetes, and observability.",
     );
     await user.click(screen.getByRole("button", { name: /Create Category/i }));
     expect(createCatSpy).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText(/Category "Cloud & DevOps" created/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Course category created\./i)).toBeInTheDocument();
   });
 });

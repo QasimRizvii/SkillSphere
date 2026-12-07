@@ -1,3 +1,4 @@
+import { ALL_ADMIN_PERMISSIONS } from "@skillsphere/shared-types";
 import http from "node:http";
 import express from "express";
 import { createAppWithRealtime } from "./app.js";
@@ -56,7 +57,8 @@ async function startE2EServer(): Promise<void> {
   await authRepository.markEmailVerified(adminCreated.id, new Date());
   const storedAdmin = authRepository.users.get(adminCreated.id);
   if (storedAdmin) {
-    storedAdmin.adminRole = "admin";
+    storedAdmin.adminRole = "super_admin";
+    storedAdmin.adminPermissions = [...ALL_ADMIN_PERMISSIONS];
   }
 
   await courseRepository.createCategory({

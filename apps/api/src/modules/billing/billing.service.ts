@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type {
   BillingPlanConfigDto,
   CheckoutOrderPayloadDto,
+  CouponDto,
   CourseCurrency,
   InstitutionalInquiryDto,
   InvoiceDto,
@@ -42,6 +43,11 @@ function generateInvoiceNumber(): string {
 
 export class BillingService {
   private notifications?: NotificationDispatcher;
+  private couponProvider?: {
+    findActiveCouponByCode: (code: string) => Promise<CouponDto | null>;
+    incrementCouponUsage: (code: string) => Promise<void>;
+  };
+  private teacherCommissionProvider?: (teacherUserId: string) => Promise<number | null>;
 
   constructor(
     private readonly billingRepository: IBillingRepository,
@@ -53,6 +59,19 @@ export class BillingService {
 
   public setNotifications(notifications: NotificationDispatcher): void {
     this.notifications = notifications;
+  }
+
+  public setCouponProvider(provider: {
+    findActiveCouponByCode: (code: string) => Promise<CouponDto | null>;
+    incrementCouponUsage: (code: string) => Promise<void>;
+  }): void {
+    this.couponProvider = provider;
+  }
+
+  public setTeacherCommissionProvider(
+    provider: (teacherUserId: string) => Promise<number | null>,
+  ): void {
+    this.teacherCommissionProvider = provider;
   }
 
   private buildPlansDto(settings: StoredBillingSettingsRecord): BillingPlanConfigDto {
@@ -144,7 +163,7 @@ export class BillingService {
       type: "billing",
       title: `Institutional inquiry: ${created.organizationName}`,
       body: `${created.contactName} (${created.seatCount} seats) requested enterprise onboarding.`,
-      link: "/owner",
+      link: "/admin",
     });
     return created;
   }
@@ -161,10 +180,14 @@ export class BillingService {
     let courseId: string | null = null;
     let planCode: "pro_monthly" | "pro_annual" | null = null;
     let teacherId: string | null = null;
+    let baseAmount = 0;
+    let discountAmount = 0;
+    let appliedCouponCode: string | null = null;
     let grossAmount = 0;
     let platformFeeAmount = 0;
     let teacherNetAmount = 0;
     let currency: CourseCurrency = input.currency;
+    let commissionPercent = settings.platformCommissionPercent;
 
     if (input.itemType === "course") {
       const course = await this.courseRepository.findCourseBySlugOrId(input.courseId!);
@@ -187,19 +210,67 @@ export class BillingService {
       itemType = "course_purchase";
       courseId = course.id;
       teacherId = course.teacherId;
-      // Zero-trust: always charge authoritative server catalog price & currency
-      grossAmount = roundCurrency(course.pricing.amount);
       currency = course.pricing.currency;
-      platformFeeAmount = roundCurrency((grossAmount * settings.platformCommissionPercent) / 100);
-      teacherNetAmount = roundCurrency(grossAmount - platformFeeAmount);
+      const discountPercent = course.pricing.discountPercent ?? 0;
+      baseAmount = roundCurrency(course.pricing.amount * (1 - discountPercent / 100));
+      if (this.teacherCommissionProvider) {
+        const customPercent = await this.teacherCommissionProvider(course.teacherId);
+        if (customPercent !== null) {
+          commissionPercent = customPercent;
+        }
+      }
     } else {
       itemType = "subscription";
       planCode = input.planCode!;
       if (currency === "INR") {
-        grossAmount = planCode === "pro_annual" ? settings.proAnnualInr : settings.proMonthlyInr;
+        baseAmount = planCode === "pro_annual" ? settings.proAnnualInr : settings.proMonthlyInr;
       } else {
-        grossAmount = planCode === "pro_annual" ? settings.proAnnualUsd : settings.proMonthlyUsd;
+        baseAmount = planCode === "pro_annual" ? settings.proAnnualUsd : settings.proMonthlyUsd;
       }
+    }
+
+    if (input.couponCode && this.couponProvider) {
+      const coupon = await this.couponProvider.findActiveCouponByCode(input.couponCode);
+      if (!coupon) {
+        throw new AppError("Coupon code is invalid or expired", 400, "INVALID_COUPON");
+      }
+      if (coupon.applicableTo !== "all") {
+        const expectedScope = itemType === "course_purchase" ? "course" : "subscription";
+        if (coupon.applicableTo !== expectedScope) {
+          throw new AppError(
+            `Coupon ${coupon.code} does not apply to ${expectedScope} purchases`,
+            400,
+            "COUPON_SCOPE_MISMATCH",
+          );
+        }
+      }
+      if (coupon.currency !== "ALL" && coupon.currency !== currency) {
+        throw new AppError(
+          `Coupon ${coupon.code} is only valid for ${coupon.currency} orders`,
+          400,
+          "COUPON_CURRENCY_MISMATCH",
+        );
+      }
+      if (baseAmount < coupon.minOrderAmount) {
+        throw new AppError(
+          `Order must be at least ${coupon.minOrderAmount} ${currency} to apply ${coupon.code}`,
+          400,
+          "COUPON_MIN_AMOUNT",
+        );
+      }
+      const computedDiscount =
+        coupon.discountType === "percent"
+          ? roundCurrency((baseAmount * coupon.discountValue) / 100)
+          : roundCurrency(coupon.discountValue);
+      discountAmount = Math.min(roundCurrency(Math.max(0, baseAmount - 1)), computedDiscount);
+      appliedCouponCode = coupon.code;
+    }
+
+    grossAmount = Math.max(1, roundCurrency(baseAmount - discountAmount));
+    if (itemType === "course_purchase") {
+      platformFeeAmount = roundCurrency((grossAmount * commissionPercent) / 100);
+      teacherNetAmount = roundCurrency(grossAmount - platformFeeAmount);
+    } else {
       platformFeeAmount = grossAmount;
       teacherNetAmount = 0;
     }
@@ -220,6 +291,8 @@ export class BillingService {
       planCode,
       teacherId,
       grossAmount,
+      discountAmount,
+      couponCode: appliedCouponCode,
       platformFeeAmount,
       teacherNetAmount,
       currency,
@@ -290,6 +363,9 @@ export class BillingService {
     }
 
     if (!wasAlreadyPaid) {
+      if (updated.couponCode && this.couponProvider) {
+        await this.couponProvider.incrementCouponUsage(updated.couponCode);
+      }
       await this.courseRepository.createAuditLog({
         actorId: updated.userId,
         action: `payment.captured.${updated.itemType}`,

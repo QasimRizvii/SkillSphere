@@ -11,7 +11,7 @@ import { Input, Select, Textarea } from "@/components/ui/FormControls";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { BRAND } from "@/constants/brand";
 import { ApiClientError } from "@/services/apiClient";
-import { submitContactForm } from "@/services/ownerService";
+import { submitContactForm } from "@/services/adminService";
 import { usePlatformStore } from "@/store/platformStore";
 
 const contactSchema = z.object({

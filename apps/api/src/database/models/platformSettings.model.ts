@@ -1,3 +1,8 @@
+import type {
+  CourseCurrency,
+  SupportedUiLanguage,
+  ThemePreference,
+} from "@skillsphere/shared-types";
 import mongoose, { type HydratedDocument, type Model, Schema } from "mongoose";
 
 export interface PlatformSettingsDocument {
@@ -9,6 +14,12 @@ export interface PlatformSettingsDocument {
   supportAddress: string;
   copyrightEntity: string;
   logoUrl: string | null;
+  faviconUrl: string | null;
+  defaultTheme: ThemePreference;
+  accentColor: string;
+  defaultCurrency: CourseCurrency;
+  defaultTimezone: string;
+  supportedLanguages: SupportedUiLanguage[];
   maintenanceMode: boolean;
   maintenanceMessage: string;
   allowRegistration: boolean;
@@ -36,6 +47,12 @@ const platformSettingsSchema = new Schema<PlatformSettingsDocument>(
     supportAddress: { type: String, default: "", maxlength: 240 },
     copyrightEntity: { type: String, default: "SkillSphere", maxlength: 120 },
     logoUrl: { type: String, default: null, maxlength: 500 },
+    faviconUrl: { type: String, default: null, maxlength: 500 },
+    defaultTheme: { type: String, enum: ["system", "light", "dark"], default: "system" },
+    accentColor: { type: String, default: "#7c3aed", maxlength: 16 },
+    defaultCurrency: { type: String, enum: ["INR", "USD"], default: "INR" },
+    defaultTimezone: { type: String, default: "UTC", maxlength: 80 },
+    supportedLanguages: { type: [String], default: ["en", "hi", "es"] },
     maintenanceMode: { type: Boolean, required: true, default: false },
     maintenanceMessage: {
       type: String,

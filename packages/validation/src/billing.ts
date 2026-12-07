@@ -6,6 +6,7 @@ export const createCheckoutOrderSchema = z
     courseId: z.string().trim().min(1).max(80).optional(),
     planCode: z.enum(["pro_monthly", "pro_annual"]).optional(),
     currency: z.enum(["INR", "USD"]).default("INR"),
+    couponCode: z.string().trim().min(2).max(40).optional(),
   })
   .strict()
   .refine(

@@ -1,4 +1,4 @@
-import type { AdminRole, UserCapabilities } from "@skillsphere/shared-types";
+import type { AdminPermission, AdminRole, UserCapabilities } from "@skillsphere/shared-types";
 import "express";
 
 export interface AuthRequestContext {
@@ -6,6 +6,7 @@ export interface AuthRequestContext {
   sessionId: string;
   capabilities: UserCapabilities;
   adminRole: AdminRole;
+  adminPermissions: AdminPermission[];
   isEmailVerified: boolean;
 }
 

@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "bootstrap:owner": "tsx src/scripts/bootstrapOwner.ts",
+    "bootstrap:admin": "tsx src/scripts/bootstrapAdmin.ts",
     "db:migrate": "tsx src/scripts/migrate.ts"
   },
   "dependencies": {

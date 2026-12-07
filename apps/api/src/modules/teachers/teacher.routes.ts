@@ -6,7 +6,7 @@ import {
 } from "@skillsphere/validation";
 import { Router, type RequestHandler, type Router as ExpressRouter } from "express";
 import multer from "multer";
-import { requireAdmin, requireCapability } from "../../middleware/auth.middleware.js";
+import { requireCapability, requirePermission } from "../../middleware/auth.middleware.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
 import { MAX_VERIFICATION_FILE_BYTES } from "../../utils/documentStorage.js";
 import type { TeacherController } from "./teacher.controller.js";
@@ -80,7 +80,7 @@ export function createAdminTeacherApplicationsRouter(options: {
   requireAuth: RequestHandler;
 }): ExpressRouter {
   const router: ExpressRouter = Router();
-  const guardAdmin = requireAdmin();
+  const guardAdmin = requirePermission("teachers:manage");
 
   router.get(
     "/",

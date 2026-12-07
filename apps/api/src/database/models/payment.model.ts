@@ -9,6 +9,8 @@ export interface PaymentDocument {
   planCode: "pro_monthly" | "pro_annual" | null;
   teacherId: Types.ObjectId | null;
   grossAmount: number;
+  discountAmount: number;
+  couponCode: string | null;
   platformFeeAmount: number;
   teacherNetAmount: number;
   currency: CourseCurrency;
@@ -43,6 +45,8 @@ const paymentSchema = new Schema<PaymentDocument>(
     },
     teacherId: { type: Schema.Types.ObjectId, ref: "User", default: null },
     grossAmount: { type: Number, required: true, min: 0 },
+    discountAmount: { type: Number, required: true, min: 0, default: 0 },
+    couponCode: { type: String, default: null, trim: true, uppercase: true, maxlength: 40 },
     platformFeeAmount: { type: Number, required: true, min: 0 },
     teacherNetAmount: { type: Number, required: true, min: 0 },
     currency: { type: String, enum: ["INR", "USD"], required: true, default: "INR" },

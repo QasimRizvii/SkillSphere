@@ -26,8 +26,8 @@ export const TEACHER_AI_ENDPOINTS = {
   generateQuiz: `${API_V1_PREFIX}/teacher/ai/generate-quiz`,
 } as const;
 
-export const OWNER_AI_ENDPOINTS = {
-  generateQuiz: `${API_V1_PREFIX}/owner/ai/generate-quiz`,
+export const ADMIN_AI_ENDPOINTS = {
+  generateQuiz: `${API_V1_PREFIX}/admin/ai/generate-quiz`,
 } as const;
 
 export type AiQuotaApiResponse = ApiResponse<{ quota: AiQuotaSummaryDto }>;

@@ -89,8 +89,10 @@ const MessagesPage = lazy(() =>
 const BillingPage = lazy(() =>
   import("@/pages/learner/BillingPage").then((m) => ({ default: m.BillingPage })),
 );
-const AdminBillingPage = lazy(() =>
-  import("@/pages/admin/AdminBillingPage").then((m) => ({ default: m.AdminBillingPage })),
+const AdminPortalPage = lazy(() =>
+  import("@/pages/admin/AdminPortalPage").then((m) => ({
+    default: m.AdminPortalPage,
+  })),
 );
 const ProfilePage = lazy(() =>
   import("@/pages/learner/ProfilePage").then((m) => ({ default: m.ProfilePage })),
@@ -108,21 +110,6 @@ const TeacherDashboardPage = lazy(() =>
 const CourseEditorPage = lazy(() =>
   import("@/pages/teacher/CourseEditorPage").then((m) => ({
     default: m.CourseEditorPage,
-  })),
-);
-const AdminTeacherApplicationsPage = lazy(() =>
-  import("@/pages/admin/AdminTeacherApplicationsPage").then((m) => ({
-    default: m.AdminTeacherApplicationsPage,
-  })),
-);
-const AdminCoursesPage = lazy(() =>
-  import("@/pages/admin/AdminCoursesPage").then((m) => ({
-    default: m.AdminCoursesPage,
-  })),
-);
-const OwnerControlCenterPage = lazy(() =>
-  import("@/pages/owner/OwnerControlCenterPage").then((m) => ({
-    default: m.OwnerControlCenterPage,
   })),
 );
 
@@ -246,18 +233,42 @@ export function AppRoutes() {
             }
           />
           <Route
-            path="/admin/teacher-applications"
+            path="/admin"
             element={
               <ProtectedRoute requireAdmin>
-                <AdminTeacherApplicationsPage />
+                <AdminPortalPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/teacher-applications"
+            element={
+              <ProtectedRoute requiredPermission="teachers:manage">
+                <AdminPortalPage initialSection="teachers" />
               </ProtectedRoute>
             }
           />
           <Route
             path="/admin/courses"
             element={
-              <ProtectedRoute requireAdmin>
-                <AdminCoursesPage />
+              <ProtectedRoute requiredPermission="courses:manage">
+                <AdminPortalPage initialSection="courses" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/courses/new"
+            element={
+              <ProtectedRoute requiredPermission="courses:manage">
+                <CourseEditorPage mode="admin" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/courses/:courseId/edit"
+            element={
+              <ProtectedRoute requiredPermission="courses:manage">
+                <CourseEditorPage mode="admin" />
               </ProtectedRoute>
             }
           />
@@ -272,32 +283,8 @@ export function AppRoutes() {
           <Route
             path="/admin/billing"
             element={
-              <ProtectedRoute requireAdmin>
-                <AdminBillingPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/owner"
-            element={
-              <ProtectedRoute requireOwner>
-                <OwnerControlCenterPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/owner/courses/new"
-            element={
-              <ProtectedRoute requireOwner>
-                <CourseEditorPage mode="owner" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/owner/courses/:courseId/edit"
-            element={
-              <ProtectedRoute requireOwner>
-                <CourseEditorPage mode="owner" />
+              <ProtectedRoute requiredPermission="finance:manage">
+                <AdminPortalPage initialSection="finance" />
               </ProtectedRoute>
             }
           />

@@ -49,9 +49,7 @@ export class NotificationDispatcher {
     }
   }
 
-  public async notifyAdminsAndOwners(
-    payload: Omit<DispatchNotificationInput, "userId">,
-  ): Promise<void> {
+  public async notifyAdmins(payload: Omit<DispatchNotificationInput, "userId">): Promise<void> {
     try {
       const recipientIds: string[] = [];
       if (this.authRepo instanceof InMemoryAuthRepository) {
@@ -82,5 +80,11 @@ export class NotificationDispatcher {
     } catch {
       // Non-fatal
     }
+  }
+
+  public async notifyAdminsAndOwners(
+    payload: Omit<DispatchNotificationInput, "userId">,
+  ): Promise<void> {
+    return this.notifyAdmins(payload);
   }
 }

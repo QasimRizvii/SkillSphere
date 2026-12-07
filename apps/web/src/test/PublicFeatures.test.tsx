@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "@/routes/AppRouter";
 import * as courseService from "@/services/courseService";
-import * as ownerService from "@/services/ownerService";
+import * as adminService from "@/services/adminService";
 import { useAuthStore } from "@/store/authStore";
 
 function renderAt(path: string) {
@@ -151,7 +151,7 @@ describe("SkillSphere M1 Interactive Features", () => {
 
   it("validates Contact form fields and persists submitted inquiries", async () => {
     const user = userEvent.setup();
-    const contactSpy = vi.spyOn(ownerService, "submitContactForm").mockResolvedValue({
+    const contactSpy = vi.spyOn(adminService, "submitContactForm").mockResolvedValue({
       id: "contact-1",
       fullName: "Amina Rahman",
       email: "amina@example.com",

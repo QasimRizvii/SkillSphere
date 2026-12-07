@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import type { AdminRole, UserCapabilities } from "@skillsphere/shared-types";
+import type { AdminPermission, AdminRole, UserCapabilities } from "@skillsphere/shared-types";
 import jwt, { type SignOptions } from "jsonwebtoken";
 import { env } from "../config/env.js";
 import { AppError } from "./appError.js";
@@ -9,6 +9,7 @@ export interface AccessTokenClaims {
   sid: string;
   capabilities: UserCapabilities;
   adminRole: AdminRole;
+  adminPermissions?: AdminPermission[];
   isEmailVerified: boolean;
   tokenType: "access";
   jti: string;

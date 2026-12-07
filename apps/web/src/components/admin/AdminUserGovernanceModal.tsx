@@ -1,52 +1,102 @@
-import type { AdminRole, OwnerUserDetailDto } from "@skillsphere/shared-types";
-import { Award, Laptop, LogOut, ShieldAlert, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  ALL_ADMIN_PERMISSIONS,
+  hasAdminPermission,
+  type AdminPermission,
+  type AdminRole,
+  type AdminUserDetailDto,
+  type PublicUserDto,
+} from "@skillsphere/shared-types";
+import { Award, Cpu, Laptop, LogOut, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input, Select } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 
-interface OwnerUserGovernanceModalProps {
-  selectedUser: OwnerUserDetailDto | null;
-  currentUserId?: string;
-  isOwner: boolean;
+const PERMISSION_LABELS: Record<AdminPermission, string> = {
+  "analytics:read": "Dashboard & Analytics",
+  "website:manage": "Website CMS & Support Inbox",
+  "courses:manage": "Course Catalog, Studio & Reports",
+  "students:manage": "Students, Enrollments & Certificates",
+  "teachers:manage": "Teachers, Applications & Commissions",
+  "features:manage": "Feature Flags & Rollouts",
+  "ai:manage": "AI Usage & Quotas",
+  "finance:manage": "Payments, Refunds, Payouts & Coupons",
+  "marketing:manage": "Campaigns & Broadcasts",
+  "settings:manage": "Platform Settings & Maintenance",
+  "security:manage": "Admin RBAC, Sessions & Audit Logs",
+  "system:manage": "System & DB Health",
+};
+
+interface AdminUserGovernanceModalProps {
+  selectedUser: AdminUserDetailDto | null;
+  currentUser: PublicUserDto | null;
   busy: boolean;
   suspendReason: string;
-  roleDraft: "none" | "admin" | "owner";
+  roleDraft: AdminRole;
+  permissionsDraft: AdminPermission[];
   teacherApprovedDraft: boolean;
   onSuspendReasonChange: (value: string) => void;
-  onRoleDraftChange: (value: "none" | "admin" | "owner") => void;
+  onRoleDraftChange: (value: AdminRole) => void;
+  onPermissionsDraftChange: (perms: AdminPermission[]) => void;
   onTeacherApprovedChange: (value: boolean) => void;
   onClose: () => void;
   onSuspendOrRestore: (targetStatus: "active" | "suspended") => void;
-  onUpdateRole: (role: Exclude<AdminRole, "super_admin">, teacherApproved: boolean) => void;
+  onUpdateRole: (role: AdminRole, permissions: AdminPermission[], teacherApproved: boolean) => void;
+  onUpdateAiLimit: (limit: number | null) => void;
+  onDeleteUser: (userId: string) => void;
   onRevokeSession: (sessionId: string) => void;
   onRevokeAllSessions: () => void;
   onToggleEnrollmentStatus: (enrollmentId: string, nextStatus: "active" | "revoked") => void;
 }
 
-export function OwnerUserGovernanceModal({
+export function AdminUserGovernanceModal({
   selectedUser,
-  currentUserId,
-  isOwner,
+  currentUser,
   busy,
   suspendReason,
   roleDraft,
+  permissionsDraft,
   teacherApprovedDraft,
   onSuspendReasonChange,
   onRoleDraftChange,
+  onPermissionsDraftChange,
   onTeacherApprovedChange,
   onClose,
   onSuspendOrRestore,
   onUpdateRole,
+  onUpdateAiLimit,
+  onDeleteUser,
   onRevokeSession,
   onRevokeAllSessions,
   onToggleEnrollmentStatus,
-}: OwnerUserGovernanceModalProps) {
+}: AdminUserGovernanceModalProps) {
+  const canManageStudents = hasAdminPermission(currentUser, "students:manage");
+  const canManageSecurity = hasAdminPermission(currentUser, "security:manage");
+  const canManageAi = hasAdminPermission(currentUser, "ai:manage");
+  const isSuperAdmin = currentUser?.adminRole === "super_admin";
+
+  const [aiLimitDraft, setAiLimitDraft] = useState("");
+
+  useEffect(() => {
+    setAiLimitDraft(
+      selectedUser?.user.customDailyAiLimit ? String(selectedUser.user.customDailyAiLimit) : "",
+    );
+  }, [selectedUser]);
+
+  const togglePermission = (perm: AdminPermission) => {
+    if (permissionsDraft.includes(perm)) {
+      onPermissionsDraftChange(permissionsDraft.filter((p) => p !== perm));
+    } else {
+      onPermissionsDraftChange([...permissionsDraft, perm]);
+    }
+  };
+
   return (
     <Modal
       open={Boolean(selectedUser)}
       onClose={onClose}
-      title={selectedUser ? `${selectedUser.user.fullName} — Account & Governance` : "User"}
+      title={selectedUser ? `${selectedUser.user.fullName} — Account & Access` : "User"}
     >
       {selectedUser ? (
         <div className="max-h-[78vh] space-y-4 overflow-y-auto pr-1 text-xs">
@@ -66,7 +116,34 @@ export function OwnerUserGovernanceModal({
             </p>
           </div>
 
-          {/* Enrollments */}
+          {canManageAi ? (
+            <div className="flex flex-wrap items-end gap-2 rounded-xl border border-border-subtle bg-surface-bg p-3">
+              <div className="min-w-[180px] flex-1">
+                <Input
+                  label="Custom Daily AI Limit (blank = tier default)"
+                  type="number"
+                  min={1}
+                  max={10000}
+                  value={aiLimitDraft}
+                  onChange={(e) => setAiLimitDraft(e.target.value)}
+                  placeholder="Default plan quota"
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  onUpdateAiLimit(aiLimitDraft.trim() ? Number(aiLimitDraft.trim()) : null)
+                }
+              >
+                <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
+                Save AI Limit
+              </Button>
+            </div>
+          ) : null}
+
           <div>
             <h3 className="font-bold text-text-main">
               Course Enrollments ({selectedUser.enrollments.length})
@@ -99,7 +176,7 @@ export function OwnerUserGovernanceModal({
                       >
                         {enr.status}
                       </Badge>
-                      {isOwner ? (
+                      {canManageStudents ? (
                         <Button
                           type="button"
                           variant="outline"
@@ -122,7 +199,6 @@ export function OwnerUserGovernanceModal({
             )}
           </div>
 
-          {/* Certificates */}
           <div>
             <h3 className="flex items-center gap-1.5 font-bold text-text-main">
               <Award className="h-3.5 w-3.5 text-brand-primary" aria-hidden="true" />
@@ -143,7 +219,7 @@ export function OwnerUserGovernanceModal({
                       </span>{" "}
                       — {cert.courseTitleSnapshot}
                       {cert.revocationReason ? (
-                        <span className="block text-[11px] text-amber-800">
+                        <span className="block text-[11px] text-amber-800 dark:text-amber-300">
                           Reason: {cert.revocationReason}
                         </span>
                       ) : null}
@@ -157,14 +233,13 @@ export function OwnerUserGovernanceModal({
             )}
           </div>
 
-          {/* Active Sessions */}
           <div>
             <div className="flex items-center justify-between gap-2">
               <h3 className="flex items-center gap-1.5 font-bold text-text-main">
                 <Laptop className="h-3.5 w-3.5 text-brand-primary" aria-hidden="true" />
                 Active Sessions ({selectedUser.sessions?.length ?? 0})
               </h3>
-              {isOwner && (selectedUser.sessions?.length ?? 0) > 0 ? (
+              {canManageSecurity && (selectedUser.sessions?.length ?? 0) > 0 ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -195,7 +270,7 @@ export function OwnerUserGovernanceModal({
                         {new Date(sess.lastUsedAt).toLocaleString()}
                       </p>
                     </div>
-                    {isOwner ? (
+                    {canManageSecurity ? (
                       <Button
                         type="button"
                         variant="ghost"
@@ -212,7 +287,6 @@ export function OwnerUserGovernanceModal({
             )}
           </div>
 
-          {/* User-Scoped Audit Trail */}
           <div>
             <h3 className="font-bold text-text-main">
               Recent Activity ({selectedUser.recentAuditActivity.length})
@@ -236,23 +310,22 @@ export function OwnerUserGovernanceModal({
             )}
           </div>
 
-          {/* Owner Governance Actions */}
-          {isOwner ? (
+          {canManageStudents ? (
             <div className="space-y-3 border-t border-border-subtle pt-3">
-              <h3 className="font-bold text-text-main">Owner Governance Controls</h3>
+              <h3 className="font-bold text-text-main">Account Status Governance</h3>
               <Input
                 label="Reason / Governance Note"
                 value={suspendReason}
                 onChange={(e) => onSuspendReasonChange(e.target.value)}
                 placeholder="Optional reason logged into audit trail..."
               />
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap justify-between gap-2">
                 {selectedUser.user.status === "active" ? (
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={busy || selectedUser.user.id === currentUserId}
+                    disabled={busy || selectedUser.user.id === currentUser?.id}
                     onClick={() => onSuspendOrRestore("suspended")}
                   >
                     <ShieldAlert className="h-3.5 w-3.5 text-red-600" aria-hidden="true" />
@@ -269,17 +342,40 @@ export function OwnerUserGovernanceModal({
                     Restore Account
                   </Button>
                 )}
-              </div>
 
-              <div className="grid items-end gap-3 pt-2 sm:grid-cols-2">
+                {canManageSecurity &&
+                selectedUser.user.id !== currentUser?.id &&
+                selectedUser.user.adminRole !== "super_admin" ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    className="text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/30"
+                    onClick={() => onDeleteUser(selectedUser.user.id)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Delete Account
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          {canManageSecurity ? (
+            <div className="space-y-3 border-t border-border-subtle pt-3">
+              <h3 className="font-bold text-text-main">Admin Role &amp; Granular Permissions</h3>
+              <div className="grid items-end gap-3 sm:grid-cols-2">
                 <Select
                   label="Platform Role"
                   value={roleDraft}
-                  onChange={(e) => onRoleDraftChange(e.target.value as "none" | "admin" | "owner")}
+                  onChange={(e) => onRoleDraftChange(e.target.value as AdminRole)}
                 >
                   <option value="none">Standard User (None)</option>
-                  <option value="admin">Admin</option>
-                  <option value="owner">Platform Owner</option>
+                  <option value="admin">Scoped Administrator</option>
+                  {isSuperAdmin ? (
+                    <option value="super_admin">Primary Super Admin (Full Access)</option>
+                  ) : null}
                 </Select>
                 <label className="flex items-center gap-2 pb-2 font-medium text-text-main">
                   <input
@@ -290,21 +386,37 @@ export function OwnerUserGovernanceModal({
                   Approved Teacher Capability
                 </label>
               </div>
+
+              {roleDraft === "admin" ? (
+                <div className="rounded-xl border border-border-subtle bg-surface-bg p-3">
+                  <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-text-secondary">
+                    Assigned Admin Permissions
+                  </p>
+                  <div className="grid gap-1.5 sm:grid-cols-2">
+                    {ALL_ADMIN_PERMISSIONS.map((perm) => (
+                      <label key={perm} className="flex items-center gap-2 text-text-main">
+                        <input
+                          type="checkbox"
+                          checked={permissionsDraft.includes(perm)}
+                          onChange={() => togglePermission(perm)}
+                        />
+                        <span>{PERMISSION_LABELS[perm]}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
               <div className="flex justify-end">
                 <Button
                   type="button"
                   variant="primary"
                   size="sm"
                   disabled={busy}
-                  onClick={() =>
-                    onUpdateRole(
-                      roleDraft as Exclude<AdminRole, "super_admin">,
-                      teacherApprovedDraft,
-                    )
-                  }
+                  onClick={() => onUpdateRole(roleDraft, permissionsDraft, teacherApprovedDraft)}
                 >
                   <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  Update Role
+                  Save Role &amp; Permissions
                 </Button>
               </div>
             </div>

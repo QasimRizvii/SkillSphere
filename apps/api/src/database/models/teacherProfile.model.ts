@@ -9,6 +9,7 @@ export interface TeacherProfileDocument {
   languages: string[];
   qualificationsSummary: string;
   isVerifiedEducator: boolean;
+  customCommissionPercent: number | null;
   approvedAt: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -31,6 +32,7 @@ const teacherProfileSchema = new Schema<TeacherProfileDocument>(
     languages: { type: [String], default: [] },
     qualificationsSummary: { type: String, trim: true, maxlength: 500, default: "" },
     isVerifiedEducator: { type: Boolean, required: true, default: true },
+    customCommissionPercent: { type: Number, default: null, min: 0, max: 95 },
     approvedAt: { type: Date, required: true, default: Date.now },
   },
   {

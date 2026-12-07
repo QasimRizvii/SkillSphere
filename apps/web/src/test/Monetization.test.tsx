@@ -14,6 +14,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "@/routes/AppRouter";
+import * as adminService from "@/services/adminService";
 import * as billingService from "@/services/billingService";
 import * as courseService from "@/services/courseService";
 import * as learningService from "@/services/learningService";
@@ -322,7 +323,7 @@ describe("SkillSphere M8 Monetization: Pricing Checkout, Course Purchase, Billin
       user: makeUser({
         capabilities: { learner: true, teacher: true },
         teacherStatus: "approved",
-        adminRole: "admin",
+        adminRole: "super_admin",
       }),
       isInitialized: true,
     });
@@ -375,13 +376,16 @@ describe("SkillSphere M8 Monetization: Pricing Checkout, Course Purchase, Billin
     vi.spyOn(billingService, "getBillingPlans").mockResolvedValue(SAMPLE_CONFIG);
     vi.spyOn(billingService, "listAdminPayments").mockResolvedValue([]);
     vi.spyOn(billingService, "listAdminPayouts").mockResolvedValue([]);
+    vi.spyOn(adminService, "listCoupons").mockResolvedValue([]);
+    vi.spyOn(adminService, "listInstitutionalInquiries").mockResolvedValue([]);
     const updateSpy = vi
       .spyOn(billingService, "updateAdminBillingSettings")
       .mockResolvedValue({ ...SAMPLE_CONFIG, proMonthlyInr: 139 });
 
     renderAt("/admin/billing");
-    expect(await screen.findByText(/Admin Billing, Refunds & Payouts/i)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Save Pricing Settings/i }));
+    expect(await screen.findByRole("heading", { name: /Payments & Coupons/i })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Plan Pricing & Commission/i }));
+    await user.click(screen.getByRole("button", { name: /Save Pricing & Commission/i }));
     expect(updateSpy).toHaveBeenCalled();
   });
 });

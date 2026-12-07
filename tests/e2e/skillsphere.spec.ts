@@ -176,14 +176,18 @@ test.describe("SkillSphere M9 End-to-End Critical User Journeys", () => {
     await page.getByRole("button", { name: /Submit Application/i }).click();
     await expect(page.getByText(/Submitted/i).first()).toBeVisible();
 
-    // B. Admin signs in and approves teacher application
+    // B. Admin signs in and approves teacher application in unified Admin Portal
     await signOut(page);
     await signIn(page, "admin@skillsphere.local", "AdminPass123!");
+    await expect(page).toHaveURL(/\/admin/);
     await page.goto("/admin/teacher-applications");
-    await page.getByText("Prof. E2E Educator").first().click();
-    await page.getByLabel(/Reviewer Decision Notes/i).fill("Credentials verified for launch E2E.");
-    await page.getByRole("button", { name: /Approve Application/i }).click();
-    await expect(page.getByText(/Status is now "approved"/i)).toBeVisible();
+    await expect(page.getByText("Prof. E2E Educator").first()).toBeVisible();
+    await page.getByLabel(/Reviewer Note/i).fill("Credentials verified for launch E2E.");
+    await page
+      .getByRole("button", { name: /^Approve$/i })
+      .first()
+      .click();
+    await expect(page.getByText(/Application approve recorded\./i)).toBeVisible();
 
     // C. Teacher signs in, creates a FREE course with Video + Quiz AND a PAID course + Live Session
     await signOut(page);
@@ -270,18 +274,20 @@ test.describe("SkillSphere M9 End-to-End Critical User Journeys", () => {
       .click();
     await expect(page.getByRole("button", { name: /End Session/i }).first()).toBeVisible();
 
-    // D. Admin publishes both submitted courses
+    // D. Admin publishes both submitted courses via unified Admin Portal
     await signOut(page);
     await signIn(page, "admin@skillsphere.local", "AdminPass123!");
     await page.goto("/admin/courses");
 
     for (const courseTitle of ["E2E TypeScript Foundations", "E2E Production Billing Systems"]) {
+      await page.getByLabel(/Search Courses/i).fill(courseTitle);
+      await page.getByRole("button", { name: /Apply Filter/i }).click();
+      await expect(page.getByText(courseTitle).first()).toBeVisible();
       await page
-        .getByRole("button", { name: new RegExp(courseTitle, "i") })
+        .getByRole("button", { name: /^Approve$/i })
         .first()
         .click();
-      await page.getByRole("button", { name: /Publish Course/i }).click();
-      await expect(page.getByText(/Status is now "published"/i)).toBeVisible();
+      await expect(page.getByText(/Course moderation action "publish" applied\./i)).toBeVisible();
     }
 
     // E. Learner registers, enrolls in free course, completes lesson + quiz, verifies certificate

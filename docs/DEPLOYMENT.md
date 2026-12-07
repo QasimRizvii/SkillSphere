@@ -31,19 +31,19 @@ flowchart LR
 
 ### `apps/api` (Runtime Secret & Service Config)
 
-| Variable                                                                             | Purpose                                                          | Production Requirement                                      |
-| :----------------------------------------------------------------------------------- | :--------------------------------------------------------------- | :---------------------------------------------------------- |
-| `NODE_ENV`                                                                           | Runtime mode                                                     | Must be `production`                                        |
-| `PORT`                                                                               | HTTP listener port                                               | Default `4000` behind reverse proxy                         |
-| `WEB_URL` / `API_URL`                                                                | Canonical frontend and backend URLs                              | Explicit HTTPS URLs                                         |
-| `CORS_ORIGINS`                                                                       | Comma-separated allowed browser origins                          | Explicit origins only; `*` rejected at startup              |
-| `MONGODB_URI` / `MONGODB_DB_NAME`                                                    | MongoDB Atlas SRV connection string & DB (`skillsphere_ai`)      | Atlas cluster with IP allowlist / VPC peering               |
-| `REDIS_URL`                                                                          | Managed Redis connection string                                  | TLS Redis URL in managed VPC                                |
-| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `SESSION_SECRET`                          | Cryptographic token/session signing secrets                      | 64+ random hex chars, never template values                 |
-| `COOKIE_DOMAIN`                                                                      | Refresh cookie domain scope                                      | Set to root web/API domain in multi-subdomain setups        |
-| `AI_SERVICE_URL` / `AI_SERVICE_INTERNAL_SECRET`                                      | Private FastAPI AI sidecar URL & shared secret                   | Internal network URL + 32+ char secret                      |
-| `LIVE_VIDEO_PROVIDER`, `LIVE_VIDEO_BASE_URL`, `LIVE_VIDEO_ROOM_SECRET`               | Live classroom provider (`sandbox`, `jitsi`, `livekit`, `daily`) | Provider credentials via secrets manager                    |
-| `PAYMENT_PROVIDER`, `PAYMENT_KEY_ID`, `PAYMENT_KEY_SECRET`, `PAYMENT_WEBHOOK_SECRET` | Payment gateway (`sandbox`, `razorpay`, `stripe`)                | **Keep `sandbox` until owner approves live key activation** |
+| Variable                                                                             | Purpose                                                          | Production Requirement                                            |
+| :----------------------------------------------------------------------------------- | :--------------------------------------------------------------- | :---------------------------------------------------------------- |
+| `NODE_ENV`                                                                           | Runtime mode                                                     | Must be `production`                                              |
+| `PORT`                                                                               | HTTP listener port                                               | Default `4000` behind reverse proxy                               |
+| `WEB_URL` / `API_URL`                                                                | Canonical frontend and backend URLs                              | Explicit HTTPS URLs                                               |
+| `CORS_ORIGINS`                                                                       | Comma-separated allowed browser origins                          | Explicit origins only; `*` rejected at startup                    |
+| `MONGODB_URI` / `MONGODB_DB_NAME`                                                    | MongoDB Atlas SRV connection string & DB (`skillsphere_ai`)      | Atlas cluster with IP allowlist / VPC peering                     |
+| `REDIS_URL`                                                                          | Managed Redis connection string                                  | TLS Redis URL in managed VPC                                      |
+| `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `SESSION_SECRET`                          | Cryptographic token/session signing secrets                      | 64+ random hex chars, never template values                       |
+| `COOKIE_DOMAIN`                                                                      | Refresh cookie domain scope                                      | Set to root web/API domain in multi-subdomain setups              |
+| `AI_SERVICE_URL` / `AI_SERVICE_INTERNAL_SECRET`                                      | Private FastAPI AI sidecar URL & shared secret                   | Internal network URL + 32+ char secret                            |
+| `LIVE_VIDEO_PROVIDER`, `LIVE_VIDEO_BASE_URL`, `LIVE_VIDEO_ROOM_SECRET`               | Live classroom provider (`sandbox`, `jitsi`, `livekit`, `daily`) | Provider credentials via secrets manager                          |
+| `PAYMENT_PROVIDER`, `PAYMENT_KEY_ID`, `PAYMENT_KEY_SECRET`, `PAYMENT_WEBHOOK_SECRET` | Payment gateway (`sandbox`, `razorpay`, `stripe`)                | **Keep `sandbox` until super admin approves live key activation** |
 
 ### `apps/ai-service` (Internal Python FastAPI Sidecar)
 
@@ -81,4 +81,4 @@ flowchart LR
 - [ ] **CORS Isolation:** Browser preflight from an unapproved origin fails with `403`, never returning `Access-Control-Allow-Origin: *`.
 - [ ] **Auth & RBAC Smoke Check:** Register -> verify email -> login -> refresh cookie rotation -> logout revokes session; non-teacher receives `403` on `/api/v1/teacher/courses`; non-admin receives `403` on `/api/v1/admin/*`.
 - [ ] **Legal & Policy Pages Active:** `/terms`, `/privacy`, `/refund-policy`, `/teacher-agreement`, `/copyright-policy`, and `/institutional` load cleanly with SEO metadata.
-- [ ] **Live Payment Activation Gate (Owner Sign-Off Required):** Confirm `PAYMENT_PROVIDER=sandbox` in initial staging verification; **do NOT switch `PAYMENT_PROVIDER` to `razorpay`/`stripe` with live merchant keys until the platform owner explicitly approves live commercial launch and webhook endpoint URLs are registered in the gateway dashboard.**
+- [ ] **Live Payment Activation Gate (Super Admin Sign-Off Required):** Confirm `PAYMENT_PROVIDER=sandbox` in initial staging verification; **do NOT switch `PAYMENT_PROVIDER` to `razorpay`/`stripe` with live merchant keys until the primary Super Admin explicitly approves live commercial launch and webhook endpoint URLs are registered in the gateway dashboard.**

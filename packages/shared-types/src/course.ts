@@ -18,6 +18,8 @@ export type CourseReportStatus = "open" | "resolved" | "dismissed";
 export interface CoursePricingDto {
   isFree: boolean;
   amount: number;
+  discountPercent?: number;
+  effectiveAmount?: number;
   currency: CourseCurrency;
 }
 

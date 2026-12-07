@@ -38,6 +38,8 @@ export interface StoredPaymentRecord {
   planCode: "pro_monthly" | "pro_annual" | null;
   teacherId: string | null;
   grossAmount: number;
+  discountAmount: number;
+  couponCode: string | null;
   platformFeeAmount: number;
   teacherNetAmount: number;
   currency: CourseCurrency;
@@ -85,6 +87,8 @@ export interface IBillingRepository {
     planCode: "pro_monthly" | "pro_annual" | null;
     teacherId: string | null;
     grossAmount: number;
+    discountAmount?: number;
+    couponCode?: string | null;
     platformFeeAmount: number;
     teacherNetAmount: number;
     currency: CourseCurrency;
@@ -250,6 +254,8 @@ export class MongoBillingRepository implements IBillingRepository {
     planCode: "pro_monthly" | "pro_annual" | null;
     teacherId: mongoose.Types.ObjectId | null;
     grossAmount: number;
+    discountAmount?: number;
+    couponCode?: string | null;
     platformFeeAmount: number;
     teacherNetAmount: number;
     currency: CourseCurrency;
@@ -273,6 +279,8 @@ export class MongoBillingRepository implements IBillingRepository {
       planCode: doc.planCode,
       teacherId: doc.teacherId ? doc.teacherId.toString() : null,
       grossAmount: doc.grossAmount,
+      discountAmount: doc.discountAmount ?? 0,
+      couponCode: doc.couponCode ?? null,
       platformFeeAmount: doc.platformFeeAmount,
       teacherNetAmount: doc.teacherNetAmount,
       currency: doc.currency,
@@ -298,6 +306,8 @@ export class MongoBillingRepository implements IBillingRepository {
     planCode: "pro_monthly" | "pro_annual" | null;
     teacherId: string | null;
     grossAmount: number;
+    discountAmount?: number;
+    couponCode?: string | null;
     platformFeeAmount: number;
     teacherNetAmount: number;
     currency: CourseCurrency;
@@ -319,6 +329,8 @@ export class MongoBillingRepository implements IBillingRepository {
           ? new mongoose.Types.ObjectId(input.teacherId)
           : null,
       grossAmount: input.grossAmount,
+      discountAmount: input.discountAmount ?? 0,
+      couponCode: input.couponCode ?? null,
       platformFeeAmount: input.platformFeeAmount,
       teacherNetAmount: input.teacherNetAmount,
       currency: input.currency,
@@ -451,6 +463,8 @@ export class MongoBillingRepository implements IBillingRepository {
       planCode: record.planCode,
       teacherId: record.teacherId,
       grossAmount: record.grossAmount,
+      discountAmount: record.discountAmount ?? 0,
+      couponCode: record.couponCode ?? null,
       platformFeeAmount: record.platformFeeAmount,
       teacherNetAmount: record.teacherNetAmount,
       currency: record.currency,
@@ -750,6 +764,8 @@ export class InMemoryBillingRepository implements IBillingRepository {
     planCode: "pro_monthly" | "pro_annual" | null;
     teacherId: string | null;
     grossAmount: number;
+    discountAmount?: number;
+    couponCode?: string | null;
     platformFeeAmount: number;
     teacherNetAmount: number;
     currency: CourseCurrency;
@@ -766,6 +782,8 @@ export class InMemoryBillingRepository implements IBillingRepository {
       planCode: input.planCode,
       teacherId: input.teacherId,
       grossAmount: input.grossAmount,
+      discountAmount: input.discountAmount ?? 0,
+      couponCode: input.couponCode ?? null,
       platformFeeAmount: input.platformFeeAmount,
       teacherNetAmount: input.teacherNetAmount,
       currency: input.currency,
@@ -898,6 +916,8 @@ export class InMemoryBillingRepository implements IBillingRepository {
       planCode: record.planCode,
       teacherId: record.teacherId,
       grossAmount: record.grossAmount,
+      discountAmount: record.discountAmount ?? 0,
+      couponCode: record.couponCode ?? null,
       platformFeeAmount: record.platformFeeAmount,
       teacherNetAmount: record.teacherNetAmount,
       currency: record.currency,

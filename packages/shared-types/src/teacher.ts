@@ -80,6 +80,7 @@ export interface TeacherProfileDto {
   languages: string[];
   qualificationsSummary: string;
   isVerifiedEducator: boolean;
+  customCommissionPercent?: number | null;
   approvedAt: string;
   createdAt: string;
   updatedAt: string;

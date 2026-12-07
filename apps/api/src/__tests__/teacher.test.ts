@@ -275,7 +275,7 @@ describe("M3 Teacher Onboarding, Document Verification & Admin Review API", () =
       fullName: "Platform Admin",
       email: "admin@skillsphere.ai",
     });
-    harness.authRepository.users.get(admin.userId)!.adminRole = "admin";
+    harness.authRepository.users.get(admin.userId)!.adminRole = "super_admin";
 
     // Applicant creates draft and uploads valid PDF
     await request(harness.app)

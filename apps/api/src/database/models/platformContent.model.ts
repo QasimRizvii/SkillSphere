@@ -22,7 +22,7 @@ export const DEFAULT_PLATFORM_CMS_CONTENT: PlatformCmsContentDto = {
     {
       question: "Can educators upload their own videos and PDFs?",
       answer:
-        "Yes. Approved teachers and Platform Owners can upload MP4 videos, PDFs, and study resources directly in the Course Studio, build quizzes, and set certificate criteria.",
+        "Yes. Approved teachers and Platform Administrators can upload MP4 videos, PDFs, and study resources directly in the Course Studio, build quizzes, and set certificate criteria.",
     },
     {
       question: "How does verification of certificates work?",
@@ -36,7 +36,7 @@ export const DEFAULT_PLATFORM_CMS_CONTENT: PlatformCmsContentDto = {
   aboutHighlights: [
     "Accessible structured courses with real progress tracking and verified certificates",
     "Unified learner identity with vetted teacher onboarding and moderation",
-    "Separated owner & admin governance with immutable security audit trails",
+    "Role-based admin governance with immutable security audit trails",
     "AI study companion grounded in course lessons alongside live human teaching",
   ],
   contactHeading: "Start a conversation with our team",
@@ -58,6 +58,18 @@ export const DEFAULT_PLATFORM_CMS_CONTENT: PlatformCmsContentDto = {
     { label: "Contact", to: "/contact" },
     { label: "Verify Certificate", to: "/verify" },
   ],
+  seoTitle: "SkillSphere AI — Global AI Learning & Teaching Platform",
+  seoDescription:
+    "Master practical skills with structured video courses, live classes, grounded AI study coaching, and verifiable certificates.",
+  seoOgImageUrl: null,
+  staticPages: {
+    privacyPolicy:
+      "SkillSphere collects only the account, enrollment, and learning progress records required to deliver structured courses, issue verifiable certificates, and protect platform security.",
+    termsOfService:
+      "Learners and educators agree to uphold academic integrity, respect intellectual property rights, and abide by SkillSphere community guidelines across courses, discussions, and live classes.",
+    refundPolicy:
+      "Paid course and subscription purchases are eligible for administrator review and refund in accordance with platform consumer protection terms and transaction verification.",
+  },
 };
 
 export interface PlatformContentDocument {
@@ -128,6 +140,42 @@ const cmsSectionSchema = new Schema<PlatformCmsContentDto>(
     footerLinks: {
       type: [{ label: { type: String, maxlength: 50 }, to: { type: String, maxlength: 160 } }],
       default: () => [...(DEFAULT_PLATFORM_CMS_CONTENT.footerLinks ?? [])],
+      _id: false,
+    },
+    seoTitle: {
+      type: String,
+      default: DEFAULT_PLATFORM_CMS_CONTENT.seoTitle,
+      maxlength: 120,
+    },
+    seoDescription: {
+      type: String,
+      default: DEFAULT_PLATFORM_CMS_CONTENT.seoDescription,
+      maxlength: 320,
+    },
+    seoOgImageUrl: {
+      type: String,
+      default: null,
+      maxlength: 500,
+    },
+    staticPages: {
+      type: {
+        privacyPolicy: {
+          type: String,
+          default: DEFAULT_PLATFORM_CMS_CONTENT.staticPages?.privacyPolicy ?? "",
+          maxlength: 12000,
+        },
+        termsOfService: {
+          type: String,
+          default: DEFAULT_PLATFORM_CMS_CONTENT.staticPages?.termsOfService ?? "",
+          maxlength: 12000,
+        },
+        refundPolicy: {
+          type: String,
+          default: DEFAULT_PLATFORM_CMS_CONTENT.staticPages?.refundPolicy ?? "",
+          maxlength: 8000,
+        },
+      },
+      default: () => ({ ...DEFAULT_PLATFORM_CMS_CONTENT.staticPages }),
       _id: false,
     },
   },

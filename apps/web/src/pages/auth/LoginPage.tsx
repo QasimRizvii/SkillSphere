@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { isPrivilegedAdminRole } from "@skillsphere/shared-types";
 import { loginSchema, type LoginInput } from "@skillsphere/validation";
 import { Eye, EyeOff, LogIn, ShieldCheck } from "lucide-react";
 import { AuthRoleSelector, type AuthIntentRole } from "@/components/auth/AuthRoleSelector";
@@ -74,11 +75,13 @@ export function LoginPage() {
       // Never grant privileges from role selection; only choose post-login destination based on verified backend user capabilities.
       const nextRoute = explicitFrom
         ? explicitFrom
-        : selectedRole === "teacher"
-          ? payload.user.capabilities.teacher
-            ? "/teacher/dashboard"
-            : "/teach/apply"
-          : "/dashboard";
+        : isPrivilegedAdminRole(payload.user.adminRole)
+          ? "/admin"
+          : selectedRole === "teacher"
+            ? payload.user.capabilities.teacher
+              ? "/teacher/dashboard"
+              : "/teach/apply"
+            : "/dashboard";
       setSession({
         accessToken: payload.accessToken,
         user: payload.user,

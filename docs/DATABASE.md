@@ -156,16 +156,19 @@ Note: `users` also stores `subscriptionTier: "free" | "pro"` (default `"free"`) 
 - **`payouts` (`apps/api/src/database/models/payout.model.ts`):** `teacherId`, `amount`, `currency`, `status`, `payoutMethodSummary`, `payoutReference`, `processedBy`, `notes`, `paidAt`. Index: `{ teacherId: 1, createdAt: -1 }`.
 - **`institutionalInquiries` (`apps/api/src/database/models/institutionalInquiry.model.ts`):** `organizationName`, `contactName`, `contactEmail`, `seatCount`, `notes`, `status`.
 
-## 4. Owner Control Center, CMS & Operations Collections (M9)
+## 4. Centralized Admin, CMS, Feature Flags & Growth Collections
 
-- **`platformSettings` (`apps/api/src/database/models/platformSettings.model.ts`):** Singleton (`key: "default"`) storing non-secret branding (`siteName`, `tagline`, `supportEmail`), operational gates (`maintenanceMode`, `maintenanceMessage`, `allowRegistration`, `allowTeacherApplications`), and dynamic AI limits (`freeDailyAiLimit`, `proDailyAiLimit`).
-- **`platformContent` (`apps/api/src/database/models/platformContent.model.ts`):** Singleton (`key: "default"`) storing `draft` and `published` CMS structures (hero content, notice banner, pricing note, footer tagline, FAQs) plus `publishedAt`.
+- **`platformSettings` (`apps/api/src/database/models/platformSettings.model.ts`):** Singleton (`key: "default"`) storing non-secret branding (`siteName`, `tagline`, `logoUrl`, `faviconUrl`, `defaultTheme`, `accentColor`, `defaultCurrency`, `defaultTimezone`, `supportedLanguages`), operational gates (`maintenanceMode`, `maintenanceMessage`, `allowRegistration`, `allowTeacherApplications`), and global AI limits (`freeDailyAiLimit`, `proDailyAiLimit`).
+- **`platformContent` (`apps/api/src/database/models/platformContent.model.ts`):** Singleton (`key: "default"`) storing `draft` and `published` CMS structures (hero content, notice banner, pricing note, footer tagline, About/Contact copy, navbar/footer links, FAQs, **SEO metadata**, and **static policy summaries**) plus `publishedAt`.
+- **`featureFlags` (`apps/api/src/database/models/featureFlag.model.ts`):** Database-backed toggles (`key` unique) storing `enabled`, `rolloutPercent`, `allowedRoles`, optional schedule windows, and settings metadata for safe module gating.
+- **`coupons` (`apps/api/src/database/models/coupon.model.ts`):** Promotional discount coupons (`code` unique uppercase, `discountType`, `discountValue`, `currency`, `applicableTo`, `minOrderAmount`, `maxUses`, `usedCount`, `isActive`, `expiresAt`).
+- **`marketingCampaigns` (`apps/api/src/database/models/marketingCampaign.model.ts`):** Tracked promotional campaigns (`channel`, `status`, copy, optional `couponCode`, audience, impressions/clicks/conversions).
 - **`contactSubmissions` (`apps/api/src/database/models/contactSubmission.model.ts`):** Persists public `/contact` support submissions (`fullName`, `email`, `category`, `subject`, `message`, `status`, `resolutionNotes`, `resolvedBy`).
 
 ## 5. Migrations, Backups & Rollback Procedures
 
-- **Non-Destructive Migration:** `pnpm --filter @skillsphere/api db:migrate` runs [`migrate.ts`](../apps/api/src/scripts/migrate.ts), backfilling `mfaEnabled`, `certificateSettings`, and `isMandatory` defaults on legacy documents, initializing singleton settings/CMS records, and syncing Mongoose indexes without dropping existing data.
-- **Owner Bootstrap CLI:** Set `OWNER_BOOTSTRAP_EMAIL`, `OWNER_BOOTSTRAP_PASSWORD`, and `OWNER_BOOTSTRAP_NAME` in the environment and run `pnpm --filter @skillsphere/api bootstrap:owner` to securely create or promote the Platform Owner account (never hardcoded in source).
+- **Non-Destructive Migration:** `pnpm --filter @skillsphere/api db:migrate` runs [`migrate.ts`](../apps/api/src/scripts/migrate.ts), migrating any legacy `adminRole: "owner"` rows to `"super_admin"` with full `ALL_ADMIN_PERMISSIONS`, backfilling `mfaEnabled`, `certificateSettings`, and `isMandatory` defaults, seeding default `featureFlags`, initializing singleton settings/CMS records, and syncing Mongoose indexes without dropping existing data.
+- **Primary Admin Bootstrap CLI:** Set `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`, and `ADMIN_BOOTSTRAP_NAME` in the environment and run `pnpm --filter @skillsphere/api bootstrap:admin` to securely create or promote the primary `super_admin` account (legacy `OWNER_BOOTSTRAP_*` env vars remain accepted as fallbacks during migration).
 - **Backup Before Release:** Run `MONGODB_URI=... node infrastructure/scripts/backup-db.mjs` to dump every collection into timestamped JSON snapshots plus `manifest.json` under `infrastructure/backups/`.
 - **Rollback / Restore:** Run `MONGODB_URI=... node infrastructure/scripts/restore-db.mjs <backupDir>` (upsert missing documents non-destructively) or add `--replace` to restore a collection snapshot cleanly during incident recovery.
 

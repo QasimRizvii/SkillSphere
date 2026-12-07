@@ -9,6 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "@/routes/AppRouter";
+import * as adminService from "@/services/adminService";
 import * as teacherService from "@/services/teacherService";
 import { useAuthStore } from "@/store/authStore";
 
@@ -195,10 +196,11 @@ describe("SkillSphere M3 Teacher Onboarding & Admin Review UI", () => {
 
     useAuthStore.setState({
       accessToken: "admin-token",
-      user: makeUser({ adminRole: "admin", email: "admin@skillsphere.ai" }),
+      user: makeUser({ adminRole: "super_admin", email: "admin@skillsphere.ai" }),
       isInitialized: true,
     });
 
+    vi.spyOn(adminService, "listAdminTeachers").mockResolvedValue([]);
     vi.spyOn(teacherService, "listAdminTeacherApplications").mockResolvedValue({
       items: [submittedApp],
       pagination: {
@@ -216,18 +218,16 @@ describe("SkillSphere M3 Teacher Onboarding & Admin Review UI", () => {
 
     renderAt("/admin/teacher-applications");
 
-    expect(
-      await screen.findByRole("heading", { name: /Teacher Applications Review/i }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Teachers & Splits/i })).toBeInTheDocument();
     expect(await screen.findByText(/degree\.pdf/i)).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText(/Reviewer Decision Notes/i), "Credentials verified.");
-    await user.click(screen.getByRole("button", { name: /Approve Application/i }));
+    await user.type(screen.getByLabelText(/Reviewer Note/i), "Credentials verified.");
+    await user.click(screen.getByRole("button", { name: /^Approve$/i }));
 
     expect(reviewSpy).toHaveBeenCalledWith(submittedApp.id, {
       action: "approve",
       notes: "Credentials verified.",
     });
-    expect(await screen.findByText(/Status is now "approved"/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Application approve recorded\./i)).toBeInTheDocument();
   });
 });

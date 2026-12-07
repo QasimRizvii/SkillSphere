@@ -13,7 +13,7 @@ import {
   upsertCourseReviewSchema,
 } from "@skillsphere/validation";
 import { Router, type RequestHandler, type Router as ExpressRouter } from "express";
-import { requireAdmin, requireCapability } from "../../middleware/auth.middleware.js";
+import { requireCapability, requirePermission } from "../../middleware/auth.middleware.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
 import type { CommunityController } from "./community.controller.js";
 
@@ -194,7 +194,7 @@ export function createAdminCommunityReportsRouter(options: {
   requireAuth: RequestHandler;
 }): ExpressRouter {
   const router: ExpressRouter = Router();
-  const guardAdmin = requireAdmin();
+  const guardAdmin = requirePermission("courses:manage");
 
   router.get("/", options.requireAuth, guardAdmin, options.controller.listCommunityReports);
   router.patch(

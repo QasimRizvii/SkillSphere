@@ -168,11 +168,15 @@ export class AiService {
     const dynamicSettings = this.platformSettingsProvider
       ? await this.platformSettingsProvider()
       : null;
-    const dailyRequestLimit = dynamicSettings
+    const defaultTierLimit = dynamicSettings
       ? tier === "pro"
         ? dynamicSettings.proDailyAiLimit
         : dynamicSettings.freeDailyAiLimit
       : basePolicy.dailyRequestLimit;
+    const dailyRequestLimit =
+      typeof user.customDailyAiLimit === "number" && user.customDailyAiLimit > 0
+        ? user.customDailyAiLimit
+        : defaultTierLimit;
     const policy = { ...basePolicy, dailyRequestLimit };
     const { dayStart, monthStart } = getUtcBoundaries();
     const usage = await this.aiRepository.getQuotaUsage(userId, dayStart, monthStart);
@@ -764,14 +768,14 @@ export class AiService {
   public async generateQuizDraft(
     actorId: string,
     input: GenerateQuizDraftInput,
-    options: { allowOwner?: boolean } = {},
+    options: { allowAdmin?: boolean } = {},
   ): Promise<AiGeneratedQuizDraftDto> {
     const course = await this.courseRepository.findCourseById(input.courseId);
     if (!course) {
       throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
     }
 
-    if (course.teacherId !== actorId && !options.allowOwner) {
+    if (course.teacherId !== actorId && !options.allowAdmin) {
       throw new AppError("You can only generate quizzes for your own courses", 403, "FORBIDDEN");
     }
 

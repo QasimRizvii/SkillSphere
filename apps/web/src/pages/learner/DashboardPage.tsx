@@ -456,8 +456,8 @@ export function DashboardPage() {
                     </LinkButton>
                   )}
                   {user.adminRole === "admin" || user.adminRole === "super_admin" ? (
-                    <LinkButton to="/admin/teacher-applications" variant="ghost" size="sm">
-                      Admin Review Queue
+                    <LinkButton to="/admin?section=teachers" variant="ghost" size="sm">
+                      Admin Portal
                     </LinkButton>
                   ) : null}
                 </div>

@@ -25,7 +25,7 @@
 
 ## Key Updates Verified in Phases 2–6
 
-- **Owner Portal & RBAC Isolation (`/owner`):** Enforced strictly via `requireOwner()` on both backend APIs (`/owner/users/:id/status`, `/owner/courses/:id` delete/restore, `/owner/cms/*`, `/owner/settings`, `/owner/notifications/broadcast`, `/owner/ai/generate-quiz`) and frontend `Navbar`/`AppRouter`. Regular `admin` accounts cannot access Owner routes or see `/owner` links.
+- **Centralized Admin Panel & RBAC Isolation (`/admin`):** Enforced via `requireAdmin()` and granular `requirePermission(...)` on backend APIs (`/admin/users/*`, `/admin/courses/*`, `/admin/cms/*`, `/admin/settings`, `/admin/notifications/broadcast`, `/admin/ai/*`, `/admin/finance/*`, `/admin/marketing/*`, `/admin/feature-flags`, `/admin/system/*`, `/admin/admins/*`) and permission-aware frontend navigation in `Navbar`/`AppRouter`/`AdminPortalPage`. Delegated `admin` users only access modules included in their `adminPermissions`.
 - **MFA Backup-Code Integrity (`apps/api/src/modules/auth/auth.service.ts`):** Resolved the bug where `setupMfa()` returned unpersisted backup codes separate from `enableMfa()`. Now `setupMfa()` stores only the encrypted pending TOTP secret (`backupCodes: []`), and `enableMfa()` generates, hashes, saves, and returns the exact working single-use backup codes once verification passes.
 - **Sessions & Multi-Device Revocation:** `auth.middleware.ts` refreshes session `lastUsedAt` (throttled >60s); `DELETE /api/v1/auth/sessions/others` revokes every non-current session while preserving the active browser session; `ProfilePage.tsx` parses browser/OS honestly without fabricating IP geolocation and requires confirmation modals before revoking sessions.
 - **Avatar Upload & Preferences:** `/users/me/avatar` uses `multer` (`5 MB` limit) + `detectMagicMimeType` PNG/JPEG/WEBP validation (`ALLOWED_IMAGE_MIME_TYPES`), storing cleanly under `LocalCourseMediaStorage` (ready for an S3/R2 adapter swap). IANA timezone validation runs via `Intl.DateTimeFormat`, UI language (`en`, `hi`, `es`) persists to MongoDB and syncs `<html lang>`, and dates across key pages render in the user's selected timezone.
@@ -34,7 +34,7 @@
   - Fixed `course_id` vs `id` matching in Roadmaps & Recommendations and multi-word interest/goal tokenization.
   - Wired multi-turn `history` and structured JSON LLM prompts across **all 9 endpoints** in `OpenAICompatibleProvider` (supporting `openai`, `openai_compatible`, and `gemini`).
   - Unconfigured `.env` environments now return an explicit `503 AI_PROVIDER_NOT_CONFIGURED` setup message instead of silently impersonating live AI or charging fake `estimatedCostUsd` values (`AI_ALLOW_DETERMINISTIC_FALLBACK=true` remains available explicitly for offline preview; tests use isolated test mode).
-  - Blocked `revoked` enrollments from Tutor/Assist AI calls, fixed Insights double quota consumption (now logs 1 request) and `userId`-filtered attempt queries, switched AI rate limiting to `req.auth?.userId ?? req.ip`, and added `/owner/ai/generate-quiz`.
+  - Blocked `revoked` enrollments from Tutor/Assist AI calls, fixed Insights double quota consumption (now logs 1 request) and `userId`-filtered attempt queries, switched AI rate limiting to `req.auth?.userId ?? req.ip`, and added `/admin/ai/generate-quiz`.
 
 ---
 

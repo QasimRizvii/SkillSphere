@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useNavigate } from "react-router-dom";
 import {
-  isOwnerAdminRole,
   isPrivilegedAdminRole,
+  isSuperAdminRole,
   type AuthSessionDto,
   type MfaSetupPayload,
   type SupportedUiLanguage,
@@ -197,10 +197,8 @@ export function ProfilePage() {
     return null;
   }
 
-  const accountRoleLabel = isOwnerAdminRole(user.adminRole)
-    ? user.adminRole === "super_admin"
-      ? "Super Admin"
-      : "Platform Owner"
+  const accountRoleLabel = isSuperAdminRole(user.adminRole)
+    ? "Super Admin"
     : isPrivilegedAdminRole(user.adminRole)
       ? "Administrator"
       : user.capabilities.teacher
@@ -832,9 +830,9 @@ export function ProfilePage() {
                   </Badge>
                 </div>
                 <p className="text-sm text-text-secondary">
-                  Protect your account with an authenticator app (recommended for Platform Owners,
-                  Admins, and Educators). Single-use recovery backup codes are generated once
-                  verification completes.
+                  Protect your account with an authenticator app (recommended for Super Admins,
+                  Administrators, and Educators). Single-use recovery backup codes are generated
+                  once verification completes.
                 </p>
 
                 {mfaNotice ? (

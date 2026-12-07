@@ -5,9 +5,13 @@ export function formatCoursePrice(course: Pick<CourseSummaryDto, "pricing">): st
   if (course.pricing.isFree || course.pricing.amount === 0) {
     return "Free";
   }
-  return course.pricing.currency === "USD"
-    ? `$${course.pricing.amount}`
-    : `₹${course.pricing.amount}`;
+  const symbol = course.pricing.currency === "USD" ? "$" : "₹";
+  const discount = course.pricing.discountPercent ?? 0;
+  const effective = course.pricing.effectiveAmount ?? course.pricing.amount;
+  if (discount > 0 && effective < course.pricing.amount) {
+    return `${symbol}${effective} (${discount}% off)`;
+  }
+  return `${symbol}${course.pricing.amount}`;
 }
 
 export function resolveThumbnailSrc(thumbnailUrl: string | null): string | null {

@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { CheckoutOrderPayloadDto, CourseCurrency } from "@skillsphere/shared-types";
-import { CheckCircle2, CreditCard, ShieldCheck, XCircle } from "lucide-react";
+import { CheckCircle2, CreditCard, ShieldCheck, Tag, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { ApiClientError } from "@/services/apiClient";
 import { createCheckoutOrder, verifyPaymentCallback } from "@/services/billingService";
@@ -27,46 +28,49 @@ export function CheckoutModal({ target, onClose, onSuccess }: CheckoutModalProps
   const setUser = useAuthStore((state) => state.setUser);
 
   const [order, setOrder] = useState<CheckoutOrderPayloadDto | null>(null);
+  const [couponCode, setCouponCode] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
   const [isLoadingOrder, setIsLoadingOrder] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
+  const initOrder = useCallback(
+    async (code?: string) => {
+      if (!target) return;
+      setIsLoadingOrder(true);
+      setError(null);
+      setStatusMessage(null);
+      try {
+        const created = await createCheckoutOrder({
+          itemType: target.itemType,
+          ...(target.courseId ? { courseId: target.courseId } : {}),
+          ...(target.planCode ? { planCode: target.planCode } : {}),
+          currency: target.currency,
+          ...(code?.trim() ? { couponCode: code.trim().toUpperCase() } : {}),
+        });
+        setOrder(created);
+        setAppliedCoupon(created.payment.couponCode ?? null);
+      } catch (err) {
+        setError(err instanceof ApiClientError ? err.message : "Could not initialize checkout.");
+      } finally {
+        setIsLoadingOrder(false);
+      }
+    },
+    [target],
+  );
+
   useEffect(() => {
     if (!target) {
       setOrder(null);
+      setCouponCode("");
+      setAppliedCoupon(null);
       setError(null);
       setStatusMessage(null);
       return;
     }
-
-    let active = true;
-    setIsLoadingOrder(true);
-    setError(null);
-    setStatusMessage(null);
-
-    createCheckoutOrder({
-      itemType: target.itemType,
-      ...(target.courseId ? { courseId: target.courseId } : {}),
-      ...(target.planCode ? { planCode: target.planCode } : {}),
-      currency: target.currency,
-    })
-      .then((created) => {
-        if (active) setOrder(created);
-      })
-      .catch((err) => {
-        if (active) {
-          setError(err instanceof ApiClientError ? err.message : "Could not initialize checkout.");
-        }
-      })
-      .finally(() => {
-        if (active) setIsLoadingOrder(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [target]);
+    void initOrder();
+  }, [target, initOrder]);
 
   const handleSandboxCallback = async (simulateFailure: boolean) => {
     if (!order || !target) return;
@@ -125,14 +129,45 @@ export function CheckoutModal({ target, onClose, onSuccess }: CheckoutModalProps
               {order.payment.currency === "INR" ? "₹" : "$"}
               {order.payment.grossAmount} {order.payment.currency}
             </p>
+            {order.payment.discountAmount && order.payment.discountAmount > 0 ? (
+              <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
+                Coupon {order.payment.couponCode} applied: saved{" "}
+                {order.payment.currency === "INR" ? "₹" : "$"}
+                {order.payment.discountAmount}
+              </p>
+            ) : null}
             <p className="text-xs text-text-secondary">
               Invoice: <strong className="text-text-main">{order.payment.invoiceNumber}</strong> •
               Gateway Ref: {order.payment.providerOrderId}
             </p>
-            <div className="flex items-center gap-2 text-xs text-teal-700">
+            <div className="flex items-center gap-2 text-xs text-teal-700 dark:text-teal-400">
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
               <span>Amount computed server-side; verified via HMAC-SHA256 signature.</span>
             </div>
+            {!statusMessage ? (
+              <div className="flex items-end gap-2 border-t border-border-subtle pt-3">
+                <div className="flex-1">
+                  <Input
+                    label="Promo / Coupon Code"
+                    value={couponCode}
+                    onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                    placeholder="e.g. LAUNCH100"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    isLoadingOrder || !couponCode.trim() || appliedCoupon === couponCode.trim()
+                  }
+                  onClick={() => void initOrder(couponCode)}
+                >
+                  <Tag className="h-3.5 w-3.5" aria-hidden="true" />
+                  Apply
+                </Button>
+              </div>
+            ) : null}
           </div>
         ) : null}
 

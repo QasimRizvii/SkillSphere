@@ -112,7 +112,7 @@ async function createAccount(
     user.teacherStatus = "approved";
   }
   if (opts.isAdmin) {
-    user.adminRole = "admin";
+    user.adminRole = "super_admin";
   }
 
   const login = await request(harness.app).post("/api/v1/auth/login").send({
@@ -477,15 +477,15 @@ describe("M6 AI Learning Engine API: Tutor, Roadmaps, Quizzes, Caching, Quotas &
       fullName: "Revoked Learner",
       email: "revoked-learner@example.com",
     });
-    const owner = await createAccount(harness, {
-      fullName: "Platform Owner",
-      email: "owner-ai@example.com",
+    const superAdmin = await createAccount(harness, {
+      fullName: "Platform Admin",
+      email: "admin-ai@example.com",
     });
-    harness.authRepository.users.get(owner.userId)!.adminRole = "owner";
+    harness.authRepository.users.get(superAdmin.userId)!.adminRole = "super_admin";
 
     const catRes = await request(harness.app)
       .post("/api/v1/admin/categories")
-      .set("Authorization", `Bearer ${owner.token}`)
+      .set("Authorization", `Bearer ${superAdmin.token}`)
       .send({
         name: "Systems",
         slug: "systems-ai-test",
@@ -497,8 +497,8 @@ describe("M6 AI Learning Engine API: Tutor, Roadmaps, Quizzes, Caching, Quotas &
     const categoryId = catRes.body.data.category.id as string;
 
     const courseRes = await request(harness.app)
-      .post("/api/v1/owner/courses")
-      .set("Authorization", `Bearer ${owner.token}`)
+      .post("/api/v1/admin/courses")
+      .set("Authorization", `Bearer ${superAdmin.token}`)
       .send({
         title: "Reliability Patterns",
         subtitle: "Graceful degradation and quotas",
@@ -515,8 +515,8 @@ describe("M6 AI Learning Engine API: Tutor, Roadmaps, Quizzes, Caching, Quotas &
     const courseId = courseRes.body.data.course.id as string;
 
     const currRes = await request(harness.app)
-      .put(`/api/v1/owner/courses/${courseId}/curriculum`)
-      .set("Authorization", `Bearer ${owner.token}`)
+      .put(`/api/v1/admin/courses/${courseId}/curriculum`)
+      .set("Authorization", `Bearer ${superAdmin.token}`)
       .send({
         sections: [
           {
@@ -541,8 +541,8 @@ describe("M6 AI Learning Engine API: Tutor, Roadmaps, Quizzes, Caching, Quotas &
     const lessonId = currRes.body.data.course.sections[0].lessons[0].lessonId as string;
 
     const pubRes = await request(harness.app)
-      .post(`/api/v1/owner/courses/${courseId}/publish`)
-      .set("Authorization", `Bearer ${owner.token}`)
+      .post(`/api/v1/admin/courses/${courseId}/publish`)
+      .set("Authorization", `Bearer ${superAdmin.token}`)
       .send({});
     expect(pubRes.status).toBe(200);
 
@@ -553,10 +553,10 @@ describe("M6 AI Learning Engine API: Tutor, Roadmaps, Quizzes, Caching, Quotas &
     expect(enrollRes.status).toBe(201);
     const enrollmentId = enrollRes.body.data.enrollment.id as string;
 
-    // Revoke enrollment via Owner governance endpoint
+    // Revoke enrollment via Admin governance endpoint
     const revokeRes = await request(harness.app)
-      .patch(`/api/v1/owner/users/${learner.userId}/enrollments/${enrollmentId}`)
-      .set("Authorization", `Bearer ${owner.token}`)
+      .patch(`/api/v1/admin/users/${learner.userId}/enrollments/${enrollmentId}/status`)
+      .set("Authorization", `Bearer ${superAdmin.token}`)
       .send({ status: "revoked", reason: "Policy violation test" });
     expect(revokeRes.status).toBe(200);
 
@@ -582,10 +582,10 @@ describe("M6 AI Learning Engine API: Tutor, Roadmaps, Quizzes, Caching, Quotas &
       .set("Authorization", `Bearer ${learner.token}`);
     expect(quotaAfter.body.data.quota.dailyRequestsUsed).toBe(1);
 
-    // 3. Owner quiz generation works via /owner/ai/generate-quiz (and regular teacher cannot access owner route)
-    const ownerGen = await request(harness.app)
-      .post("/api/v1/owner/ai/generate-quiz")
-      .set("Authorization", `Bearer ${owner.token}`)
+    // 3. Admin quiz generation works via /admin/ai/generate-quiz (and regular teacher cannot access admin route)
+    const adminGen = await request(harness.app)
+      .post("/api/v1/admin/ai/generate-quiz")
+      .set("Authorization", `Bearer ${superAdmin.token}`)
       .send({
         courseId,
         lessonId,
@@ -593,11 +593,11 @@ describe("M6 AI Learning Engine API: Tutor, Roadmaps, Quizzes, Caching, Quotas &
         questionCount: 2,
         difficulty: "intermediate",
       });
-    expect(ownerGen.status).toBe(200);
-    expect(ownerGen.body.data.draft.questions.length).toBeGreaterThan(0);
+    expect(adminGen.status).toBe(200);
+    expect(adminGen.body.data.draft.questions.length).toBeGreaterThan(0);
 
-    const teacherBlockedOwner = await request(harness.app)
-      .post("/api/v1/owner/ai/generate-quiz")
+    const teacherBlockedAdmin = await request(harness.app)
+      .post("/api/v1/admin/ai/generate-quiz")
       .set("Authorization", `Bearer ${teacher.token}`)
       .send({
         courseId,
@@ -606,6 +606,6 @@ describe("M6 AI Learning Engine API: Tutor, Roadmaps, Quizzes, Caching, Quotas &
         questionCount: 2,
         difficulty: "intermediate",
       });
-    expect(teacherBlockedOwner.status).toBe(403);
+    expect(teacherBlockedAdmin.status).toBe(403);
   });
 });

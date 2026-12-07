@@ -1,7 +1,10 @@
 import {
   type AccountCapability,
-  isOwnerAdminRole,
+  type AdminPermission,
+  hasAdminPermission,
   isPrivilegedAdminRole,
+  normalizeAdminRole,
+  resolveAdminPermissions,
 } from "@skillsphere/shared-types";
 import type { NextFunction, Request, Response } from "express";
 import type { IAuthRepository } from "../modules/auth/auth.repository.js";
@@ -44,11 +47,15 @@ async function resolveBearerAuth(authRepo: IAuthRepository, req: Request) {
     void authRepo.touchSessionLastUsed(session.id, now).catch(() => {});
   }
 
+  const adminRole = normalizeAdminRole(user.adminRole);
+  const adminPermissions = resolveAdminPermissions(adminRole, user.adminPermissions);
+
   return {
     userId: user.id,
     sessionId: session.id,
     capabilities: { ...user.capabilities },
-    adminRole: user.adminRole,
+    adminRole,
+    adminPermissions,
     isEmailVerified: user.isEmailVerified,
   };
 }
@@ -128,25 +135,67 @@ export function requireAdmin() {
   };
 }
 
-export function requireOwner() {
+export function requirePermission(permission: AdminPermission) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     if (!req.auth) {
       next(new AppError("Authentication required", 401, "UNAUTHORIZED"));
       return;
     }
 
-    if (!isOwnerAdminRole(req.auth.adminRole)) {
+    if (!isPrivilegedAdminRole(req.auth.adminRole) || !hasAdminPermission(req.auth, permission)) {
       void recordAuditEvent({
         actorId: req.auth.userId,
         actorRole: req.auth.adminRole,
-        action: "security.unauthorized_owner_attempt",
-        targetType: "route",
-        targetId: `${req.method} ${req.originalUrl}`,
+        action: "security.unauthorized_admin_attempt",
+        targetType: "permission",
+        targetId: `${permission} (${req.method} ${req.originalUrl})`,
         status: "denied",
         ipAddress: req.ip ?? null,
         userAgent: req.header("user-agent") ?? null,
       });
-      next(new AppError("Platform Owner privileges required", 403, "OWNER_REQUIRED"));
+      next(
+        new AppError(
+          `Missing required '${permission}' administrator permission`,
+          403,
+          "ADMIN_PERMISSION_REQUIRED",
+        ),
+      );
+      return;
+    }
+
+    next();
+  };
+}
+
+export function requireAnyPermission(permissions: AdminPermission[]) {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.auth) {
+      next(new AppError("Authentication required", 401, "UNAUTHORIZED"));
+      return;
+    }
+
+    const allowed =
+      isPrivilegedAdminRole(req.auth.adminRole) &&
+      permissions.some((permission) => hasAdminPermission(req.auth, permission));
+
+    if (!allowed) {
+      void recordAuditEvent({
+        actorId: req.auth.userId,
+        actorRole: req.auth.adminRole,
+        action: "security.unauthorized_admin_attempt",
+        targetType: "permission",
+        targetId: `${permissions.join("|")} (${req.method} ${req.originalUrl})`,
+        status: "denied",
+        ipAddress: req.ip ?? null,
+        userAgent: req.header("user-agent") ?? null,
+      });
+      next(
+        new AppError(
+          `Missing required administrator permission (${permissions.join(" or ")})`,
+          403,
+          "ADMIN_PERMISSION_REQUIRED",
+        ),
+      );
       return;
     }
 

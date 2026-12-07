@@ -8,7 +8,7 @@ import {
   verifyPaymentCallbackSchema,
 } from "@skillsphere/validation";
 import { Router, type RequestHandler, type Router as ExpressRouter } from "express";
-import { requireAdmin, requireCapability } from "../../middleware/auth.middleware.js";
+import { requireCapability, requirePermission } from "../../middleware/auth.middleware.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
 import type { BillingController } from "./billing.controller.js";
 
@@ -88,7 +88,7 @@ export function createAdminBillingRouter(options: {
   router.patch(
     "/settings",
     options.requireAuth,
-    requireAdmin(),
+    requirePermission("finance:manage"),
     validateRequest({ body: updateBillingSettingsSchema }),
     options.controller.adminUpdateSettings,
   );
@@ -100,12 +100,12 @@ export function createAdminPaymentsRouter(options: {
   requireAuth: RequestHandler;
 }): ExpressRouter {
   const router: ExpressRouter = Router();
-  const guardAdmin = requireAdmin();
-  router.get("/", options.requireAuth, guardAdmin, options.controller.adminListPayments);
+  const guardFinance = requirePermission("finance:manage");
+  router.get("/", options.requireAuth, guardFinance, options.controller.adminListPayments);
   router.post(
     "/:paymentId/refund",
     options.requireAuth,
-    guardAdmin,
+    guardFinance,
     validateRequest({ body: refundPaymentSchema }),
     options.controller.adminRefundPayment,
   );
@@ -117,12 +117,12 @@ export function createAdminPayoutsRouter(options: {
   requireAuth: RequestHandler;
 }): ExpressRouter {
   const router: ExpressRouter = Router();
-  const guardAdmin = requireAdmin();
-  router.get("/", options.requireAuth, guardAdmin, options.controller.adminListPayouts);
+  const guardFinance = requirePermission("finance:manage");
+  router.get("/", options.requireAuth, guardFinance, options.controller.adminListPayouts);
   router.post(
     "/",
     options.requireAuth,
-    guardAdmin,
+    guardFinance,
     validateRequest({ body: createTeacherPayoutSchema }),
     options.controller.adminCreatePayout,
   );

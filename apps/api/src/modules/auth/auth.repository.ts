@@ -1,14 +1,17 @@
 import crypto from "node:crypto";
-import type {
-  AccountStatus,
-  AdminRole,
-  AiPlanTier,
-  AuthSessionDto,
-  PublicUserDto,
-  TeacherCapabilityStatus,
-  ThemePreference,
-  UserCapabilities,
-  UserNotificationPreferences,
+import {
+  type AccountStatus,
+  type AdminPermission,
+  type AdminRole,
+  type AiPlanTier,
+  type AuthSessionDto,
+  normalizeAdminRole,
+  type PublicUserDto,
+  resolveAdminPermissions,
+  type TeacherCapabilityStatus,
+  type ThemePreference,
+  type UserCapabilities,
+  type UserNotificationPreferences,
 } from "@skillsphere/shared-types";
 import type { UpdateProfileInput } from "@skillsphere/validation";
 import mongoose from "mongoose";
@@ -27,7 +30,9 @@ export interface StoredUserRecord {
   capabilities: UserCapabilities;
   teacherStatus: TeacherCapabilityStatus;
   adminRole: AdminRole;
+  adminPermissions: AdminPermission[];
   subscriptionTier?: AiPlanTier;
+  customDailyAiLimit?: number | null;
   isEmailVerified: boolean;
   emailVerifiedAt: Date | null;
   status: AccountStatus;
@@ -83,8 +88,10 @@ export function toPublicUserDto(user: StoredUserRecord): PublicUserDto {
     email: user.email,
     capabilities: { ...user.capabilities },
     teacherStatus: user.teacherStatus,
-    adminRole: user.adminRole,
+    adminRole: normalizeAdminRole(user.adminRole),
+    adminPermissions: resolveAdminPermissions(user.adminRole, user.adminPermissions),
     subscriptionTier: user.subscriptionTier ?? "free",
+    customDailyAiLimit: user.customDailyAiLimit ?? null,
     isEmailVerified: user.isEmailVerified,
     status: user.status,
     headline: user.headline,
@@ -202,8 +209,10 @@ function mapMongoUser(doc: {
   passwordHash?: string;
   capabilities: UserCapabilities;
   teacherStatus: TeacherCapabilityStatus;
-  adminRole: AdminRole;
+  adminRole: AdminRole | "owner";
+  adminPermissions?: AdminPermission[];
   subscriptionTier?: AiPlanTier;
+  customDailyAiLimit?: number | null;
   isEmailVerified: boolean;
   emailVerifiedAt: Date | null;
   status: AccountStatus;
@@ -236,8 +245,10 @@ function mapMongoUser(doc: {
       teacher: doc.capabilities.teacher,
     },
     teacherStatus: doc.teacherStatus,
-    adminRole: doc.adminRole,
+    adminRole: normalizeAdminRole(doc.adminRole),
+    adminPermissions: resolveAdminPermissions(doc.adminRole, doc.adminPermissions),
     subscriptionTier: doc.subscriptionTier ?? "free",
+    customDailyAiLimit: doc.customDailyAiLimit ?? null,
     isEmailVerified: doc.isEmailVerified,
     emailVerifiedAt: doc.emailVerifiedAt,
     status: doc.status,
@@ -311,7 +322,9 @@ export class MongoAuthRepository implements IAuthRepository {
       capabilities: { learner: true, teacher: false },
       teacherStatus: "none",
       adminRole: "none",
+      adminPermissions: [],
       subscriptionTier: "free",
+      customDailyAiLimit: null,
       isEmailVerified: false,
       status: "active",
     });
@@ -694,7 +707,9 @@ export class InMemoryAuthRepository implements IAuthRepository {
       capabilities: { learner: true, teacher: false },
       teacherStatus: "none",
       adminRole: "none",
+      adminPermissions: [],
       subscriptionTier: "free",
+      customDailyAiLimit: null,
       isEmailVerified: false,
       emailVerifiedAt: null,
       status: "active",

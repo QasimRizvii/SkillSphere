@@ -1,5 +1,6 @@
 import type {
   AccountStatus,
+  AdminPermission,
   AdminRole,
   AiPlanTier,
   TeacherCapabilityStatus,
@@ -15,8 +16,10 @@ export interface UserDocument {
   passwordHash: string;
   capabilities: UserCapabilities;
   teacherStatus: TeacherCapabilityStatus;
-  adminRole: AdminRole;
+  adminRole: AdminRole | "owner";
+  adminPermissions: AdminPermission[];
   subscriptionTier: AiPlanTier;
+  customDailyAiLimit: number | null;
   isEmailVerified: boolean;
   emailVerifiedAt: Date | null;
   status: AccountStatus;
@@ -80,11 +83,21 @@ const userSchema = new Schema<UserDocument>(
       default: "none",
       required: true,
     },
+    adminPermissions: {
+      type: [String],
+      default: [],
+    },
     subscriptionTier: {
       type: String,
       enum: ["free", "pro"],
       default: "free",
       required: true,
+    },
+    customDailyAiLimit: {
+      type: Number,
+      default: null,
+      min: 1,
+      max: 10000,
     },
     isEmailVerified: {
       type: Boolean,

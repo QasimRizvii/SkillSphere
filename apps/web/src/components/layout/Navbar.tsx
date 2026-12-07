@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
-  isOwnerAdminRole,
+  hasAdminPermission,
   isPrivilegedAdminRole,
   type NotificationDto,
   type PublicUserDto,
@@ -10,7 +10,6 @@ import {
   ArrowRight,
   Bell,
   ChevronDown,
-  Crown,
   GraduationCap,
   LogOut,
   Menu,
@@ -58,12 +57,14 @@ function isNavRouteActive(to: string, pathname: string, search: string): boolean
     if (pathname !== targetPath) return false;
     const expectedParams = new URLSearchParams(targetQuery);
     const currentParams = new URLSearchParams(search);
-    const tab = expectedParams.get("tab");
-    const currentTab = currentParams.get("tab");
-    if (tab === "overview" && targetPath === "/owner" && !currentTab) {
-      return true;
-    }
-    return currentTab === tab && tab !== null;
+    const section = expectedParams.get("section");
+    const currentSection = currentParams.get("section");
+    return currentSection === section && section !== null;
+  }
+
+  if (targetPath === "/admin") {
+    const currentSection = new URLSearchParams(search).get("section");
+    return pathname === "/admin" && (!currentSection || currentSection === "overview");
   }
 
   if (targetPath === "/dashboard") {
@@ -90,46 +91,43 @@ function resolveRoleNav(
     };
   }
 
-  if (isOwnerAdminRole(user.adminRole)) {
-    const ownerWorkspace: NavItem[] = [
-      { label: "Billing & Payouts", to: "/admin/billing" },
-      { label: "Teacher Approvals", to: "/admin/teacher-applications" },
-      { label: "Course Moderation", to: "/admin/courses" },
-      { label: t("nav.dashboard", "Student Dashboard"), to: "/dashboard" },
-      { label: t("nav.teacherDashboard", "Teacher Studio"), to: "/teacher/dashboard" },
-    ];
-    return {
-      roleLabel: user.adminRole === "super_admin" ? "Super Admin" : "Owner",
-      primary: [
-        { label: t("nav.ownerPortal", "Owner Portal"), to: "/owner?tab=overview" },
-        { label: "Courses", to: "/owner?tab=courses" },
-        { label: "Users", to: "/owner?tab=users" },
-        { label: "Website CMS", to: "/owner?tab=cms" },
-        { label: "Settings", to: "/owner?tab=settings" },
-      ],
-      dropdownLabel: t("nav.workspace", "Workspace"),
-      dropdownItems: ownerWorkspace,
-      mobileSecondary: ownerWorkspace,
-    };
-  }
-
   if (isPrivilegedAdminRole(user.adminRole)) {
-    const adminExtras: NavItem[] = [
-      { label: t("nav.exploreCourses", "Explore Courses"), to: "/courses" },
-      { label: t("nav.messages", "Messages"), to: "/messages" },
-    ];
+    const primary: NavItem[] = [{ label: t("nav.adminPortal", "Admin Portal"), to: "/admin" }];
+    if (hasAdminPermission(user, "courses:manage")) {
+      primary.push({ label: "Courses", to: "/admin?section=courses" });
+    }
+    if (hasAdminPermission(user, "students:manage")) {
+      primary.push({ label: "Students", to: "/admin?section=students" });
+    }
+    if (hasAdminPermission(user, "website:manage")) {
+      primary.push({ label: "Website CMS", to: "/admin?section=website" });
+    }
+    if (hasAdminPermission(user, "settings:manage")) {
+      primary.push({ label: "Settings", to: "/admin?section=settings" });
+    }
+
+    const adminWorkspace: NavItem[] = [];
+    if (hasAdminPermission(user, "teachers:manage")) {
+      adminWorkspace.push({ label: "Teachers", to: "/admin?section=teachers" });
+    }
+    if (hasAdminPermission(user, "finance:manage")) {
+      adminWorkspace.push({ label: "Payments & Finance", to: "/admin?section=finance" });
+    }
+    adminWorkspace.push({ label: t("nav.dashboard", "Student Dashboard"), to: "/dashboard" });
+    if (user.capabilities.teacher) {
+      adminWorkspace.push({
+        label: t("nav.teacherDashboard", "Teacher Studio"),
+        to: "/teacher/dashboard",
+      });
+    }
+    adminWorkspace.push({ label: t("nav.messages", "Messages"), to: "/messages" });
+
     return {
-      roleLabel: "Admin",
-      primary: [
-        { label: "Teacher Approvals", to: "/admin/teacher-applications" },
-        { label: "Course Moderation", to: "/admin/courses" },
-        { label: "Billing & Payouts", to: "/admin/billing" },
-        { label: t("nav.dashboard", "Dashboard"), to: "/dashboard" },
-        { label: t("nav.aiHub", "AI Hub"), to: "/ai-hub" },
-      ],
-      dropdownLabel: t("nav.more", "More"),
-      dropdownItems: adminExtras,
-      mobileSecondary: adminExtras,
+      roleLabel: user.adminRole === "super_admin" ? "Super Admin" : "Admin",
+      primary,
+      dropdownLabel: t("nav.workspace", "Workspace"),
+      dropdownItems: adminWorkspace,
+      mobileSecondary: adminWorkspace,
     };
   }
 
@@ -201,7 +199,6 @@ export function Navbar() {
   const logoUrl = settings?.logoUrl?.trim() || null;
   const tagline = settings?.tagline?.trim() || BRAND.tagline;
 
-  const isOwner = isOwnerAdminRole(user?.adminRole);
   const isAdmin = isPrivilegedAdminRole(user?.adminRole);
 
   const navConfig = useMemo(
@@ -290,7 +287,6 @@ export function Navbar() {
   };
 
   const renderRoleBadgeIcon = () => {
-    if (isOwner) return <Crown className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />;
     if (isAdmin)
       return <ShieldCheck className="h-3.5 w-3.5 text-brand-primary" aria-hidden="true" />;
     if (user?.capabilities.teacher) {
@@ -305,7 +301,7 @@ export function Navbar() {
       className={cn(
         "sticky top-0 z-40 border-b transition-all duration-200",
         isScrolled
-          ? "border-slate-200/90 bg-white/95 shadow-[0_6px_20px_-10px_rgba(15,23,42,0.16)] backdrop-blur-md"
+          ? "border-border-subtle bg-surface-card/95 shadow-[0_6px_20px_-10px_rgba(15,23,42,0.16)] backdrop-blur-md"
           : "border-border-subtle bg-surface-card/95 backdrop-blur-sm",
       )}
     >
@@ -320,8 +316,8 @@ export function Navbar() {
         <Link
           to={
             user
-              ? isOwner
-                ? "/owner"
+              ? isAdmin
+                ? "/admin"
                 : user.capabilities.teacher
                   ? "/teacher/dashboard"
                   : "/dashboard"
@@ -594,15 +590,15 @@ export function Navbar() {
                       >
                         Billing &amp; Plan
                       </Link>
-                      {isOwner ? (
+                      {isAdmin ? (
                         <Link
-                          to="/owner"
+                          to="/admin"
                           role="menuitem"
                           onClick={() => setProfileMenuOpen(false)}
                           className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-brand-primary hover:bg-brand-primary/8"
                         >
-                          <Crown className="h-3.5 w-3.5" aria-hidden="true" />
-                          Owner Control Center
+                          <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                          Admin Control Panel
                         </Link>
                       ) : null}
                     </div>

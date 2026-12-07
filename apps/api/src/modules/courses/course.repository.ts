@@ -169,7 +169,17 @@ export function toCourseSummaryDto(
       showThumbnail && record.thumbnailStorageKey
         ? COURSE_ENDPOINTS.thumbnail(record.thumbnailStorageKey)
         : null,
-    pricing: { ...record.pricing },
+    pricing: (() => {
+      const discountPercent = record.pricing.isFree ? 0 : (record.pricing.discountPercent ?? 0);
+      const effectiveAmount = record.pricing.isFree
+        ? 0
+        : Number((record.pricing.amount * (1 - discountPercent / 100)).toFixed(2));
+      return {
+        ...record.pricing,
+        discountPercent,
+        effectiveAmount,
+      };
+    })(),
     tags: [...record.tags],
     totalDurationMinutes: record.totalDurationMinutes,
     totalLessons: record.totalLessons,
@@ -1012,7 +1022,17 @@ export class InMemoryCourseRepository implements ICourseRepository {
       ...record,
       ...(category ? { categoryName: category.name, categorySlug: category.slug } : {}),
       ...(instructor ? { instructor } : {}),
-      pricing: { ...record.pricing },
+      pricing: (() => {
+        const discountPercent = record.pricing.isFree ? 0 : (record.pricing.discountPercent ?? 0);
+        const effectiveAmount = record.pricing.isFree
+          ? 0
+          : Number((record.pricing.amount * (1 - discountPercent / 100)).toFixed(2));
+        return {
+          ...record.pricing,
+          discountPercent,
+          effectiveAmount,
+        };
+      })(),
       learningOutcomes: [...record.learningOutcomes],
       prerequisites: [...record.prerequisites],
       tags: [...record.tags],

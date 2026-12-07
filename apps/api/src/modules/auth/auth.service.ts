@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import {
-  isOwnerAdminRole,
   isPrivilegedAdminRole,
   type AuthSessionDto,
   type AuthSessionPayload,
@@ -112,6 +111,7 @@ export class AuthService {
       sid: sessionId,
       capabilities: { ...user.capabilities },
       adminRole: user.adminRole,
+      adminPermissions: user.adminPermissions,
       isEmailVerified: user.isEmailVerified,
     });
 
@@ -306,7 +306,7 @@ export class AuthService {
         actorId: updatedUser.id,
         actorEmail: updatedUser.email,
         actorRole: updatedUser.adminRole,
-        action: isOwnerAdminRole(updatedUser.adminRole) ? "owner.login" : "admin.login",
+        action: "admin.login",
         targetType: "session",
         targetId: updatedUser.email,
         status: "success",
@@ -371,6 +371,7 @@ export class AuthService {
       sid: session.id,
       capabilities: { ...user.capabilities },
       adminRole: user.adminRole,
+      adminPermissions: user.adminPermissions,
       isEmailVerified: user.isEmailVerified,
     });
 

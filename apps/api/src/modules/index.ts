@@ -62,7 +62,7 @@ import { healthRouter } from "./health/health.routes.js";
 import { AiController } from "./ai/ai.controller.js";
 import type { IAiServiceClient } from "./ai/ai.client.js";
 import type { IAiRepository } from "./ai/ai.repository.js";
-import { createAiRouter, createOwnerAiRouter, createTeacherAiRouter } from "./ai/ai.routes.js";
+import { createAiRouter, createAdminAiRouter, createTeacherAiRouter } from "./ai/ai.routes.js";
 import { AiService } from "./ai/ai.service.js";
 import { LearningController } from "./learning/learning.controller.js";
 import type { ILearningRepository } from "./learning/learning.repository.js";
@@ -83,14 +83,14 @@ import {
 } from "./teachers/teacher.routes.js";
 import { TeacherService } from "./teachers/teacher.service.js";
 import { createUsersRouter } from "./users/users.routes.js";
-import { OwnerController } from "./owner/owner.controller.js";
-import { OwnerRepository } from "./owner/owner.repository.js";
+import { AdminController } from "./admin/admin.controller.js";
+import { AdminRepository } from "./admin/admin.repository.js";
 import {
+  createAdminRouter,
   createContactRouter,
-  createOwnerRouter,
   createPlatformRouter,
-} from "./owner/owner.routes.js";
-import { OwnerService } from "./owner/owner.service.js";
+} from "./admin/admin.routes.js";
+import { AdminService } from "./admin/admin.service.js";
 
 export interface ApiV1Dependencies {
   authRepository: IAuthRepository;
@@ -174,7 +174,7 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
     deps.realtimeGateway,
     deps.authRepository,
   );
-  const ownerRepository = new OwnerRepository(
+  const adminRepository = new AdminRepository(
     deps.authRepository,
     deps.courseRepository,
     deps.learningRepository,
@@ -182,17 +182,17 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
     deps.teacherRepository,
     deps.aiRepository,
   );
-  const ownerService = new OwnerService(
-    ownerRepository,
+  const adminService = new AdminService(
+    adminRepository,
     deps.authRepository,
     deps.courseRepository,
     deps.learningRepository,
     deps.courseMediaStorage,
     notifications,
   );
-  const ownerController = new OwnerController(ownerService);
+  const adminController = new AdminController(adminService);
 
-  const settingsProvider = () => ownerRepository.getSettings();
+  const settingsProvider = () => adminRepository.getSettings();
   authService.setPlatformSettingsProvider(settingsProvider);
   teacherService.setRuntimeIntegrations({
     platformSettingsProvider: settingsProvider,
@@ -202,14 +202,21 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
   learningService.setNotifications(notifications);
   aiService.setPlatformSettingsProvider(settingsProvider);
   billingService.setNotifications(notifications);
+  billingService.setCouponProvider({
+    findActiveCouponByCode: (code) => adminRepository.findActiveCouponByCode(code),
+    incrementCouponUsage: (code) => adminRepository.incrementCouponUsage(code),
+  });
+  billingService.setTeacherCommissionProvider((teacherUserId) =>
+    adminRepository.getTeacherCommissionByUserId(teacherUserId),
+  );
 
   router.use("/health", healthRouter);
-  router.use("/platform", createPlatformRouter({ controller: ownerController }));
+  router.use("/platform", createPlatformRouter({ controller: adminController }));
   router.use(
     "/contact",
-    createContactRouter({ controller: ownerController, limiter: deps.authLimiter }),
+    createContactRouter({ controller: adminController, limiter: deps.authLimiter }),
   );
-  router.use("/owner", createOwnerRouter({ controller: ownerController, requireAuth }));
+  router.use("/admin", createAdminRouter({ controller: adminController, requireAuth }));
 
   router.use((req: Request, res: Response, next: NextFunction) => {
     const p = req.path;
@@ -218,7 +225,6 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
       p.startsWith("/auth") ||
       p.startsWith("/platform") ||
       p.startsWith("/contact") ||
-      p.startsWith("/owner") ||
       p.startsWith("/admin") ||
       p.startsWith("/users/me") ||
       p.startsWith("/users/avatars") ||
@@ -227,7 +233,7 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
       next();
       return;
     }
-    ownerRepository
+    adminRepository
       .getSettings()
       .then((settings) => {
         if (!settings.maintenanceMode) {
@@ -378,8 +384,8 @@ export function createApiV1Router(deps: ApiV1Dependencies): ExpressRouter {
     }),
   );
   router.use(
-    "/owner/ai",
-    createOwnerAiRouter({
+    "/admin/ai",
+    createAdminAiRouter({
       controller: aiController,
       requireAuth,
       limiter: deps.aiLimiter,

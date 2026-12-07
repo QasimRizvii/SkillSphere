@@ -133,7 +133,7 @@ describe("SkillSphere Public Website & Navigation", () => {
     consoleSpy.mockRestore();
   });
 
-  it("renders role-specific navigation for student, teacher, admin, and owner without exposing owner links to regular admins", async () => {
+  it("renders role-specific navigation for student, teacher, scoped admin, and super admin without exposing owner routes", async () => {
     const user = userEvent.setup();
 
     // 1. Student view
@@ -153,7 +153,7 @@ describe("SkillSphere Public Website & Navigation", () => {
       "href",
       "/dashboard?tab=certificates",
     );
-    expect(within(studentNav).queryByText(/Owner Portal/i)).not.toBeInTheDocument();
+    expect(within(studentNav).queryByText(/Admin Portal/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Notifications$/i })).toBeInTheDocument();
     studentView.unmount();
 
@@ -176,55 +176,58 @@ describe("SkillSphere Public Website & Navigation", () => {
     expect(within(teacherNav).getByRole("link", { name: /^Live Classes$/i })).toBeInTheDocument();
     teacherView.unmount();
 
-    // 3. Moderator Admin view (must NOT expose /owner links)
+    // 3. Scoped Admin view (sees only permitted modules, not Settings or Website CMS)
     useAuthStore.setState({
       accessToken: "test-token",
       user: makeTestUser({
         fullName: "Moderator Lina",
         adminRole: "admin",
+        adminPermissions: ["analytics:read", "courses:manage", "students:manage"],
       }),
       isInitialized: true,
     });
     const adminView = renderRoute("/courses");
     const adminNav = screen.getByRole("navigation", { name: /Primary navigation/i });
-    expect(
-      within(adminNav).getByRole("link", { name: /^Teacher Approvals$/i }),
-    ).toBeInTheDocument();
-    expect(
-      within(adminNav).getByRole("link", { name: /^Course Moderation$/i }),
-    ).toBeInTheDocument();
-    expect(within(adminNav).queryByText(/Owner Portal/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Owner Control Center/i })).not.toBeInTheDocument();
+    expect(within(adminNav).getByRole("link", { name: /^Admin Portal$/i })).toHaveAttribute(
+      "href",
+      "/admin",
+    );
+    expect(within(adminNav).getByRole("link", { name: /^Courses$/i })).toHaveAttribute(
+      "href",
+      "/admin?section=courses",
+    );
+    expect(within(adminNav).queryByText(/Settings/i)).not.toBeInTheDocument();
+    expect(within(adminNav).queryByText(/Website CMS/i)).not.toBeInTheDocument();
     adminView.unmount();
 
-    // 4. Owner view + Account dropdown Escape close
+    // 4. Super Admin view + Account dropdown Escape close
     useAuthStore.setState({
       accessToken: "test-token",
       user: makeTestUser({
-        fullName: "Qasim Founder",
-        adminRole: "owner",
+        fullName: "Qasim Primary Admin",
+        adminRole: "super_admin",
         capabilities: { learner: true, teacher: true },
       }),
       isInitialized: true,
     });
     renderRoute("/courses");
-    const ownerNav = screen.getByRole("navigation", { name: /Primary navigation/i });
-    expect(within(ownerNav).getByRole("link", { name: /^Owner Portal$/i })).toHaveAttribute(
+    const superNav = screen.getByRole("navigation", { name: /Primary navigation/i });
+    expect(within(superNav).getByRole("link", { name: /^Admin Portal$/i })).toHaveAttribute(
       "href",
-      "/owner?tab=overview",
+      "/admin",
     );
-    expect(within(ownerNav).getByRole("link", { name: /^Website CMS$/i })).toHaveAttribute(
+    expect(within(superNav).getByRole("link", { name: /^Website CMS$/i })).toHaveAttribute(
       "href",
-      "/owner?tab=cms",
+      "/admin?section=website",
     );
 
     const accountBtn = screen.getByRole("button", { name: /Account menu/i });
     await user.click(accountBtn);
-    expect(screen.getByRole("menuitem", { name: /Owner Control Center/i })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Admin Control Panel/i })).toBeInTheDocument();
 
     await user.keyboard("{Escape}");
     expect(
-      screen.queryByRole("menuitem", { name: /Owner Control Center/i }),
+      screen.queryByRole("menuitem", { name: /Admin Control Panel/i }),
     ).not.toBeInTheDocument();
   });
 });

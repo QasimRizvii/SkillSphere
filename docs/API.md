@@ -214,24 +214,47 @@ Socket.IO real-time server events (`apps/api/src/sockets/realtime.ts`): authenti
 
 ### `/api/v1/billing`, `/api/v1/payments`, `/api/v1/subscriptions`, `/api/v1/webhooks`, & Earnings (Implemented in M8)
 
-| Method  | Path                                       | Auth / RBAC               | Purpose                                                                                              |
-| ------- | ------------------------------------------ | ------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `GET`   | `/api/v1/billing/plans`                    | Public                    | Returns backend-configured Free, Pro Monthly (₹149), Pro Annual (₹1188 = ₹99/mo), and Institutional. |
-| `POST`  | `/api/v1/billing/institutional-inquiries`  | Public                    | Captures institutional seat inquiries into `institutionalInquiries`.                                 |
-| `POST`  | `/api/v1/payments/checkout`                | Bearer JWT                | Computes authoritative server pricing & commission split (`20%` default) and creates gateway order.  |
-| `POST`  | `/api/v1/payments/verify`                  | Bearer JWT (Owner)        | Verifies HMAC-SHA256 callback signature, marks paid, unlocks course `Enrollment` or `pro` tier.      |
-| `GET`   | `/api/v1/payments/me`                      | Bearer JWT                | Lists learner's transaction ledger.                                                                  |
-| `GET`   | `/api/v1/payments/me/:paymentId/invoice`   | Bearer JWT (Owner/Admin)  | Returns structured invoice record for receipt display/printing.                                      |
-| `GET`   | `/api/v1/subscriptions/me`                 | Bearer JWT                | Returns active subscription metadata and current `tier`.                                             |
-| `POST`  | `/api/v1/subscriptions/me/cancel`          | Bearer JWT                | Toggles `cancelAtPeriodEnd` auto-renewal preference.                                                 |
-| `POST`  | `/api/v1/webhooks/payments`                | HMAC Webhook Signature    | Verifies webhook HMAC-SHA256 signature and idempotently applies events via `processedEventIds`.      |
-| `GET`   | `/api/v1/teacher/earnings`                 | Bearer JWT + `teacher`    | Aggregates gross sales, fees, net earnings, paid-out settlements, available balance, and courses.    |
-| `PATCH` | `/api/v1/admin/billing/settings`           | Bearer JWT + `admin` role | Updates Pro subscription pricing and platform commission % (audited in `auditLogs`).                 |
-| `GET`   | `/api/v1/admin/payments`                   | Bearer JWT + `admin` role | Lists platform transaction ledger.                                                                   |
-| `POST`  | `/api/v1/admin/payments/:paymentId/refund` | Bearer JWT + `admin` role | Issues refund, revokes course `Enrollment` / downgrades `pro` tier, and reverses teacher balance.    |
-| `GET`   | `/api/v1/admin/payouts`                    | Bearer JWT + `admin` role | Lists teacher payout settlements.                                                                    |
-| `POST`  | `/api/v1/admin/payouts`                    | Bearer JWT + `admin` role | Records paid teacher settlement while enforcing `amount <= availableBalance`.                        |
+| Method  | Path                                       | Auth / RBAC                   | Purpose                                                                                              |
+| ------- | ------------------------------------------ | ----------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `GET`   | `/api/v1/billing/plans`                    | Public                        | Returns backend-configured Free, Pro Monthly (₹149), Pro Annual (₹1188 = ₹99/mo), and Institutional. |
+| `POST`  | `/api/v1/billing/institutional-inquiries`  | Public                        | Captures institutional seat inquiries into `institutionalInquiries`.                                 |
+| `POST`  | `/api/v1/payments/checkout`                | Bearer JWT                    | Computes authoritative server pricing & commission split (`20%` default) and creates gateway order.  |
+| `POST`  | `/api/v1/payments/verify`                  | Bearer JWT (Owner)            | Verifies HMAC-SHA256 callback signature, marks paid, unlocks course `Enrollment` or `pro` tier.      |
+| `GET`   | `/api/v1/payments/me`                      | Bearer JWT                    | Lists learner's transaction ledger.                                                                  |
+| `GET`   | `/api/v1/payments/me/:paymentId/invoice`   | Bearer JWT (Owner/Admin)      | Returns structured invoice record for receipt display/printing.                                      |
+| `GET`   | `/api/v1/subscriptions/me`                 | Bearer JWT                    | Returns active subscription metadata and current `tier`.                                             |
+| `POST`  | `/api/v1/subscriptions/me/cancel`          | Bearer JWT                    | Toggles `cancelAtPeriodEnd` auto-renewal preference.                                                 |
+| `POST`  | `/api/v1/webhooks/payments`                | HMAC Webhook Signature        | Verifies webhook HMAC-SHA256 signature and idempotently applies events via `processedEventIds`.      |
+| `GET`   | `/api/v1/teacher/earnings`                 | Bearer JWT + `teacher`        | Aggregates gross sales, fees, net earnings, paid-out settlements, available balance, and courses.    |
+| `PATCH` | `/api/v1/admin/billing/settings`           | Bearer JWT + `admin` role     | Updates Pro subscription pricing and platform commission % (audited in `auditLogs`).                 |
+| `GET`   | `/api/v1/admin/payments`                   | Bearer JWT + `admin` role     | Lists platform transaction ledger.                                                                   |
+| `POST`  | `/api/v1/admin/payments/:paymentId/refund` | Bearer JWT + `admin` role     | Issues refund, revokes course `Enrollment` / downgrades `pro` tier, and reverses teacher balance.    |
+| `GET`   | `/api/v1/admin/payouts`                    | Bearer JWT + `finance:manage` | Lists teacher payout settlements.                                                                    |
+| `POST`  | `/api/v1/admin/payouts`                    | Bearer JWT + `finance:manage` | Records paid teacher settlement while enforcing `amount <= availableBalance`.                        |
+
+### Centralized Admin Governance (`/api/v1/admin/*`)
+
+| Method      | Path                                               | Auth / Permission                     | Behavior                                                                              |
+| ----------- | -------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------- |
+| `GET`       | `/api/v1/platform/config`                          | Public                                | Returns public settings, published CMS content, and enabled feature flag settings.    |
+| `POST`      | `/api/v1/contact`                                  | Public (Rate Limited)                 | Submits `/contact` inquiry into `contactSubmissions` and notifies admins.             |
+| `GET`       | `/api/v1/admin/overview`                           | `analytics:read`                      | Returns platform KPIs, 7d/30d/90d time-series charts, activity, and security stats.   |
+| `POST`      | `/api/v1/admin/courses`                            | `courses:manage`                      | Creates course directly via Admin Course Studio.                                      |
+| `PATCH`     | `/api/v1/admin/courses/:courseId/discount`         | `courses:manage`                      | Sets catalog discount percentage (`0-90%`) on a paid course.                          |
+| `POST`      | `/api/v1/admin/courses/:courseId/publish`          | `courses:manage`                      | Publishes course immediately without teacher moderation delay.                        |
+| `POST`      | `/api/v1/admin/ai/generate-quiz`                   | `courses:manage`                      | Generates AI quiz draft for any Admin Studio course.                                  |
+| `GET`       | `/api/v1/admin/users` & `GET /admin/users/:userId` | `students:manage`                     | Searches/filters users and retrieves enrollments, certificates & active sessions.     |
+| `PATCH`     | `/api/v1/admin/users/:userId/role`                 | `security:manage`                     | Assigns role (`none` / `admin` / `super_admin`) and granular `adminPermissions[]`.    |
+| `POST`      | `/api/v1/admin/admins`                             | `security:manage`                     | Creates a scoped Admin or Super Admin account with assigned permissions.              |
+| `GET`       | `/api/v1/admin/teachers` & `PATCH .../commission`  | `teachers:manage`                     | Lists verified educators with earnings and sets custom platform fee % splits.         |
+| `GET`       | `/api/v1/admin/feature-flags` & `PATCH .../:key`   | `features:manage`                     | Manages DB-backed feature toggles, rollout %, role gates, and schedule windows.       |
+| `GET`       | `/api/v1/admin/ai/overview` & `PATCH .../ai-quota` | `ai:manage`                           | Monitors 30d/daily AI events & estimated USD costs; sets per-user daily AI limits.    |
+| `GET/POST`  | `/api/v1/admin/coupons` & `/marketing/campaigns`   | `finance:manage` / `marketing:manage` | Manages discount coupons and tracked promotional campaigns / broadcasts.              |
+| `GET/PUT`   | `/api/v1/admin/cms` & `POST /admin/cms/publish`    | `website:manage`                      | Manages CMS draft/published copy, SEO metadata, legal summaries & contact tickets.    |
+| `GET/PATCH` | `/api/v1/admin/settings`                           | `settings:manage`                     | Updates branding, theme defaults, regional currency/timezone, AI limits, maintenance. |
+| `GET`       | `/api/v1/admin/audit-logs`                         | `security:manage`                     | Queries immutable security and governance audit events.                               |
+| `GET`       | `/api/v1/admin/system/health`                      | `system:manage`                       | Read-only DB ping/latency, collection stats, storage bytes, and AI/SMTP readiness.    |
 
 ## 5. Implementation Status Across Milestones
 
-All core backend API route modules (M0–M8) are implemented under `/api/v1/*`, running in sandbox mode by default for external providers until production deployment hardening in M9.
+All backend API route modules (`/api/v1/*`) and centralized Admin Panel governance endpoints are implemented cleanly with Zod validation, Mongoose persistence, granular RBAC (`requirePermission`), and automated Vitest verification.

@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import {
-  isOwnerAdminRole,
+  hasAdminPermission,
   isPrivilegedAdminRole,
   type AccountCapability,
+  type AdminPermission,
 } from "@skillsphere/shared-types";
 import { ShieldAlert } from "lucide-react";
 import { LinkButton } from "@/components/ui/Button";
@@ -15,14 +16,14 @@ interface ProtectedRouteProps {
   children: ReactNode;
   requiredCapability?: AccountCapability;
   requireAdmin?: boolean;
-  requireOwner?: boolean;
+  requiredPermission?: AdminPermission;
 }
 
 export function ProtectedRoute({
   children,
   requiredCapability,
   requireAdmin = false,
-  requireOwner = false,
+  requiredPermission,
 }: ProtectedRouteProps) {
   const location = useLocation();
   const user = useAuthStore((state) => state.user);
@@ -38,13 +39,15 @@ export function ProtectedRoute({
   }
 
   const missingCapability = requiredCapability && !user.capabilities[requiredCapability];
-  const missingAdmin = requireAdmin && !isPrivilegedAdminRole(user.adminRole);
-  const missingOwner = requireOwner && !isOwnerAdminRole(user.adminRole);
+  const missingAdmin =
+    (requireAdmin || Boolean(requiredPermission)) && !isPrivilegedAdminRole(user.adminRole);
+  const missingPermission =
+    Boolean(requiredPermission) && !hasAdminPermission(user, requiredPermission!);
 
-  if (missingCapability || missingAdmin || missingOwner) {
+  if (missingCapability || missingAdmin || missingPermission) {
     return (
       <Container className="flex min-h-[60vh] max-w-lg flex-col items-center justify-center py-16 text-center">
-        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-red-50 text-red-600">
+        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-400">
           <ShieldAlert className="h-6 w-6" aria-hidden="true" />
         </div>
         <h1 className="mt-4 text-2xl font-bold text-text-main">Access Restricted</h1>

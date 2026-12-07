@@ -31,6 +31,7 @@ export interface EmbeddedCourseSection {
 export interface EmbeddedCoursePricing {
   isFree: boolean;
   amount: number;
+  discountPercent?: number;
   currency: CourseCurrency;
 }
 
@@ -102,6 +103,7 @@ const coursePricingSchema = new Schema<EmbeddedCoursePricing>(
   {
     isFree: { type: Boolean, required: true, default: false },
     amount: { type: Number, required: true, min: 0, default: 0 },
+    discountPercent: { type: Number, min: 0, max: 90, default: 0 },
     currency: { type: String, enum: ["INR", "USD"], required: true, default: "INR" },
   },
   { _id: false },

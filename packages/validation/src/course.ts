@@ -9,6 +9,7 @@ export const coursePricingSchema = z
   .object({
     isFree: z.boolean(),
     amount: z.coerce.number().min(0, "Price cannot be negative").max(500000, "Price is too high"),
+    discountPercent: z.coerce.number().int().min(0).max(90).optional().default(0),
     currency: courseCurrencySchema.default("INR"),
   })
   .strict()

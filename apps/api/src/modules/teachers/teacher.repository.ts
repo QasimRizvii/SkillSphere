@@ -62,6 +62,7 @@ export interface StoredTeacherProfileRecord {
   languages: string[];
   qualificationsSummary: string;
   isVerifiedEducator: boolean;
+  customCommissionPercent?: number | null;
   approvedAt: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -130,6 +131,7 @@ export function toTeacherProfileDto(record: StoredTeacherProfileRecord): Teacher
     languages: [...record.languages],
     qualificationsSummary: record.qualificationsSummary,
     isVerifiedEducator: record.isVerifiedEducator,
+    customCommissionPercent: record.customCommissionPercent ?? null,
     approvedAt: record.approvedAt.toISOString(),
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
@@ -290,6 +292,7 @@ function mapMongoTeacherProfile(doc: {
   languages: string[];
   qualificationsSummary: string;
   isVerifiedEducator: boolean;
+  customCommissionPercent?: number | null;
   approvedAt: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -304,6 +307,7 @@ function mapMongoTeacherProfile(doc: {
     languages: doc.languages,
     qualificationsSummary: doc.qualificationsSummary,
     isVerifiedEducator: doc.isVerifiedEducator,
+    customCommissionPercent: doc.customCommissionPercent ?? null,
     approvedAt: doc.approvedAt,
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,

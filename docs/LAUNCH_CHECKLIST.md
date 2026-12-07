@@ -6,10 +6,10 @@
 
 ## Completed Foundation Milestones (Verified in Code & Tests)
 
-- [x] **Owner Control Center & CMS (`/owner`)** — Strict `requireOwner()` guard, Overview KPIs (live vs sandbox revenue separated), Teacher Queue (`submitted` & `under_review`), Course Create/Preview/Publish/Suspend/Restore/Delete, User Session & Enrollment Revocation, Certificate Issuance/Revocation/Restore, CMS Draft/Publish/Preview, Broadcast Notifications, Support/Institutional Inbox, Security Audit Logs.
-- [x] **Role-Aware Auth & Sticky Navigation** — Distinct Student vs Teacher cards on `/login` & `/register` (strictly server-verified roles), `GuestOnlyRoute` redirect fix, role-tailored `Navbar` (Guest / Student / Teacher / Admin / Owner) + mobile Notification Bell + outside-click/`Escape` handling.
+- [x] **Centralized Admin Panel & CMS (`/admin`)** — Unified RBAC via `requireAdmin()` & `requirePermission(...)`, Overview KPIs + charts (live vs sandbox revenue separated), Teacher Queue & custom commissions, Course Studio/Create/Preview/Publish/Suspend/Restore/Delete & discounts/coupons, User governance + session/enrollment revocation, Certificate Issuance/Revocation/Restore, Feature Flags, AI Usage & Custom Limits, Marketing Campaigns & Broadcasts, CMS Draft/Publish/Preview & SEO, Maintenance Mode, Security Audit Logs & System Health.
+- [x] **Role-Aware Auth & Sticky Navigation** — Distinct Student vs Teacher cards on `/login` & `/register` (strictly server-verified roles), `GuestOnlyRoute` redirect fix, role-tailored `Navbar` (Guest / Student / Teacher / Admin) + mobile Notification Bell + outside-click/`Escape` handling.
 - [x] **Profile Photo Upload, Multi-Language UI (`en`/`hi`/`es`), Timezones & Sessions** — PNG/JPEG/WEBP magic-byte upload, validated IANA timezone formatting across app dates, theme sync, working TOTP MFA backup-code generation on activation, `DELETE /auth/sessions/others`, parsed device summary, confirmation modals.
-- [x] **AI Learning Engine Cross-Service Repair** — `chunks`/`sections`/`level` grounding, `course_id` roadmap & recommendation fix, all 9 OpenAI/Gemini-compatible prompts + multi-turn history, honest unconfigured provider errors (`503 AI_PROVIDER_NOT_CONFIGURED`), revoked-enrollment guard, single Insights quota charge, `/owner/ai/generate-quiz`, Tutor chat persistence & lesson isolation.
+- [x] **AI Learning Engine Cross-Service Repair** — `chunks`/`sections`/`level` grounding, `course_id` roadmap & recommendation fix, all 9 OpenAI/Gemini-compatible prompts + multi-turn history, honest unconfigured provider errors (`503 AI_PROVIDER_NOT_CONFIGURED`), revoked-enrollment guard, single Insights quota charge, `/admin/ai/generate-quiz`, Tutor chat persistence & lesson isolation.
 
 ---
 
@@ -52,5 +52,5 @@
 
 - [ ] `pnpm build:packages && pnpm typecheck && pnpm lint && pnpm format:check && pnpm build && pnpm test && pnpm test:e2e` + Python `pytest` all pass after final launch configuration edits.
 - [ ] `node infrastructure/scripts/secret-scan.mjs` exits `0` and `.env` is gitignored.
-- [ ] Founder Owner account created cleanly on production DB (`bootstrap:owner`) with **2FA active & backup codes saved offline**.
+- [ ] Primary Super Admin account created cleanly on production DB (`pnpm --filter @skillsphere/api run bootstrap:admin`) with **2FA active & backup codes saved offline**.
 - [ ] Live smoke test completed on staging/production over `HTTPS`.

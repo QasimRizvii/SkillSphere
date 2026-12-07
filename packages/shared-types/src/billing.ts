@@ -42,6 +42,8 @@ export interface PaymentRecordDto {
   planCode: "pro_monthly" | "pro_annual" | null;
   teacherId: string | null;
   grossAmount: number;
+  discountAmount?: number;
+  couponCode?: string | null;
   platformFeeAmount: number;
   teacherNetAmount: number;
   currency: CourseCurrency;
@@ -87,6 +89,8 @@ export interface InvoiceDto {
   itemType: "course_purchase" | "subscription";
   currency: CourseCurrency;
   grossAmount: number;
+  discountAmount?: number;
+  couponCode?: string | null;
   platformFeeAmount: number;
   teacherNetAmount: number;
   status: PaymentStatus;

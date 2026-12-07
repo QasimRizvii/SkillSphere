@@ -1,3 +1,4 @@
+import { ALL_ADMIN_PERMISSIONS } from "@skillsphere/shared-types";
 import { emailSchema, fullNameSchema, passwordSchema } from "@skillsphere/validation";
 import mongoose from "mongoose";
 import { UserModel } from "../database/models/index.js";
@@ -5,13 +6,13 @@ import { connectToDatabase, disconnectFromDatabase } from "../database/mongo.js"
 import { hashPassword } from "../utils/password.js";
 import { recordAuditEvent } from "../utils/securityAudit.js";
 
-export interface BootstrapOwnerOptions {
+export interface BootstrapAdminOptions {
   email: string;
   password: string;
   fullName: string;
 }
 
-export async function ensureOwnerAccount(input: BootstrapOwnerOptions): Promise<{
+export async function ensureAdminAccount(input: BootstrapAdminOptions): Promise<{
   id: string;
   email: string;
   fullName: string;
@@ -26,7 +27,8 @@ export async function ensureOwnerAccount(input: BootstrapOwnerOptions): Promise<
   if (existing) {
     existing.fullName = fullName;
     existing.passwordHash = passwordHash;
-    existing.adminRole = "owner";
+    existing.adminRole = "super_admin";
+    existing.adminPermissions = [...ALL_ADMIN_PERMISSIONS];
     existing.capabilities = { learner: true, teacher: true };
     existing.teacherStatus = "approved";
     existing.status = "active";
@@ -39,8 +41,8 @@ export async function ensureOwnerAccount(input: BootstrapOwnerOptions): Promise<
     await recordAuditEvent({
       actorId: existing._id.toString(),
       actorEmail: existing.email,
-      actorRole: "owner",
-      action: "owner.bootstrapped",
+      actorRole: "super_admin",
+      action: "admin.bootstrapped",
       targetType: "user",
       targetId: existing._id.toString(),
       status: "success",
@@ -59,7 +61,8 @@ export async function ensureOwnerAccount(input: BootstrapOwnerOptions): Promise<
     fullName,
     email,
     passwordHash,
-    adminRole: "owner",
+    adminRole: "super_admin",
+    adminPermissions: [...ALL_ADMIN_PERMISSIONS],
     capabilities: { learner: true, teacher: true },
     teacherStatus: "approved",
     status: "active",
@@ -70,8 +73,8 @@ export async function ensureOwnerAccount(input: BootstrapOwnerOptions): Promise<
   await recordAuditEvent({
     actorId: created._id.toString(),
     actorEmail: created.email,
-    actorRole: "owner",
-    action: "owner.bootstrapped",
+    actorRole: "super_admin",
+    action: "admin.bootstrapped",
     targetType: "user",
     targetId: created._id.toString(),
     status: "success",
@@ -87,35 +90,38 @@ export async function ensureOwnerAccount(input: BootstrapOwnerOptions): Promise<
 }
 
 async function runCli(): Promise<void> {
-  const email = process.env.OWNER_BOOTSTRAP_EMAIL;
-  const password = process.env.OWNER_BOOTSTRAP_PASSWORD;
-  const fullName = process.env.OWNER_BOOTSTRAP_NAME ?? "SkillSphere Founder";
+  const email = process.env.ADMIN_BOOTSTRAP_EMAIL ?? process.env.OWNER_BOOTSTRAP_EMAIL;
+  const password = process.env.ADMIN_BOOTSTRAP_PASSWORD ?? process.env.OWNER_BOOTSTRAP_PASSWORD;
+  const fullName =
+    process.env.ADMIN_BOOTSTRAP_NAME ??
+    process.env.OWNER_BOOTSTRAP_NAME ??
+    "SkillSphere Primary Admin";
 
   if (!email || !password) {
     throw new Error(
-      "Set OWNER_BOOTSTRAP_EMAIL and OWNER_BOOTSTRAP_PASSWORD in your environment before running bootstrap:owner.",
+      "Set ADMIN_BOOTSTRAP_EMAIL and ADMIN_BOOTSTRAP_PASSWORD in your environment before running bootstrap:admin.",
     );
   }
 
   await connectToDatabase();
   try {
-    const result = await ensureOwnerAccount({ email, password, fullName });
+    const result = await ensureAdminAccount({ email, password, fullName });
     console.info(
-      `[SkillSphere] Owner account ${result.created ? "created" : "updated"}: ${result.email} (${result.id})`,
+      `[SkillSphere] Primary super_admin account ${result.created ? "created" : "updated"}: ${result.email} (${result.id})`,
     );
   } finally {
     await disconnectFromDatabase();
   }
 }
 
-const executedDirectly =
+const isCli =
   typeof process !== "undefined" &&
   Array.isArray(process.argv) &&
-  process.argv[1]?.includes("bootstrapOwner");
+  process.argv[1]?.includes("bootstrapAdmin");
 
-if (executedDirectly && mongoose.connection.readyState !== 1) {
-  runCli().catch((error) => {
-    console.error("[SkillSphere] Owner bootstrap failed:", error);
+if (isCli && mongoose.connection.readyState !== 1) {
+  runCli().catch((err) => {
+    console.error("[SkillSphere] Admin bootstrap failed:", err);
     process.exit(1);
   });
 }
