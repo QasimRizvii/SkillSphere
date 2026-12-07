@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "bootstrap:admin": "tsx src/scripts/bootstrapAdmin.ts",
+    "bootstrap:admin:preview": "tsx src/scripts/bootstrapAdmin.ts --preview",
     "db:migrate": "tsx src/scripts/migrate.ts"
   },
   "dependencies": {

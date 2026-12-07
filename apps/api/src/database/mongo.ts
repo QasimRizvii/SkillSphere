@@ -19,15 +19,24 @@ function attachConnectionListeners(): void {
   listenersAttached = true;
 
   mongoose.connection.on("connected", () => {
-    logger.info({ dbName: env.MONGODB_DB_NAME }, "MongoDB connection established");
+    logger.info(
+      { dbName: mongoose.connection.name || env.MONGODB_DB_NAME },
+      "MongoDB connection established",
+    );
   });
 
   mongoose.connection.on("disconnected", () => {
-    logger.warn({ dbName: env.MONGODB_DB_NAME }, "MongoDB disconnected");
+    logger.warn(
+      { dbName: mongoose.connection.name || env.MONGODB_DB_NAME },
+      "MongoDB disconnected",
+    );
   });
 
   mongoose.connection.on("error", (error: Error) => {
-    logger.error({ err: error.message, dbName: env.MONGODB_DB_NAME }, "MongoDB connection error");
+    logger.error(
+      { err: error.message, dbName: mongoose.connection.name || env.MONGODB_DB_NAME },
+      "MongoDB connection error",
+    );
   });
 }
 
@@ -35,7 +44,10 @@ export function getDatabaseConnectionState(): DatabaseConnectionState {
   return READY_STATE_MAP[mongoose.connection.readyState] ?? "disconnected";
 }
 
-export async function connectToDatabase(uri = env.MONGODB_URI): Promise<boolean> {
+export async function connectToDatabase(
+  uri = env.MONGODB_URI,
+  dbName = env.MONGODB_DB_NAME,
+): Promise<boolean> {
   if (!uri) {
     logger.warn(
       "MONGODB_URI is not configured; starting API without an active database connection",
@@ -51,7 +63,7 @@ export async function connectToDatabase(uri = env.MONGODB_URI): Promise<boolean>
 
   try {
     await mongoose.connect(uri, {
-      dbName: env.MONGODB_DB_NAME,
+      dbName,
       serverSelectionTimeoutMS: 5_000,
       socketTimeoutMS: 45_000,
     });

@@ -19,7 +19,8 @@
     "test": "pnpm --workspace-concurrency=1 -r test",
     "test:e2e": "node tests/e2e/run-e2e.mjs",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "bootstrap:admin:preview": "pnpm --filter @skillsphere/api bootstrap:admin:preview"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",
