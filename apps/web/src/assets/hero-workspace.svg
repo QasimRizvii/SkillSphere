@@ -1,0 +1,107 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" width="800" height="580" viewBox="0 0 800 580" fill="none" role="img" aria-label="SkillSphere digital learning studio workspace illustration">
+  <defs>
+    <linearGradient id="heroBg" x1="0" y1="0" x2="800" y2="580" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFF" />
+      <stop offset="55%" stop-color="#EEF0FF" />
+      <stop offset="100%" stop-color="#F3F7FB" />
+    </linearGradient>
+    <linearGradient id="screenNavy" x1="120" y1="90" x2="680" y2="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#101B36" />
+      <stop offset="100%" stop-color="#1A2952" />
+    </linearGradient>
+    <linearGradient id="violetGlow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6C63FF" />
+      <stop offset="100%" stop-color="#8B83FF" />
+    </linearGradient>
+    <filter id="cardShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#101B36" flood-opacity="0.12" />
+    </filter>
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#101B36" flood-opacity="0.09" />
+    </filter>
+  </defs>
+
+  <rect width="800" height="580" rx="28" fill="url(#heroBg)" />
+
+  <!-- Ambient geometric highlights -->
+  <circle cx="670" cy="105" r="115" fill="#6C63FF" fill-opacity="0.10" />
+  <circle cx="115" cy="465" r="95" fill="#14B8A6" fill-opacity="0.12" />
+  <rect x="44" y="44" width="712" height="492" rx="24" stroke="#E2E8F0" stroke-width="1.5" fill="none" />
+
+  <!-- Main Workspace Browser Window -->
+  <g filter="url(#cardShadow)">
+    <rect x="96" y="76" width="560" height="390" rx="20" fill="#FFFFFF" />
+    <rect x="96" y="76" width="560" height="46" rx="20" fill="#F8FAFC" />
+    <rect x="96" y="106" width="560" height="16" fill="#F8FAFC" />
+    <line x1="96" y1="122" x2="656" y2="122" stroke="#E2E8F0" stroke-width="1" />
+
+    <!-- Window traffic lights -->
+    <circle cx="122" cy="99" r="5" fill="#CBD5E1" />
+    <circle cx="140" cy="99" r="5" fill="#CBD5E1" />
+    <circle cx="158" cy="99" r="5" fill="#CBD5E1" />
+    <rect x="260" y="90" width="232" height="18" rx="9" fill="#EEF2FF" />
+
+    <!-- Video / Lesson player canvas inside window -->
+    <rect x="122" y="142" width="328" height="196" rx="14" fill="url(#screenNavy)" />
+    <circle cx="388" cy="184" r="52" fill="#6C63FF" fill-opacity="0.22" />
+    <circle cx="182" cy="296" r="40" fill="#14B8A6" fill-opacity="0.18" />
+
+    <!-- Stylized instructor / presenter silhouette -->
+    <circle cx="286" cy="212" r="24" fill="#E2E8F0" fill-opacity="0.92" />
+    <path d="M242 292c0-24.3 19.7-44 44-44s44 19.7 44 44" fill="#CBD5E1" fill-opacity="0.88" />
+    <!-- Play button overlay -->
+    <circle cx="286" cy="240" r="26" fill="#6C63FF" />
+    <path d="M279 229l20 11-20 11v-22z" fill="#FFFFFF" />
+
+    <!-- Lesson scrubber -->
+    <rect x="140" y="314" width="292" height="6" rx="3" fill="#FFFFFF" fill-opacity="0.22" />
+    <rect x="140" y="314" width="188" height="6" rx="3" fill="#14B8A6" />
+
+    <!-- Right syllabus outline column -->
+    <rect x="468" y="142" width="164" height="196" rx="14" fill="#F8FAFC" stroke="#E2E8F0" />
+    <rect x="484" y="160" width="94" height="10" rx="5" fill="#101B36" fill-opacity="0.85" />
+    <rect x="484" y="184" width="132" height="32" rx="8" fill="#EEF2FF" stroke="#6C63FF" stroke-opacity="0.35" />
+    <circle cx="500" cy="200" r="6" fill="#6C63FF" />
+    <rect x="514" y="196" width="82" height="8" rx="4" fill="#101B36" fill-opacity="0.7" />
+    <rect x="484" y="226" width="132" height="30" rx="8" fill="#FFFFFF" stroke="#E2E8F0" />
+    <circle cx="500" cy="241" r="6" fill="#14B8A6" />
+    <rect x="514" y="237" width="76" height="8" rx="4" fill="#64748B" fill-opacity="0.65" />
+    <rect x="484" y="266" width="132" height="30" rx="8" fill="#FFFFFF" stroke="#E2E8F0" />
+    <circle cx="500" cy="281" r="6" fill="#CBD5E1" />
+    <rect x="514" y="277" width="88" height="8" rx="4" fill="#64748B" fill-opacity="0.55" />
+
+    <!-- Lower interactive roadmap bar inside window -->
+    <rect x="122" y="356" width="510" height="86" rx="14" fill="#F8FAFC" stroke="#E2E8F0" />
+    <rect x="142" y="376" width="144" height="10" rx="5" fill="#101B36" fill-opacity="0.85" />
+    <rect x="142" y="396" width="220" height="8" rx="4" fill="#64748B" fill-opacity="0.5" />
+    <rect x="142" y="416" width="318" height="8" rx="4" fill="#E2E8F0" />
+    <rect x="142" y="416" width="212" height="8" rx="4" fill="url(#violetGlow)" />
+    <rect x="506" y="382" width="106" height="34" rx="10" fill="url(#violetGlow)" />
+    <rect x="528" y="395" width="62" height="8" rx="4" fill="#FFFFFF" />
+  </g>
+
+  <!-- Floating AI Tutor Assistant Card -->
+  <g filter="url(#softShadow)">
+    <rect x="492" y="328" width="254" height="176" rx="18" fill="#101B36" />
+    <circle cx="526" cy="364" r="16" fill="#6C63FF" />
+    <path d="M520 364l4 4 9-9" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+    <rect x="554" y="354" width="112" height="10" rx="5" fill="#FFFFFF" />
+    <rect x="554" y="370" width="76" height="7" rx="3.5" fill="#94A3B8" />
+    <rect x="514" y="398" width="210" height="44" rx="10" fill="#1E293B" />
+    <rect x="528" y="412" width="174" height="7" rx="3.5" fill="#CBD5E1" />
+    <rect x="528" y="426" width="132" height="7" rx="3.5" fill="#94A3B8" />
+    <rect x="514" y="454" width="128" height="30" rx="15" fill="#6C63FF" />
+    <rect x="534" y="465" width="88" height="7" rx="3.5" fill="#FFFFFF" />
+  </g>
+
+  <!-- Floating Credential Pill -->
+  <g filter="url(#softShadow)">
+    <rect x="54" y="320" width="210" height="72" rx="16" fill="#FFFFFF" stroke="#E2E8F0" />
+    <circle cx="88" cy="356" r="18" fill="#CCFBF1" />
+    <path d="M88 347l2.5 5 5.5.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.5-.8L88 347z" fill="#0D9488" />
+    <rect x="118" y="344" width="118" height="9" rx="4.5" fill="#101B36" />
+    <rect x="118" y="361" width="90" height="7" rx="3.5" fill="#64748B" fill-opacity="0.7" />
+  </g>
+</svg>
+
+

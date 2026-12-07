@@ -149,3 +149,12 @@ export async function reviewAdminTeacherApplication(
   }
   return response.data.data;
 }
+
+export async function getPublicTeacherProfile(userId: string): Promise<TeacherProfileDto | null> {
+  try {
+    const response = await apiClient.get<TeacherProfileApiResponse>(`/teachers/${userId}/profile`);
+    return response.data.data?.teacherProfile ?? null;
+  } catch {
+    return null;
+  }
+}

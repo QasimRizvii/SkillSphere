@@ -52,7 +52,7 @@ test.describe("SkillSphere M9 End-to-End Critical User Journeys", () => {
 
     await page.goto("/");
     await expect(
-      page.getByRole("heading", { name: /Learn Anything\. Teach Everything\./i }),
+      page.getByRole("heading", { level: 1, name: /Learn skills\. Build your future\./i }),
     ).toBeVisible();
 
     await expect(page.getByRole("banner").getByRole("link", { name: /^Log In$/i })).toBeVisible();

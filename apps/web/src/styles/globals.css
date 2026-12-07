@@ -2,14 +2,15 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme {
-  --color-brand-primary: #7c3aed;
-  --color-brand-primary-hover: #6d28d9;
+  --color-brand-primary: #6c63ff;
+  --color-brand-primary-hover: #5b52f0;
+  --color-brand-navy: #101b36;
   --color-brand-secondary: #2563eb;
   --color-brand-accent: #14b8a6;
   --color-surface-bg: #f8fafc;
   --color-surface-card: #ffffff;
   --color-surface-muted: #f1f5f9;
-  --color-text-main: #0f172a;
+  --color-text-main: #101b36;
   --color-text-secondary: #475569;
   --color-border-subtle: #e2e8f0;
 

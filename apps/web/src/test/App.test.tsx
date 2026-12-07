@@ -65,14 +65,31 @@ describe("SkillSphere Public Website & Navigation", () => {
 
   it("renders the landing page with hero heading, tagline, and primary landmarks", () => {
     render(<App />);
-    const heading = screen.getByRole("heading", { level: 1, name: /SkillSphere/i });
+    const heading = screen.getByRole("heading", {
+      level: 1,
+      name: /Learn skills\. Build your future\./i,
+    });
     expect(heading).toBeInTheDocument();
     expect(
       screen.getAllByText("Learn Anything. Teach Everything. Grow Everywhere.").length,
     ).toBeGreaterThan(0);
     expect(screen.getByRole("main")).toHaveAttribute("id", "main-content");
     expect(screen.getByRole("link", { name: /Skip to main content/i })).toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: /Primary navigation/i })).toBeInTheDocument();
+    const primaryNav = screen.getByRole("navigation", { name: /Primary navigation/i });
+    expect(primaryNav).toBeInTheDocument();
+    expect(within(primaryNav).getByRole("link", { name: /^Home$/i })).toHaveAttribute("href", "/");
+    expect(within(primaryNav).getByRole("link", { name: /^Explore Courses$/i })).toHaveAttribute(
+      "href",
+      "/courses",
+    );
+    expect(within(primaryNav).getByRole("link", { name: /^AI Learning$/i })).toHaveAttribute(
+      "href",
+      "/ai-hub",
+    );
+    expect(within(primaryNav).getByRole("link", { name: /^Become a Teacher$/i })).toHaveAttribute(
+      "href",
+      "/teach",
+    );
     expect(screen.getByRole("link", { name: /^Log In$/i })).toHaveAttribute("href", "/login");
     expect(screen.getByRole("link", { name: /^Sign Up Free$/i })).toHaveAttribute(
       "href",

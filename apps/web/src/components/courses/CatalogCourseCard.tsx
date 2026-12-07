@@ -79,9 +79,9 @@ export function CatalogCourseCard({ course }: CatalogCourseCardProps) {
           <span className="inline-flex items-center gap-1">
             <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
             <strong className="font-semibold text-text-main">
-              {course.ratingAverage.toFixed(1)}
+              {course.ratingCount > 0 ? course.ratingAverage.toFixed(1) : "New"}
             </strong>
-            <span>({course.ratingCount})</span>
+            {course.ratingCount > 0 ? <span>({course.ratingCount})</span> : null}
           </span>
           <span className="inline-flex items-center gap-1">
             <Clock className="h-3.5 w-3.5 text-brand-secondary" aria-hidden="true" />

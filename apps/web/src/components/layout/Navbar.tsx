@@ -13,8 +13,10 @@ import {
   GraduationCap,
   LogOut,
   Menu,
+  Search,
   Settings,
   ShieldCheck,
+  Sparkles,
   User,
   X,
 } from "lucide-react";
@@ -44,8 +46,15 @@ interface RoleNavConfig {
   mobileSecondary: NavItem[];
 }
 
-function isNavRouteActive(to: string, pathname: string, search: string): boolean {
+function isNavRouteActive(to: string, pathname: string, search: string, hash: string): boolean {
+  if (to.startsWith("/#")) {
+    return pathname === "/" && hash === to.slice(1);
+  }
+
   const [targetPath, targetQuery] = to.split("?");
+  if (targetPath === "/") {
+    return pathname === "/" && !hash;
+  }
   if (targetQuery) {
     if (pathname !== targetPath) return false;
     const expectedParams = new URLSearchParams(targetQuery);
@@ -80,7 +89,11 @@ function resolveRoleNav(
   t: (key: string, fallback?: string) => string,
 ): RoleNavConfig {
   if (!user) {
-    const guestLinks = cmsLinks && cmsLinks.length > 0 ? cmsLinks : PRIMARY_NAV_ITEMS;
+    const isLegacyCmsNav =
+      cmsLinks &&
+      cmsLinks.some((item) => item.label === "Teach on SkillSphere" || item.to === "/how-it-works");
+    const guestLinks =
+      cmsLinks && cmsLinks.length > 0 && !isLegacyCmsNav ? cmsLinks : PRIMARY_NAV_ITEMS;
     return {
       roleLabel: "Guest",
       primary: guestLinks,
@@ -200,6 +213,7 @@ export function Navbar() {
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
+  const [navSearch, setNavSearch] = useState("");
 
   const siteName = settings?.siteName?.trim() || BRAND.name;
   const logoUrl = resolveMediaSrc(settings?.logoUrl?.trim() || null);
@@ -292,6 +306,14 @@ export function Navbar() {
     }
   };
 
+  const handleHeaderSearch = (event: React.FormEvent) => {
+    event.preventDefault();
+    const q = navSearch.trim();
+    closeAllMenus();
+    setMobileNavOpen(false);
+    navigate(q ? `/courses?q=${encodeURIComponent(q)}` : "/courses");
+  };
+
   const renderRoleBadgeIcon = () => {
     if (isAdmin)
       return <ShieldCheck className="h-3.5 w-3.5 text-brand-primary" aria-hidden="true" />;
@@ -333,23 +355,32 @@ export function Navbar() {
               alt={`${siteName} logo`}
               className="h-8 w-8 rounded-lg object-cover ring-1 ring-border-subtle"
             />
-          ) : null}
+          ) : (
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-brand-primary text-white shadow-xs">
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+            </span>
+          )}
           <span className="text-[18px] font-extrabold tracking-tight text-text-main">
             {siteName}
           </span>
         </Link>
 
         {/* Desktop Primary Navigation */}
-        <nav aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
+        <nav aria-label="Primary navigation" className="hidden items-center gap-0.5 lg:flex">
           {navConfig.primary.map((item) => {
-            const active = isNavRouteActive(item.to, location.pathname, location.search);
+            const active = isNavRouteActive(
+              item.to,
+              location.pathname,
+              location.search,
+              location.hash,
+            );
             return (
               <Link
                 key={item.to}
                 to={item.to}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/35",
+                  "whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/35 xl:px-3 xl:text-sm",
                   active
                     ? "bg-brand-primary/10 font-semibold text-brand-primary"
                     : "text-text-secondary hover:bg-surface-muted hover:text-text-main",
@@ -372,7 +403,7 @@ export function Navbar() {
                   setWorkspaceMenuOpen((open) => !open);
                 }}
                 className={cn(
-                  "inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/35",
+                  "inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/35 xl:px-3 xl:text-sm",
                   workspaceMenuOpen
                     ? "bg-surface-muted text-text-main"
                     : "text-text-secondary hover:bg-surface-muted hover:text-text-main",
@@ -395,7 +426,12 @@ export function Navbar() {
                   className="absolute left-0 z-50 mt-2 w-56 rounded-xl border border-border-subtle bg-surface-card p-1.5 shadow-xl"
                 >
                   {navConfig.dropdownItems.map((sub) => {
-                    const active = isNavRouteActive(sub.to, location.pathname, location.search);
+                    const active = isNavRouteActive(
+                      sub.to,
+                      location.pathname,
+                      location.search,
+                      location.hash,
+                    );
                     return (
                       <Link
                         key={sub.to}
@@ -419,8 +455,29 @@ export function Navbar() {
           ) : null}
         </nav>
 
-        {/* Right Controls (Shared Notification Bell + Desktop Auth/Profile + Mobile Menu Toggle) */}
+        {/* Right Controls (Desktop Search + Notifications + Auth/Profile + Mobile Menu Toggle) */}
         <div className="flex shrink-0 items-center gap-2">
+          <form
+            onSubmit={handleHeaderSearch}
+            role="search"
+            aria-label="Header course search"
+            className="hidden items-center xl:flex"
+          >
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-secondary"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={navSearch}
+                onChange={(e) => setNavSearch(e.target.value)}
+                aria-label="Quick catalog search"
+                placeholder="Search courses..."
+                className="h-9 w-40 rounded-lg border border-border-subtle bg-surface-bg pl-8 pr-2.5 text-xs text-text-main placeholder:text-text-secondary/80 transition focus:w-48 focus:border-brand-primary focus:bg-surface-card focus:outline-none"
+              />
+            </div>
+          </form>
           {user ? (
             <div className="relative">
               <button
@@ -661,9 +718,34 @@ export function Navbar() {
             <p className="mb-3 text-xs font-medium text-text-secondary">{tagline}</p>
           )}
 
+          <form onSubmit={handleHeaderSearch} role="search" className="mb-3 flex gap-2">
+            <div className="relative flex-1">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-secondary"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={navSearch}
+                onChange={(e) => setNavSearch(e.target.value)}
+                aria-label="Search courses mobile"
+                placeholder="Search courses..."
+                className="h-10 w-full rounded-xl border border-border-subtle bg-surface-bg pl-9 pr-3 text-sm text-text-main placeholder:text-text-secondary/80 focus:border-brand-primary focus:outline-none"
+              />
+            </div>
+            <Button type="submit" variant="primary" size="sm">
+              Go
+            </Button>
+          </form>
+
           <div className="flex flex-col gap-1">
             {navConfig.primary.map((item) => {
-              const active = isNavRouteActive(item.to, location.pathname, location.search);
+              const active = isNavRouteActive(
+                item.to,
+                location.pathname,
+                location.search,
+                location.hash,
+              );
               return (
                 <Link
                   key={item.to}

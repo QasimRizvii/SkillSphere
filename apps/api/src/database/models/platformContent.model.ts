@@ -2,12 +2,12 @@ import type { PlatformCmsContentDto } from "@skillsphere/shared-types";
 import mongoose, { type HydratedDocument, type Model, Schema } from "mongoose";
 
 export const DEFAULT_PLATFORM_CMS_CONTENT: PlatformCmsContentDto = {
-  heroEyebrow: "Global AI Learning & Teaching Platform",
-  heroTitle: "Learn Anything. Teach Everything. Grow Everywhere.",
+  heroEyebrow: "AI-Powered Global Learning",
+  heroTitle: "Learn skills. Build your future.",
   heroSubtitle:
-    "Learn at your own pace with structured video courses, scheduled live classes with vetted instructors, and an AI study assistant grounded in your lesson syllabus—or apply from the same account to publish and monetize courses globally.",
+    "Discover courses, learn from expert instructors and grow with personalized AI-powered learning.",
   heroPrimaryCtaLabel: "Explore Courses",
-  heroSecondaryCtaLabel: "Start Learning Free",
+  heroSecondaryCtaLabel: "Become a Teacher",
   noticeBannerEnabled: false,
   noticeBannerText: "",
   pricingNote:
@@ -44,12 +44,12 @@ export const DEFAULT_PLATFORM_CMS_CONTENT: PlatformCmsContentDto = {
     "Reach out for learner support, teacher onboarding questions, copyright inquiries, or institutional partnerships.",
   supportHours: "Monday – Friday, 09:00 – 18:00 UTC (24h target response)",
   navbarLinks: [
+    { label: "Home", to: "/" },
     { label: "Explore Courses", to: "/courses" },
-    { label: "AI Hub", to: "/ai-hub" },
-    { label: "How It Works", to: "/how-it-works" },
-    { label: "Teach on SkillSphere", to: "/teach" },
-    { label: "About", to: "/about" },
-    { label: "Contact", to: "/contact" },
+    { label: "Learning Paths", to: "/#learning-paths" },
+    { label: "Teachers", to: "/#instructors" },
+    { label: "AI Learning", to: "/ai-hub" },
+    { label: "Become a Teacher", to: "/teach" },
   ],
   footerLinks: [
     { label: "Courses", to: "/courses" },
