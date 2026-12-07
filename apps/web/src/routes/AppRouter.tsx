@@ -167,14 +167,7 @@ export function AppRoutes() {
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/ai-hub"
-            element={
-              <ProtectedRoute requiredCapability="learner">
-                <AiHubPage />
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/ai-hub" element={<AiHubPage />} />
           <Route path="/live-classes" element={<LiveClassesPage />} />
           <Route
             path="/messages"

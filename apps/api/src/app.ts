@@ -109,6 +109,8 @@ export function createAppWithRealtime(options: CreateAppOptions = {}): {
       referrerPolicy: { policy: "strict-origin-when-cross-origin" },
       xContentTypeOptions: true,
       xFrameOptions: { action: "deny" },
+      // Allow cross-origin image/media embeds (e.g. web on :5173 fetching uploaded avatars/thumbnails from API on :4000).
+      crossOriginResourcePolicy: { policy: "cross-origin" },
     }),
   );
   app.use(cors(corsOptions));

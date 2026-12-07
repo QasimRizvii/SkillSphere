@@ -119,16 +119,16 @@ export function AboutPage() {
               <div className="lg:col-span-8">
                 <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-brand-secondary">
                   <Layers className="h-4 w-4" aria-hidden="true" />
-                  Platform Architecture &amp; Security Design
+                  Verified Platform Trust &amp; Security
                 </div>
                 <h2 className="mt-2 text-2xl font-bold text-text-main">
-                  Built on isolated services and server-authoritative trust
+                  Built on server-verified credentials, progress, and privacy
                 </h2>
                 <p className="mt-2.5 text-sm leading-relaxed text-text-secondary">
-                  SkillSphere separates the React frontend, Express + Socket.IO API, and Python
-                  FastAPI AI microservice so personal credentials and payment keys never touch the
-                  browser. Quiz grading, certificate verification, usage quotas, and sandbox payment
-                  webhooks are validated strictly on the backend.
+                  Every assessment score, course certificate, AI usage quota, and educator payout is
+                  verified server-side with full encryption, audit logs, and role-based privacy
+                  controls so students, instructors, and institutions can collaborate with
+                  confidence.
                 </p>
               </div>
               <div className="flex flex-wrap gap-3 lg:col-span-4 lg:justify-end">

@@ -107,6 +107,14 @@ export const notificationPreferencesSchema = z
   })
   .strict();
 
+export const privacyPreferencesSchema = z
+  .object({
+    showProfileInCourses: z.boolean().optional(),
+    showAchievementsPublicly: z.boolean().optional(),
+    allowDirectMessages: z.boolean().optional(),
+  })
+  .strict();
+
 export const updateProfileSchema = z
   .object({
     fullName: fullNameSchema.optional(),
@@ -129,6 +137,7 @@ export const updateProfileSchema = z
       .optional(),
     themePreference: z.enum(["system", "light", "dark"]).optional(),
     notificationPreferences: notificationPreferencesSchema.optional(),
+    privacyPreferences: privacyPreferencesSchema.optional(),
     avatarUrl: z
       .union([
         z

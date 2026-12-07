@@ -40,6 +40,12 @@ export interface UserNotificationPreferences {
   securityAlerts: boolean;
 }
 
+export interface UserPrivacyPreferences {
+  showProfileInCourses: boolean;
+  showAchievementsPublicly: boolean;
+  allowDirectMessages: boolean;
+}
+
 /**
  * Normalizes legacy role values (for example migrating historical "owner" rows to "super_admin").
  */
@@ -137,6 +143,7 @@ export interface PublicUserDto {
   avatarUrl: string | null;
   themePreference?: ThemePreference;
   notificationPreferences?: UserNotificationPreferences;
+  privacyPreferences?: UserPrivacyPreferences;
   mfaEnabled?: boolean;
   lastLoginAt: string | null;
   createdAt: string;

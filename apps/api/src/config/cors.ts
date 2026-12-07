@@ -10,6 +10,19 @@ export function parseCorsOrigins(rawOrigins: string): string[] {
   if (origins.some((origin) => origin === "*")) {
     throw new Error("CORS_ORIGINS cannot include wildcard '*' when credentials: true is enabled");
   }
+
+  if (env.NODE_ENV === "development" || env.NODE_ENV === "test") {
+    const expanded = new Set(origins);
+    for (const origin of origins) {
+      if (origin.includes("://localhost")) {
+        expanded.add(origin.replace("://localhost", "://127.0.0.1"));
+      } else if (origin.includes("://127.0.0.1")) {
+        expanded.add(origin.replace("://127.0.0.1", "://localhost"));
+      }
+    }
+    return [...expanded];
+  }
+
   return origins;
 }
 

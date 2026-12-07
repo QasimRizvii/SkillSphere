@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import type { BillingPlanConfigDto } from "@skillsphere/shared-types";
 import { Check, Sparkles } from "lucide-react";
 import { CheckoutModal, type CheckoutTarget } from "@/components/billing/CheckoutModal";
@@ -23,14 +23,19 @@ type BillingCycle = "monthly" | "annual";
 
 export function PricingPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
   const user = useAuthStore((state) => state.user);
   const cms = usePlatformStore((state) => state.cms);
   const [billingCycle, setBillingCycle] = useState<BillingCycle>("annual");
   const [liveConfig, setLiveConfig] = useState<BillingPlanConfigDto | null>(null);
   const [checkoutTarget, setCheckoutTarget] = useState<CheckoutTarget | null>(null);
-  const [inquiryOpen, setInquiryOpen] = useState(false);
+  const [inquiryOpen, setInquiryOpen] = useState(
+    () => searchParams.get("inquiry") === "institutional",
+  );
   const [orgName, setOrgName] = useState("");
-  const [contactEmail, setContactEmail] = useState("");
+  const [contactName, setContactName] = useState(() => user?.fullName ?? "");
+  const [contactEmail, setContactEmail] = useState(() => user?.email ?? "");
   const [seatCount, setSeatCount] = useState("50");
   const [inquiryNotes, setInquiryNotes] = useState("");
   const [inquiryStatus, setInquiryStatus] = useState<string | null>(null);
@@ -43,19 +48,41 @@ export function PricingPage() {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (searchParams.get("inquiry") === "institutional") {
+      setInquiryOpen(true);
+    }
+  }, [searchParams]);
+
   const proMonthlyPrice = liveConfig?.proMonthlyInr ?? 149;
   const proAnnualMonthlyPrice = liveConfig ? Math.round(liveConfig.proAnnualInr / 12) : 99;
+  const annualSavingsPct =
+    proMonthlyPrice > 0
+      ? Math.max(0, Math.round((1 - proAnnualMonthlyPrice / proMonthlyPrice) * 100))
+      : 34;
 
   const handleInstitutionalSubmit = async () => {
     setInquiryError(null);
     setInquiryStatus(null);
+    if (orgName.trim().length < 2) {
+      setInquiryError("Please enter your organization or institution name.");
+      return;
+    }
+    if (contactName.trim().length < 2) {
+      setInquiryError("Please enter a contact person name.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail.trim())) {
+      setInquiryError("Please enter a valid contact email address.");
+      return;
+    }
     setInquiryBusy(true);
     try {
       await submitInstitutionalInquiry({
         organizationName: orgName.trim(),
-        contactName: user?.fullName ?? "Team Coordinator",
+        contactName: contactName.trim(),
         contactEmail: contactEmail.trim(),
-        seatCount: Number(seatCount) || 50,
+        seatCount: Math.max(5, Number(seatCount) || 50),
         notes: inquiryNotes.trim(),
       });
       setInquiryStatus(
@@ -63,6 +90,7 @@ export function PricingPage() {
       );
       setOrgName("");
       setContactEmail("");
+      setSeatCount("50");
       setInquiryNotes("");
     } catch (err) {
       setInquiryError(err instanceof ApiClientError ? err.message : "Could not submit inquiry.");
@@ -74,8 +102,8 @@ export function PricingPage() {
   return (
     <>
       <PageMeta
-        title="Pricing & Freemium Model"
-        description="Explore SkillSphere's proposed freemium pricing model—free community courses, ₹99–149/month Learner Pro AI subscription target, zero-subscription Educator Studio, and institutional options."
+        title="Pricing & Plans"
+        description={`Explore transparent SkillSphere pricing—free community courses, ₹${proAnnualMonthlyPrice}–₹${proMonthlyPrice}/month Learner Pro AI subscription, zero-fee Educator Studio, and institutional options.`}
       />
 
       <section className="border-b border-border-subtle bg-surface-card py-14 sm:py-20">
@@ -83,10 +111,10 @@ export function PricingPage() {
           <SectionHeading
             as="h1"
             align="center"
-            eyebrow="Transparent Freemium Pricing"
+            eyebrow="Transparent Pricing"
             eyebrowTone="violet"
             title="Start free. Upgrade only for what accelerates your growth."
-            description="Enroll in free community courses at ₹0, unlock expanded Learner Pro AI capacity from ₹99–149/month, or teach globally with zero monthly educator fee."
+            description={`Enroll in free community courses at ₹0, unlock expanded Learner Pro AI capacity from ₹${proAnnualMonthlyPrice}–${proMonthlyPrice}/month, or teach globally with zero monthly educator fee.`}
           />
 
           <div className="mt-8 flex justify-center">
@@ -128,7 +156,7 @@ export function PricingPage() {
                       : "bg-brand-accent/15 text-teal-700",
                   )}
                 >
-                  Save 34%
+                  Save {annualSavingsPct}%
                 </span>
               </button>
             </div>
@@ -250,7 +278,12 @@ export function PricingPage() {
                               : "Upgrade to Pro"}
                           </Button>
                         ) : (
-                          <LinkButton to="/login" variant="primary" className="w-full">
+                          <LinkButton
+                            to="/login"
+                            state={{ from: location }}
+                            variant="primary"
+                            className="w-full"
+                          >
                             Sign In to Upgrade Pro
                           </LinkButton>
                         )
@@ -349,26 +382,43 @@ export function PricingPage() {
       >
         <div className="space-y-3">
           {inquiryStatus ? (
-            <p role="status" className="rounded-xl bg-teal-50 p-3 text-xs text-teal-900">
+            <p
+              role="status"
+              className="rounded-xl bg-teal-50 p-3 text-xs text-teal-900 dark:bg-teal-950/40 dark:text-teal-200"
+            >
               {inquiryStatus}
             </p>
           ) : null}
           {inquiryError ? (
-            <p role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-700">
+            <p
+              role="alert"
+              className="rounded-xl bg-red-50 p-3 text-xs text-red-700 dark:bg-red-950/40 dark:text-red-300"
+            >
               {inquiryError}
             </p>
           ) : null}
-          <Input
-            label="Organization Name"
-            placeholder="Deccan Engineering College"
-            value={orgName}
-            onChange={(e) => setOrgName(e.target.value)}
-          />
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input
+              label="Organization Name"
+              placeholder="Deccan Engineering College"
+              required
+              value={orgName}
+              onChange={(e) => setOrgName(e.target.value)}
+            />
+            <Input
+              label="Contact Name"
+              placeholder="Prof. Meera Nair"
+              required
+              value={contactName}
+              onChange={(e) => setContactName(e.target.value)}
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
               label="Contact Email"
               type="email"
               placeholder="dean@college.edu"
+              required
               value={contactEmail}
               onChange={(e) => setContactEmail(e.target.value)}
             />

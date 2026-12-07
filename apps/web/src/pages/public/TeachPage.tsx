@@ -8,6 +8,7 @@ import {
   Video,
   Wallet,
 } from "lucide-react";
+import { useAuthStore } from "@/store/authStore";
 import { PageMeta } from "@/components/common/PageMeta";
 import { LinkButton } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
@@ -34,7 +35,7 @@ const EDUCATOR_BENEFITS = [
     description:
       "Publish free or paid courses with zero recurring educator fee. You keep 80% of net paid course revenue while SkillSphere retains a 20% platform commission.",
     icon: Wallet,
-    tone: "bg-brand-accent/10 text-teal-700",
+    tone: "bg-brand-accent/10 text-teal-700 dark:text-teal-300",
   },
   {
     title: "Credential Review & Content Governance",
@@ -46,6 +47,7 @@ const EDUCATOR_BENEFITS = [
 ] as const;
 
 export function TeachPage() {
+  const user = useAuthStore((s) => s.user);
   return (
     <>
       <PageMeta
@@ -64,8 +66,12 @@ export function TeachPage() {
           />
 
           <div className="mt-8 flex flex-wrap gap-3">
-            <LinkButton to="/teach/apply" variant="primary" size="lg">
-              Apply to Teach
+            <LinkButton
+              to={user ? "/teach/apply" : "/register?role=teacher"}
+              variant="primary"
+              size="lg"
+            >
+              {user?.capabilities.teacher ? "Open Educator Studio" : "Apply to Teach"}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </LinkButton>
             <LinkButton to="/teacher-agreement" variant="outline" size="lg">
@@ -141,7 +147,7 @@ export function TeachPage() {
                 <LinkButton to="/institutional" variant="primary" size="lg">
                   Institutional Overview
                 </LinkButton>
-                <LinkButton to="/pricing" variant="outline" size="lg">
+                <LinkButton to="/pricing?inquiry=institutional" variant="outline" size="lg">
                   Request Cohort Quote
                 </LinkButton>
               </div>

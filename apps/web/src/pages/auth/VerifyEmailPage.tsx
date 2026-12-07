@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/FormControls";
 import { ApiClientError } from "@/services/apiClient";
 import { verifyEmailToken } from "@/services/authService";
 import { useAuthStore } from "@/store/authStore";
+import { resolveRoleHomePath } from "@/utils/courseFormat";
 
 export function VerifyEmailPage() {
   const [searchParams] = useSearchParams();
@@ -101,11 +102,11 @@ export function VerifyEmailPage() {
                   Your email address has been verified successfully.
                 </p>
                 <LinkButton
-                  to={currentUser ? "/dashboard" : "/login"}
+                  to={currentUser ? resolveRoleHomePath(currentUser) : "/login"}
                   variant="primary"
                   className="w-full"
                 >
-                  {currentUser ? "Go to Dashboard" : "Continue to Sign In"}
+                  {currentUser ? "Go to Workspace" : "Continue to Sign In"}
                 </LinkButton>
               </div>
             ) : (

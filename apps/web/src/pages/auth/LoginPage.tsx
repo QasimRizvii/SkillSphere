@@ -16,7 +16,7 @@ import { loginUser } from "@/services/authService";
 import { useAuthStore } from "@/store/authStore";
 
 interface LocationState {
-  from?: { pathname?: string };
+  from?: { pathname?: string; search?: string };
 }
 
 export function LoginPage() {
@@ -43,7 +43,8 @@ export function LoginPage() {
     defaultValues: { email: "", password: "" },
   });
 
-  const explicitFrom = (location.state as LocationState | null)?.from?.pathname;
+  const fromLoc = (location.state as LocationState | null)?.from;
+  const explicitFrom = fromLoc?.pathname ? `${fromLoc.pathname}${fromLoc.search ?? ""}` : undefined;
 
   const onSubmit = async (values: LoginInput) => {
     setServerError(null);
@@ -77,11 +78,11 @@ export function LoginPage() {
         ? explicitFrom
         : isPrivilegedAdminRole(payload.user.adminRole)
           ? "/admin"
-          : selectedRole === "teacher"
-            ? payload.user.capabilities.teacher
-              ? "/teacher/dashboard"
-              : "/teach/apply"
-            : "/dashboard";
+          : payload.user.capabilities.teacher
+            ? "/teacher/dashboard"
+            : selectedRole === "teacher"
+              ? "/teach/apply"
+              : "/dashboard";
       setSession({
         accessToken: payload.accessToken,
         user: payload.user,

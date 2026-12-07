@@ -1,7 +1,7 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { ConversationDto, DirectMessageDto } from "@skillsphere/shared-types";
-import { MessageSquare, Send } from "lucide-react";
+import { ChevronLeft, MessageSquare, Send } from "lucide-react";
 import { PageMeta } from "@/components/common/PageMeta";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -32,6 +32,14 @@ export function MessagesPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const threadEndRef = useRef<HTMLDivElement>(null);
+  const threadScrollContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (threadScrollContainerRef.current) {
+      threadScrollContainerRef.current.scrollTop = threadScrollContainerRef.current.scrollHeight;
+    }
+  }, [messages, activeId]);
 
   const loadConversations = useCallback(async () => {
     try {
@@ -52,10 +60,17 @@ export function MessagesPage() {
     try {
       const data = await getConversationMessages(conversationId);
       setMessages(data.messages);
-      await markConversationRead(conversationId);
-      setConversations((prev) =>
-        prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c)),
-      );
+      if (threadEndRef.current && window.innerWidth < 1024) {
+        threadEndRef.current.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      }
+      try {
+        await markConversationRead(conversationId);
+        setConversations((prev) =>
+          prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c)),
+        );
+      } catch {
+        // Non-fatal if read status sync fails
+      }
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Could not load conversation.");
     }
@@ -214,78 +229,102 @@ export function MessagesPage() {
               </CardContent>
             </Card>
 
-            <Card className="lg:col-span-8">
-              <CardContent className="space-y-4">
-                {!activeConversation ? (
-                  <div className="flex min-h-[260px] flex-col items-center justify-center text-center text-sm text-text-secondary">
-                    <MessageSquare className="mb-2 h-8 w-8 text-text-secondary/60" />
-                    Select a conversation on the left to view messages.
-                  </div>
-                ) : (
-                  <>
-                    <div className="border-b border-border-subtle pb-3">
-                      <h2 className="text-base font-bold text-text-main">
-                        {activeConversation.participants?.find((p) => p.userId !== user?.id)
-                          ?.fullName ?? "Direct Message"}
-                      </h2>
-                      {activeConversation.courseTitle ? (
-                        <p className="text-xs text-text-secondary">
-                          Course context: {activeConversation.courseTitle}
-                        </p>
-                      ) : null}
+            <div ref={threadEndRef} className="lg:col-span-8">
+              <Card>
+                <CardContent className="space-y-4">
+                  {!activeConversation ? (
+                    <div className="flex min-h-[260px] flex-col items-center justify-center text-center text-sm text-text-secondary">
+                      <MessageSquare className="mb-2 h-8 w-8 text-text-secondary/60" />
+                      Select a conversation on the left to view messages.
                     </div>
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
+                        <div>
+                          <h2 className="text-base font-bold text-text-main">
+                            {activeConversation.participants?.find((p) => p.userId !== user?.id)
+                              ?.fullName ?? "Direct Message"}
+                          </h2>
+                          {activeConversation.courseTitle ? (
+                            <p className="text-xs text-text-secondary">
+                              Course context: {activeConversation.courseTitle}
+                            </p>
+                          ) : null}
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="lg:hidden"
+                          onClick={() => window.scrollTo?.({ top: 0, behavior: "smooth" })}
+                        >
+                          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                          Inbox
+                        </Button>
+                      </div>
 
-                    <div className="max-h-96 space-y-2.5 overflow-y-auto rounded-xl border border-border-subtle bg-surface-bg p-4">
-                      {messages.length === 0 ? (
-                        <p className="text-xs text-text-secondary">Send the first message below.</p>
-                      ) : (
-                        messages.map((msg) => {
-                          const isMine = msg.senderId === user?.id;
-                          return (
-                            <div
-                              key={msg.id}
-                              className={`max-w-lg rounded-xl px-3.5 py-2.5 text-sm ${
-                                isMine
-                                  ? "ml-auto bg-brand-primary text-white"
-                                  : "mr-auto border border-border-subtle bg-surface-card text-text-main"
-                              }`}
-                            >
-                              <p className="whitespace-pre-line">{msg.body}</p>
-                              <p
-                                className={`mt-1 text-[10px] ${
-                                  isMine ? "text-white/80" : "text-text-secondary"
+                      <div
+                        ref={threadScrollContainerRef}
+                        className="max-h-96 space-y-2.5 overflow-y-auto rounded-xl border border-border-subtle bg-surface-bg p-4"
+                      >
+                        {messages.length === 0 ? (
+                          <p className="text-xs text-text-secondary">
+                            Send the first message below.
+                          </p>
+                        ) : (
+                          messages.map((msg) => {
+                            const isMine = msg.senderId === user?.id;
+                            return (
+                              <div
+                                key={msg.id}
+                                className={`max-w-lg rounded-xl px-3.5 py-2.5 text-sm ${
+                                  isMine
+                                    ? "ml-auto bg-brand-primary text-white"
+                                    : "mr-auto border border-border-subtle bg-surface-card text-text-main"
                                 }`}
                               >
-                                {msg.senderName ?? "User"} •{" "}
-                                {formatDateTime(msg.createdAt, {
-                                  timeZone: user?.timezone,
-                                  language: user?.preferredLanguage,
-                                })}
-                              </p>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-
-                    <form onSubmit={handleSend} className="flex items-end gap-2">
-                      <div className="flex-1">
-                        <Input
-                          label="Message"
-                          placeholder="Write your reply..."
-                          value={composer}
-                          onChange={(e) => setComposer(e.target.value)}
-                        />
+                                <p className="whitespace-pre-line">{msg.body}</p>
+                                <p
+                                  className={`mt-1 text-[10px] ${
+                                    isMine ? "text-white/80" : "text-text-secondary"
+                                  }`}
+                                >
+                                  {msg.senderName ?? "User"} •{" "}
+                                  {formatDateTime(msg.createdAt, {
+                                    timeZone: user?.timezone,
+                                    language: user?.preferredLanguage,
+                                  })}
+                                </p>
+                              </div>
+                            );
+                          })
+                        )}
                       </div>
-                      <Button type="submit" variant="primary" size="sm" disabled={isSending}>
-                        <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                        {isSending ? "Sending..." : "Send"}
-                      </Button>
-                    </form>
-                  </>
-                )}
-              </CardContent>
-            </Card>
+
+                      <form onSubmit={handleSend} className="flex items-end gap-2">
+                        <div className="flex-1">
+                          <Input
+                            label="Message"
+                            placeholder="Write your reply..."
+                            value={composer}
+                            onChange={(e) => setComposer(e.target.value)}
+                          />
+                        </div>
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          size="md"
+                          disabled={isSending || !composer.trim()}
+                        >
+                          <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                          {isSending ? "Sending..." : "Send"}
+                        </Button>
+                      </form>
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
           </div>
         </Container>
       </section>

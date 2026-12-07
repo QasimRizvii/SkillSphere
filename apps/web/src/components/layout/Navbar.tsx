@@ -13,11 +13,13 @@ import {
   GraduationCap,
   LogOut,
   Menu,
+  Settings,
   ShieldCheck,
   User,
   X,
 } from "lucide-react";
 import { Button, LinkButton } from "@/components/ui/Button";
+import { UserAvatar } from "@/components/ui/UserAvatar";
 import { BRAND } from "@/constants/brand";
 import { PRIMARY_NAV_ITEMS, type NavItem } from "@/data/navigation";
 import { useRealtimeSocket } from "@/hooks/useRealtimeSocket";
@@ -32,6 +34,7 @@ import { useAuthStore } from "@/store/authStore";
 import { usePlatformStore } from "@/store/platformStore";
 import { useUiStore } from "@/store/uiStore";
 import { cn } from "@/utils/cn";
+import { resolveMediaSrc, resolveRoleHomePath } from "@/utils/courseFormat";
 
 interface RoleNavConfig {
   roleLabel: string;
@@ -41,25 +44,16 @@ interface RoleNavConfig {
   mobileSecondary: NavItem[];
 }
 
-function getUserInitials(fullName: string | undefined): string {
-  if (!fullName) return "SS";
-  const parts = fullName.trim().split(/\s+/).filter(Boolean);
-  const first = parts[0];
-  if (!first) return "SS";
-  if (parts.length === 1) return first.slice(0, 2).toUpperCase();
-  const last = parts[parts.length - 1] ?? first;
-  return `${first[0] ?? ""}${last[0] ?? ""}`.toUpperCase();
-}
-
 function isNavRouteActive(to: string, pathname: string, search: string): boolean {
   const [targetPath, targetQuery] = to.split("?");
   if (targetQuery) {
     if (pathname !== targetPath) return false;
     const expectedParams = new URLSearchParams(targetQuery);
     const currentParams = new URLSearchParams(search);
-    const section = expectedParams.get("section");
-    const currentSection = currentParams.get("section");
-    return currentSection === section && section !== null;
+    for (const [k, v] of expectedParams.entries()) {
+      if (currentParams.get(k) !== v) return false;
+    }
+    return true;
   }
 
   if (targetPath === "/admin") {
@@ -70,6 +64,11 @@ function isNavRouteActive(to: string, pathname: string, search: string): boolean
   if (targetPath === "/dashboard") {
     const currentTab = new URLSearchParams(search).get("tab");
     return pathname === "/dashboard" && currentTab !== "certificates";
+  }
+
+  if (targetPath === "/teacher/dashboard") {
+    const currentTab = new URLSearchParams(search).get("tab");
+    return pathname === "/teacher/dashboard" && (!currentTab || currentTab === "overview");
   }
 
   return pathname === targetPath || (targetPath !== "/" && pathname.startsWith(`${targetPath}/`));
@@ -133,28 +132,34 @@ function resolveRoleNav(
 
   if (user.capabilities.teacher) {
     const teacherMore: NavItem[] = [
-      { label: "Student Dashboard", to: "/dashboard" },
+      { label: "Students", to: "/teacher/dashboard?tab=students" },
+      { label: "Assignments", to: "/teacher/dashboard?tab=assignments" },
+      { label: "Earnings", to: "/teacher/dashboard?tab=earnings" },
+      { label: "Analytics", to: "/teacher/dashboard?tab=analytics" },
+      { label: t("nav.messages", "Messages"), to: "/messages" },
+      { label: "Student Learning View", to: "/dashboard" },
       { label: t("nav.exploreCourses", "Explore Courses"), to: "/courses" },
       { label: t("nav.aiHub", "AI Hub"), to: "/ai-hub" },
-      { label: t("nav.billing", "Billing"), to: "/billing" },
     ];
     return {
       roleLabel: "Teacher",
       primary: [
         { label: t("nav.teacherDashboard", "Teacher Dashboard"), to: "/teacher/dashboard" },
+        { label: "My Courses", to: "/teacher/dashboard?tab=courses" },
         { label: t("nav.courseStudio", "Course Studio"), to: "/teacher/courses/new" },
         { label: t("nav.liveClasses", "Live Classes"), to: "/live-classes" },
-        { label: t("nav.messages", "Messages"), to: "/messages" },
       ],
-      dropdownLabel: t("nav.learning", "Learning"),
+      dropdownLabel: "Teaching Workspace",
       dropdownItems: teacherMore,
       mobileSecondary: teacherMore,
     };
   }
 
   const studentMore: NavItem[] = [
+    { label: "Home", to: "/" },
     { label: t("nav.liveClasses", "Live Classes"), to: "/live-classes" },
-    { label: t("nav.messages", "Messages"), to: "/messages" },
+    { label: "Community & Messages", to: "/messages" },
+    { label: "Achievements", to: "/dashboard?tab=completed" },
     { label: t("nav.billing", "Billing"), to: "/billing" },
     { label: "Teach on SkillSphere", to: "/teach/apply" },
   ];
@@ -183,6 +188,7 @@ export function Navbar() {
   const setMobileNavOpen = useUiStore((state) => state.setMobileNavOpen);
 
   const user = useAuthStore((state) => state.user);
+  const isInitialized = useAuthStore((state) => state.isInitialized);
   const clearSession = useAuthStore((state) => state.clearSession);
 
   const settings = usePlatformStore((state) => state.settings);
@@ -196,7 +202,7 @@ export function Navbar() {
   const [isScrolled, setIsScrolled] = useState(false);
 
   const siteName = settings?.siteName?.trim() || BRAND.name;
-  const logoUrl = settings?.logoUrl?.trim() || null;
+  const logoUrl = resolveMediaSrc(settings?.logoUrl?.trim() || null);
   const tagline = settings?.tagline?.trim() || BRAND.tagline;
 
   const isAdmin = isPrivilegedAdminRole(user?.adminRole);
@@ -314,15 +320,7 @@ export function Navbar() {
 
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         <Link
-          to={
-            user
-              ? isAdmin
-                ? "/admin"
-                : user.capabilities.teacher
-                  ? "/teacher/dashboard"
-                  : "/dashboard"
-              : "/"
-          }
+          to={resolveRoleHomePath(user)}
           onClick={() => {
             closeAllMenus();
             setMobileNavOpen(false);
@@ -490,7 +488,7 @@ export function Navbar() {
                                 setUnreadCount((c) => Math.max(0, c - 1));
                               });
                             }
-                            navigate(item.link || "/dashboard");
+                            navigate(item.link || resolveRoleHomePath(user));
                           }}
                           className={cn(
                             "w-full rounded-xl p-2 text-left text-xs transition",
@@ -527,17 +525,7 @@ export function Navbar() {
                   }}
                   className="inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface-card px-2.5 py-1.5 text-left transition hover:bg-surface-bg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/35"
                 >
-                  {user.avatarUrl ? (
-                    <img
-                      src={user.avatarUrl}
-                      alt={user.fullName}
-                      className="h-7 w-7 rounded-full object-cover ring-1 ring-border-subtle"
-                    />
-                  ) : (
-                    <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-brand-primary/12 text-xs font-bold text-brand-primary">
-                      {getUserInitials(user.fullName)}
-                    </span>
-                  )}
+                  <UserAvatar src={user.avatarUrl} name={user.fullName} size="sm" />
                   <span className="hidden max-w-[120px] truncate text-xs font-semibold text-text-main xl:inline">
                     {user.fullName.split(" ")[0]}
                   </span>
@@ -572,7 +560,16 @@ export function Navbar() {
                         className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-text-main hover:bg-surface-muted"
                       >
                         <User className="h-3.5 w-3.5 text-text-secondary" aria-hidden="true" />
-                        {t("nav.profileSettings", "Profile & Settings")}
+                        Profile
+                      </Link>
+                      <Link
+                        to="/profile?section=security"
+                        role="menuitem"
+                        onClick={() => setProfileMenuOpen(false)}
+                        className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-text-main hover:bg-surface-muted"
+                      >
+                        <Settings className="h-3.5 w-3.5 text-text-secondary" aria-hidden="true" />
+                        {t("nav.profileSettings", "Account Settings")}
                       </Link>
                       <Link
                         to="/messages"
@@ -611,7 +608,7 @@ export function Navbar() {
                 {t("nav.signOut", "Sign Out")}
               </Button>
             </div>
-          ) : (
+          ) : isInitialized ? (
             <div className="hidden items-center gap-2 lg:flex">
               <LinkButton to="/login" variant="ghost" size="sm" className="text-text-main">
                 {t("nav.logIn", "Log In")}
@@ -621,6 +618,8 @@ export function Navbar() {
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </LinkButton>
             </div>
+          ) : (
+            <div className="hidden h-9 w-32 animate-pulse rounded-lg bg-surface-muted lg:block" />
           )}
 
           <button
@@ -648,17 +647,7 @@ export function Navbar() {
         >
           {user ? (
             <div className="mb-3 flex items-center gap-3 rounded-xl border border-border-subtle bg-surface-bg p-3">
-              {user.avatarUrl ? (
-                <img
-                  src={user.avatarUrl}
-                  alt={user.fullName}
-                  className="h-9 w-9 rounded-full object-cover ring-1 ring-border-subtle"
-                />
-              ) : (
-                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-primary/15 text-xs font-bold text-brand-primary">
-                  {getUserInitials(user.fullName)}
-                </span>
-              )}
+              <UserAvatar src={user.avatarUrl} name={user.fullName} size="md" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold text-text-main">{user.fullName}</p>
                 <p className="truncate text-[11px] text-text-secondary">{user.email}</p>
@@ -723,14 +712,14 @@ export function Navbar() {
                   size="sm"
                   onClick={() => setMobileNavOpen(false)}
                 >
-                  Profile
+                  Profile &amp; Settings
                 </LinkButton>
                 <Button variant="primary" size="sm" onClick={handleSignOut}>
                   <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                   Sign Out
                 </Button>
               </>
-            ) : (
+            ) : isInitialized ? (
               <>
                 <LinkButton
                   to="/login"
@@ -749,7 +738,7 @@ export function Navbar() {
                   Sign Up Free
                 </LinkButton>
               </>
-            )}
+            ) : null}
           </div>
         </nav>
       ) : null}

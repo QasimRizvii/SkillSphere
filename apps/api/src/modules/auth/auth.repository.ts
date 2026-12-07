@@ -12,6 +12,7 @@ import {
   type ThemePreference,
   type UserCapabilities,
   type UserNotificationPreferences,
+  type UserPrivacyPreferences,
 } from "@skillsphere/shared-types";
 import type { UpdateProfileInput } from "@skillsphere/validation";
 import mongoose from "mongoose";
@@ -47,6 +48,7 @@ export interface StoredUserRecord {
   avatarStorageKey?: string | null;
   themePreference?: ThemePreference;
   notificationPreferences?: UserNotificationPreferences;
+  privacyPreferences?: UserPrivacyPreferences;
   mfaEnabled?: boolean;
   mfaSecretEncrypted?: string | null;
   mfaPendingSecretEncrypted?: string | null;
@@ -105,6 +107,11 @@ export function toPublicUserDto(user: StoredUserRecord): PublicUserDto {
       emailAnnouncements: true,
       courseUpdates: true,
       securityAlerts: true,
+    },
+    privacyPreferences: user.privacyPreferences ?? {
+      showProfileInCourses: true,
+      showAchievementsPublicly: true,
+      allowDirectMessages: true,
     },
     mfaEnabled: Boolean(user.mfaEnabled),
     lastLoginAt: user.lastLoginAt ? user.lastLoginAt.toISOString() : null,
@@ -227,6 +234,7 @@ function mapMongoUser(doc: {
   avatarStorageKey?: string | null;
   themePreference?: ThemePreference;
   notificationPreferences?: UserNotificationPreferences;
+  privacyPreferences?: UserPrivacyPreferences;
   mfaEnabled?: boolean;
   mfaSecretEncrypted?: string | null;
   mfaPendingSecretEncrypted?: string | null;
@@ -269,6 +277,13 @@ function mapMongoUser(doc: {
           securityAlerts: doc.notificationPreferences.securityAlerts ?? true,
         }
       : { emailAnnouncements: true, courseUpdates: true, securityAlerts: true },
+    privacyPreferences: doc.privacyPreferences
+      ? {
+          showProfileInCourses: doc.privacyPreferences.showProfileInCourses ?? true,
+          showAchievementsPublicly: doc.privacyPreferences.showAchievementsPublicly ?? true,
+          allowDirectMessages: doc.privacyPreferences.allowDirectMessages ?? true,
+        }
+      : { showProfileInCourses: true, showAchievementsPublicly: true, allowDirectMessages: true },
     mfaEnabled: Boolean(doc.mfaEnabled),
     mfaSecretEncrypted: doc.mfaSecretEncrypted ?? null,
     mfaPendingSecretEncrypted: doc.mfaPendingSecretEncrypted ?? null,
@@ -423,6 +438,20 @@ export class MongoAuthRepository implements IAuthRepository {
       if (patch.notificationPreferences.securityAlerts !== undefined) {
         updateFields["notificationPreferences.securityAlerts"] =
           patch.notificationPreferences.securityAlerts;
+      }
+    }
+    if (patch.privacyPreferences !== undefined) {
+      if (patch.privacyPreferences.showProfileInCourses !== undefined) {
+        updateFields["privacyPreferences.showProfileInCourses"] =
+          patch.privacyPreferences.showProfileInCourses;
+      }
+      if (patch.privacyPreferences.showAchievementsPublicly !== undefined) {
+        updateFields["privacyPreferences.showAchievementsPublicly"] =
+          patch.privacyPreferences.showAchievementsPublicly;
+      }
+      if (patch.privacyPreferences.allowDirectMessages !== undefined) {
+        updateFields["privacyPreferences.allowDirectMessages"] =
+          patch.privacyPreferences.allowDirectMessages;
       }
     }
     if (patch.avatarUrl !== undefined) {
@@ -728,6 +757,11 @@ export class InMemoryAuthRepository implements IAuthRepository {
         courseUpdates: true,
         securityAlerts: true,
       },
+      privacyPreferences: {
+        showProfileInCourses: true,
+        showAchievementsPublicly: true,
+        allowDirectMessages: true,
+      },
       mfaEnabled: false,
       mfaSecretEncrypted: null,
       mfaPendingSecretEncrypted: null,
@@ -827,6 +861,22 @@ export class InMemoryAuthRepository implements IAuthRepository {
         securityAlerts:
           patch.notificationPreferences.securityAlerts ??
           user.notificationPreferences?.securityAlerts ??
+          true,
+      };
+    }
+    if (patch.privacyPreferences !== undefined) {
+      user.privacyPreferences = {
+        showProfileInCourses:
+          patch.privacyPreferences.showProfileInCourses ??
+          user.privacyPreferences?.showProfileInCourses ??
+          true,
+        showAchievementsPublicly:
+          patch.privacyPreferences.showAchievementsPublicly ??
+          user.privacyPreferences?.showAchievementsPublicly ??
+          true,
+        allowDirectMessages:
+          patch.privacyPreferences.allowDirectMessages ??
+          user.privacyPreferences?.allowDirectMessages ??
           true,
       };
     }

@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { CheckCircle2, Clock, Globe2, Mail, Send } from "lucide-react";
 import { z } from "zod";
-import { DemoNoticeBanner } from "@/components/common/DemoNoticeBanner";
 import { PageMeta } from "@/components/common/PageMeta";
 import { Button, LinkButton } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
@@ -107,11 +106,10 @@ export function ContactPage() {
             description={intro}
           />
 
-          <div className="mt-6">
-            <DemoNoticeBanner
-              message={`Support Desk Active: Messages submitted here are saved directly to our support inbox. You can also email ${supportEmail}, or submit institutional seat quotes from Pricing.`}
-            />
-          </div>
+          <p className="mt-4 rounded-xl border border-brand-accent/25 bg-brand-accent/10 px-4 py-3 text-xs font-medium text-teal-900 dark:border-teal-800/60 dark:bg-teal-950/35 dark:text-teal-200">
+            Support Desk Active: Messages submitted here are saved directly to our support inbox.
+            You can also email {supportEmail}, or request institutional seat quotes from Pricing.
+          </p>
         </Container>
       </section>
 
@@ -184,8 +182,7 @@ export function ContactPage() {
                     <p className="text-sm leading-relaxed text-text-secondary">
                       Your <strong>{submittedValues.inquiryType}</strong> inquiry for{" "}
                       <strong>{submittedValues.fullName}</strong> has been saved to our support team
-                      queue. Expect a reply at your email within 1–2 business days, or write
-                      directly to{" "}
+                      queue. Response target: <strong>{supportHours}</strong>, or write directly to{" "}
                       <a
                         href={`mailto:${supportEmail}`}
                         className="font-medium text-brand-primary hover:underline"
@@ -240,6 +237,7 @@ export function ContactPage() {
                       label="How can we help?"
                       rows={5}
                       required
+                      hint="Minimum 15 characters so our team can assist you quickly."
                       placeholder="Share your learning goals, teaching topic, or support details…"
                       error={errors.message?.message}
                       {...register("message")}
@@ -248,7 +246,7 @@ export function ContactPage() {
                     {submitError ? (
                       <div
                         role="alert"
-                        className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+                        className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
                       >
                         {submitError}
                       </div>

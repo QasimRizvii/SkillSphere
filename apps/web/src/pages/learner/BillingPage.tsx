@@ -125,9 +125,12 @@ export function BillingPage() {
           {error ? (
             <div
               role="alert"
-              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
             >
-              {error}
+              <span>{error}</span>
+              <Button type="button" variant="outline" size="sm" onClick={() => void loadBilling()}>
+                Retry
+              </Button>
             </div>
           ) : null}
 
@@ -211,15 +214,21 @@ export function BillingPage() {
                           • {payment.currency} {payment.grossAmount}
                         </p>
                       </div>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void handleViewInvoice(payment.id)}
-                      >
-                        <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                        View Invoice
-                      </Button>
+                      {payment.status === "paid" || payment.status === "refunded" ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleViewInvoice(payment.id)}
+                        >
+                          <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                          View Invoice
+                        </Button>
+                      ) : (
+                        <span className="text-[11px] font-medium text-text-secondary">
+                          Invoice pending completion
+                        </span>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -236,31 +245,42 @@ export function BillingPage() {
       >
         {invoice ? (
           <div className="space-y-4 text-xs">
-            <div className="rounded-xl border border-border-subtle bg-surface-bg p-4 space-y-2">
-              <div className="flex justify-between">
+            <div className="space-y-2 rounded-xl border border-border-subtle bg-surface-bg p-4">
+              <div className="flex flex-wrap justify-between gap-2">
                 <span className="text-text-secondary">Billed To</span>
-                <strong className="text-text-main">
+                <strong className="break-all text-right text-text-main">
                   {invoice.buyerName} ({invoice.buyerEmail})
                 </strong>
               </div>
-              <div className="flex justify-between">
+              <div className="flex flex-wrap justify-between gap-2">
                 <span className="text-text-secondary">Item</span>
-                <strong className="text-text-main">{invoice.itemDescription}</strong>
+                <strong className="text-right text-text-main">{invoice.itemDescription}</strong>
               </div>
-              <div className="flex justify-between">
+              {invoice.issuedAt ? (
+                <div className="flex flex-wrap justify-between gap-2">
+                  <span className="text-text-secondary">Issued</span>
+                  <strong className="text-text-main">
+                    {formatDateOnly(invoice.issuedAt, {
+                      timeZone: user?.timezone,
+                      language: user?.preferredLanguage,
+                    })}
+                  </strong>
+                </div>
+              ) : null}
+              <div className="flex flex-wrap justify-between gap-2">
                 <span className="text-text-secondary">Total</span>
                 <strong className="text-text-main">
                   {invoice.currency} {invoice.grossAmount}
                 </strong>
               </div>
-              <div className="flex justify-between">
+              <div className="flex flex-wrap justify-between gap-2">
                 <span className="text-text-secondary">Status / Provider</span>
                 <strong className="text-text-main">
                   {invoice.status.toUpperCase()} ({invoice.provider})
                 </strong>
               </div>
             </div>
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 print:hidden">
               <Button variant="outline" size="sm" onClick={() => window.print()}>
                 <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                 Print Receipt

@@ -32,7 +32,11 @@ export const apiClient: AxiosInstance = axios.create({
 
 let activeRefreshPromise: Promise<AuthSessionPayload | null> | null = null;
 
-async function refreshAccessTokenOnce(): Promise<AuthSessionPayload | null> {
+/**
+ * Single shared refresh lock across App initialization, AuthService, and 401 retry interceptor
+ * so concurrent calls never send duplicate rotating refresh cookies.
+ */
+export async function refreshAccessTokenOnce(): Promise<AuthSessionPayload | null> {
   if (!activeRefreshPromise) {
     activeRefreshPromise = axios
       .post<AuthSessionApiResponse>(
@@ -40,7 +44,7 @@ async function refreshAccessTokenOnce(): Promise<AuthSessionPayload | null> {
         {},
         {
           withCredentials: true,
-          timeout: 10_000,
+          timeout: 15_000,
         },
       )
       .then((res) => {
@@ -70,6 +74,9 @@ apiClient.interceptors.request.use((config) => {
   const token = useAuthStore.getState().accessToken;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
+  }
+  if (typeof FormData !== "undefined" && config.data instanceof FormData && config.headers) {
+    delete config.headers["Content-Type"];
   }
   return config;
 });

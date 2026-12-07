@@ -120,9 +120,11 @@ export function HowItWorksPage() {
             aria-label="Choose journey track"
           >
             <button
+              id="howitworks-tab-learner"
               type="button"
               role="tab"
               aria-selected={track === "learner"}
+              aria-controls="howitworks-panel"
               onClick={() => setTrack("learner")}
               className={cn(
                 "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold transition sm:gap-2 sm:px-4 sm:text-sm",
@@ -135,9 +137,11 @@ export function HowItWorksPage() {
               For Learners
             </button>
             <button
+              id="howitworks-tab-educator"
               type="button"
               role="tab"
               aria-selected={track === "educator"}
+              aria-controls="howitworks-panel"
               onClick={() => setTrack("educator")}
               className={cn(
                 "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold transition sm:gap-2 sm:px-4 sm:text-sm",
@@ -154,7 +158,12 @@ export function HowItWorksPage() {
         </Container>
       </section>
 
-      <section className="py-14 sm:py-20">
+      <section
+        id="howitworks-panel"
+        role="tabpanel"
+        aria-labelledby={track === "learner" ? "howitworks-tab-learner" : "howitworks-tab-educator"}
+        className="py-14 sm:py-20"
+      >
         <Container>
           <div className="mb-8">
             <h2 className="text-2xl font-bold text-text-main">{active.heading}</h2>
@@ -194,10 +203,17 @@ export function HowItWorksPage() {
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
-              <LinkButton to="/courses" variant="primary">
-                Browse Live Courses
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </LinkButton>
+              {track === "educator" ? (
+                <LinkButton to="/teach" variant="primary">
+                  Start Teaching
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </LinkButton>
+              ) : (
+                <LinkButton to="/courses" variant="primary">
+                  Browse Live Courses
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </LinkButton>
+              )}
               <LinkButton to="/pricing" variant="outline">
                 View Pricing
               </LinkButton>

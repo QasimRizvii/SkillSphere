@@ -7,6 +7,7 @@ import type {
   ThemePreference,
   UserCapabilities,
   UserNotificationPreferences,
+  UserPrivacyPreferences,
 } from "@skillsphere/shared-types";
 import mongoose, { type HydratedDocument, type Model, Schema } from "mongoose";
 
@@ -34,6 +35,7 @@ export interface UserDocument {
   avatarStorageKey: string | null;
   themePreference: ThemePreference;
   notificationPreferences: UserNotificationPreferences;
+  privacyPreferences: UserPrivacyPreferences;
   mfaEnabled: boolean;
   mfaSecretEncrypted: string | null;
   mfaPendingSecretEncrypted: string | null;
@@ -175,6 +177,11 @@ const userSchema = new Schema<UserDocument>(
       emailAnnouncements: { type: Boolean, default: true },
       courseUpdates: { type: Boolean, default: true },
       securityAlerts: { type: Boolean, default: true },
+    },
+    privacyPreferences: {
+      showProfileInCourses: { type: Boolean, default: true },
+      showAchievementsPublicly: { type: Boolean, default: true },
+      allowDirectMessages: { type: Boolean, default: true },
     },
     lastLoginAt: {
       type: Date,

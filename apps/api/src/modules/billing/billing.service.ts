@@ -600,6 +600,10 @@ export class BillingService {
     let totalPlatformFees = 0;
     let totalNetEarnings = 0;
     const byCourse = new Map<string, TeacherEarningEntryDto>();
+    const byMonth = new Map<
+      string,
+      { month: string; grossRevenue: number; netEarnings: number; paidOrdersCount: number }
+    >();
 
     for (const p of payments) {
       if (!p.courseId) continue;
@@ -627,6 +631,18 @@ export class BillingService {
         entry.platformFees = roundCurrency(entry.platformFees + p.platformFeeAmount);
         entry.netEarnings = roundCurrency(entry.netEarnings + p.teacherNetAmount);
         entry.paidOrdersCount += 1;
+
+        const monthKey = (p.updatedAt ?? p.createdAt).toISOString().slice(0, 7);
+        const existingMonth = byMonth.get(monthKey) ?? {
+          month: monthKey,
+          grossRevenue: 0,
+          netEarnings: 0,
+          paidOrdersCount: 0,
+        };
+        existingMonth.grossRevenue = roundCurrency(existingMonth.grossRevenue + p.grossAmount);
+        existingMonth.netEarnings = roundCurrency(existingMonth.netEarnings + p.teacherNetAmount);
+        existingMonth.paidOrdersCount += 1;
+        byMonth.set(monthKey, existingMonth);
       } else if (p.status === "refunded") {
         entry.refundedOrdersCount += 1;
       }
@@ -636,6 +652,7 @@ export class BillingService {
       payouts.filter((po) => po.status !== "failed").reduce((sum, po) => sum + po.amount, 0),
     );
     const availableBalance = Math.max(0, roundCurrency(totalNetEarnings - totalPaidOut));
+    const monthlyEarnings = [...byMonth.values()].sort((a, b) => a.month.localeCompare(b.month));
 
     return {
       currency: "INR",
@@ -646,6 +663,7 @@ export class BillingService {
       availableBalance,
       commissionPercent: settings.platformCommissionPercent,
       courseBreakdown: [...byCourse.values()],
+      monthlyEarnings,
       payouts,
     };
   }

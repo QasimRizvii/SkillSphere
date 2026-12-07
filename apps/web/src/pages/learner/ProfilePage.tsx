@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   isPrivilegedAdminRole,
   isSuperAdminRole,
@@ -21,6 +21,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Eye,
   Globe2,
   ImagePlus,
   KeyRound,
@@ -32,6 +33,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { PageMeta } from "@/components/common/PageMeta";
 import { Badge } from "@/components/ui/Badge";
@@ -41,6 +43,7 @@ import { Container } from "@/components/ui/Container";
 import { Input, Select, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { SectionHeading } from "@/components/ui/SectionHeading";
+import { UserAvatar } from "@/components/ui/UserAvatar";
 import { useI18n } from "@/i18n/I18nProvider";
 import { LANGUAGE_META } from "@/i18n/translations";
 import { ApiClientError } from "@/services/apiClient";
@@ -70,28 +73,27 @@ import {
 type SessionConfirmAction =
   { kind: "single"; session: AuthSessionDto } | { kind: "others"; count: number } | { kind: "all" };
 
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const first = parts[0];
-  if (!first) return "SS";
-  if (parts.length === 1) return first.slice(0, 2).toUpperCase();
-  const last = parts[parts.length - 1] ?? first;
-  return `${first[0] ?? ""}${last[0] ?? ""}`.toUpperCase();
-}
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+const ALLOWED_AVATAR_TYPES = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp"]);
 
 export function ProfilePage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const requestedSection = searchParams.get("section");
   const user = useAuthStore((state) => state.user);
   const setUser = useAuthStore((state) => state.setUser);
   const clearSession = useAuthStore((state) => state.clearSession);
   const { language: activeUiLang, setLanguage: setUiLanguage, t } = useI18n();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const securitySectionRef = useRef<HTMLDivElement>(null);
 
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
+  const [pendingAvatarPreview, setPendingAvatarPreview] = useState<string | null>(null);
 
   const [prefsTimezone, setPrefsTimezone] = useState(user?.timezone || "UTC");
   const [prefsLanguage, setPrefsLanguage] = useState<SupportedUiLanguage>(
@@ -108,6 +110,15 @@ export function ProfilePage() {
   );
   const [notifSecurityAlerts, setNotifSecurityAlerts] = useState(
     user?.notificationPreferences?.securityAlerts ?? true,
+  );
+  const [privacyShowProfile, setPrivacyShowProfile] = useState(
+    user?.privacyPreferences?.showProfileInCourses ?? true,
+  );
+  const [privacyPublicCerts, setPrivacyPublicCerts] = useState(
+    user?.privacyPreferences?.showAchievementsPublicly ?? true,
+  );
+  const [privacyAllowDms, setPrivacyAllowDms] = useState(
+    user?.privacyPreferences?.allowDirectMessages ?? true,
   );
   const [prefsNotice, setPrefsNotice] = useState<string | null>(null);
   const [prefsError, setPrefsError] = useState<string | null>(null);
@@ -174,7 +185,24 @@ export function ProfilePage() {
     setNotifAnnouncements(user.notificationPreferences?.emailAnnouncements ?? true);
     setNotifCourseUpdates(user.notificationPreferences?.courseUpdates ?? true);
     setNotifSecurityAlerts(user.notificationPreferences?.securityAlerts ?? true);
+    setPrivacyShowProfile(user.privacyPreferences?.showProfileInCourses ?? true);
+    setPrivacyPublicCerts(user.privacyPreferences?.showAchievementsPublicly ?? true);
+    setPrivacyAllowDms(user.privacyPreferences?.allowDirectMessages ?? true);
   }, [user, profileForm]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingAvatarPreview) {
+        URL.revokeObjectURL(pendingAvatarPreview);
+      }
+    };
+  }, [pendingAvatarPreview]);
+
+  useEffect(() => {
+    if (requestedSection === "security" && securitySectionRef.current) {
+      securitySectionRef.current.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    }
+  }, [requestedSection]);
 
   useEffect(() => {
     let active = true;
@@ -242,18 +270,53 @@ export function ProfilePage() {
     }
   };
 
-  const handleAvatarFileSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
+  const clearPendingAvatarPreview = () => {
+    if (pendingAvatarPreview) {
+      URL.revokeObjectURL(pendingAvatarPreview);
+    }
+    setPendingAvatarPreview(null);
+    setPendingAvatarFile(null);
+  };
+
+  const handleAvatarFileSelected = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
     setProfileNotice(null);
     setProfileError(null);
+
+    if (!ALLOWED_AVATAR_TYPES.has(file.type)) {
+      setProfileError("Unsupported image format. Please choose a PNG, JPEG, or WEBP file.");
+      return;
+    }
+    if (file.size <= 0) {
+      setProfileError("Selected image file appears to be empty.");
+      return;
+    }
+    if (file.size > MAX_AVATAR_BYTES) {
+      setProfileError("Profile photo must not exceed 5 MB.");
+      return;
+    }
+
+    if (pendingAvatarPreview) {
+      URL.revokeObjectURL(pendingAvatarPreview);
+    }
+    setPendingAvatarFile(file);
+    setPendingAvatarPreview(URL.createObjectURL(file));
+    setProfileNotice("Preview ready. Click 'Save Photo' to apply this profile picture.");
+  };
+
+  const handleConfirmAvatarUpload = async () => {
+    if (!pendingAvatarFile || avatarBusy) return;
+    setProfileNotice(null);
+    setProfileError(null);
     setAvatarBusy(true);
     try {
-      const updated = await uploadProfileAvatar(file);
+      const updated = await uploadProfileAvatar(pendingAvatarFile);
       setUser(updated);
       profileForm.setValue("avatarUrl", updated.avatarUrl ?? "");
-      setProfileNotice("Profile photo uploaded.");
+      clearPendingAvatarPreview();
+      setProfileNotice("Profile photo uploaded and saved across your account.");
     } catch (error) {
       setProfileError(
         error instanceof ApiClientError ? error.message : "Could not upload profile photo.",
@@ -266,6 +329,7 @@ export function ProfilePage() {
   const handleRemoveAvatar = async () => {
     setProfileNotice(null);
     setProfileError(null);
+    clearPendingAvatarPreview();
     setAvatarBusy(true);
     try {
       const updated = await removeProfileAvatar();
@@ -295,6 +359,11 @@ export function ProfilePage() {
         courseUpdates: notifCourseUpdates,
         securityAlerts: notifSecurityAlerts,
       },
+      privacyPreferences: {
+        showProfileInCourses: privacyShowProfile,
+        showAchievementsPublicly: privacyPublicCerts,
+        allowDirectMessages: privacyAllowDms,
+      },
     });
     if (!parsed.success) {
       setPrefsError(parsed.error.issues[0]?.message ?? "Please check preference values.");
@@ -306,7 +375,7 @@ export function ProfilePage() {
       const updated = await updateUserProfile(parsed.data);
       setUser(updated);
       setUiLanguage(prefsLanguage);
-      setPrefsNotice("Language, timezone, theme, and notification preferences saved.");
+      setPrefsNotice("Language, timezone, theme, notification, and privacy settings saved.");
     } catch (error) {
       setPrefsError(
         error instanceof ApiClientError ? error.message : "Could not save preferences.",
@@ -501,21 +570,24 @@ export function ProfilePage() {
 
                 {/* Avatar Preview & Upload Controls */}
                 <div className="mt-5 flex flex-wrap items-center gap-4 rounded-2xl border border-border-subtle bg-surface-bg p-4">
-                  {user.avatarUrl ? (
-                    <img
-                      src={user.avatarUrl}
-                      alt={user.fullName}
-                      className="h-16 w-16 rounded-full object-cover ring-2 ring-brand-primary/25"
-                    />
-                  ) : (
-                    <span className="inline-flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-brand-primary/15 text-lg font-bold text-brand-primary">
-                      {getInitials(user.fullName)}
-                    </span>
-                  )}
+                  <UserAvatar
+                    src={pendingAvatarPreview ?? user.avatarUrl}
+                    name={user.fullName}
+                    size="lg"
+                    className="ring-2 ring-brand-primary/25"
+                  />
                   <div className="min-w-0 flex-1 space-y-2">
-                    <p className="text-xs font-semibold text-text-main">Profile Photo</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-xs font-semibold text-text-main">Profile Photo</p>
+                      {pendingAvatarPreview ? (
+                        <Badge tone="amber">Unsaved Preview</Badge>
+                      ) : user.avatarUrl ? (
+                        <Badge tone="teal">Saved</Badge>
+                      ) : null}
+                    </div>
                     <p className="text-[11px] text-text-secondary">
-                      PNG, JPEG, or WEBP up to 5 MB. Verified via server content inspection.
+                      PNG, JPEG, or WEBP up to 5 MB. Verified via server content inspection and
+                      persisted to your account.
                     </p>
                     <div className="flex flex-wrap gap-2">
                       <input
@@ -524,7 +596,7 @@ export function ProfilePage() {
                         accept="image/png,image/jpeg,image/webp"
                         aria-label="Upload profile photo"
                         className="hidden"
-                        onChange={(e) => void handleAvatarFileSelected(e)}
+                        onChange={handleAvatarFileSelected}
                       />
                       <Button
                         type="button"
@@ -534,13 +606,34 @@ export function ProfilePage() {
                         onClick={() => fileInputRef.current?.click()}
                       >
                         <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
-                        {avatarBusy
-                          ? "Uploading..."
-                          : user.avatarUrl
-                            ? "Change Photo"
-                            : "Upload Photo"}
+                        {user.avatarUrl || pendingAvatarPreview
+                          ? "Choose New Photo"
+                          : "Choose Photo"}
                       </Button>
-                      {user.avatarUrl ? (
+                      {pendingAvatarFile ? (
+                        <>
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="sm"
+                            disabled={avatarBusy}
+                            onClick={() => void handleConfirmAvatarUpload()}
+                          >
+                            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                            {avatarBusy ? "Uploading..." : "Save Photo"}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={avatarBusy}
+                            onClick={clearPendingAvatarPreview}
+                          >
+                            Cancel
+                          </Button>
+                        </>
+                      ) : null}
+                      {user.avatarUrl && !pendingAvatarFile ? (
                         <Button
                           type="button"
                           variant="ghost"
@@ -558,7 +651,7 @@ export function ProfilePage() {
                 {profileNotice ? (
                   <div
                     role="status"
-                    className="mt-4 rounded-xl border border-brand-accent/30 bg-brand-accent/10 px-4 py-3 text-sm text-teal-800"
+                    className="mt-4 rounded-xl border border-brand-accent/30 bg-brand-accent/10 px-4 py-3 text-sm text-teal-800 dark:text-teal-200"
                   >
                     {profileNotice}
                   </div>
@@ -566,7 +659,7 @@ export function ProfilePage() {
                 {profileError ? (
                   <div
                     role="alert"
-                    className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+                    className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
                   >
                     {profileError}
                   </div>
@@ -716,34 +809,67 @@ export function ProfilePage() {
                     <option value="dark">Dark Mode</option>
                   </Select>
 
-                  <div className="space-y-2 rounded-xl border border-border-subtle bg-surface-bg p-4">
-                    <p className="text-xs font-bold uppercase tracking-wide text-text-secondary">
-                      Notification Preferences
-                    </p>
-                    <label className="flex items-center gap-2 text-xs text-text-main">
-                      <input
-                        type="checkbox"
-                        checked={notifAnnouncements}
-                        onChange={(e) => setNotifAnnouncements(e.target.checked)}
-                      />
-                      Platform announcements and product updates
-                    </label>
-                    <label className="flex items-center gap-2 text-xs text-text-main">
-                      <input
-                        type="checkbox"
-                        checked={notifCourseUpdates}
-                        onChange={(e) => setNotifCourseUpdates(e.target.checked)}
-                      />
-                      Course enrollment, certificate, and live class reminders
-                    </label>
-                    <label className="flex items-center gap-2 text-xs text-text-main">
-                      <input
-                        type="checkbox"
-                        checked={notifSecurityAlerts}
-                        onChange={(e) => setNotifSecurityAlerts(e.target.checked)}
-                      />
-                      Security alerts and new device sign-in notices
-                    </label>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-2 rounded-xl border border-border-subtle bg-surface-bg p-4">
+                      <p className="text-xs font-bold uppercase tracking-wide text-text-secondary">
+                        Notification Preferences
+                      </p>
+                      <label className="flex items-center gap-2 text-xs text-text-main">
+                        <input
+                          type="checkbox"
+                          checked={notifAnnouncements}
+                          onChange={(e) => setNotifAnnouncements(e.target.checked)}
+                        />
+                        Platform announcements and product updates
+                      </label>
+                      <label className="flex items-center gap-2 text-xs text-text-main">
+                        <input
+                          type="checkbox"
+                          checked={notifCourseUpdates}
+                          onChange={(e) => setNotifCourseUpdates(e.target.checked)}
+                        />
+                        Course enrollment, certificate, and live class reminders
+                      </label>
+                      <label className="flex items-center gap-2 text-xs text-text-main">
+                        <input
+                          type="checkbox"
+                          checked={notifSecurityAlerts}
+                          onChange={(e) => setNotifSecurityAlerts(e.target.checked)}
+                        />
+                        Security alerts and new device sign-in notices
+                      </label>
+                    </div>
+
+                    <div className="space-y-2 rounded-xl border border-border-subtle bg-surface-bg p-4">
+                      <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-text-secondary">
+                        <Eye className="h-3.5 w-3.5 text-brand-primary" aria-hidden="true" />
+                        Privacy Settings
+                      </p>
+                      <label className="flex items-center gap-2 text-xs text-text-main">
+                        <input
+                          type="checkbox"
+                          checked={privacyShowProfile}
+                          onChange={(e) => setPrivacyShowProfile(e.target.checked)}
+                        />
+                        Show my profile name &amp; photo in course discussions
+                      </label>
+                      <label className="flex items-center gap-2 text-xs text-text-main">
+                        <input
+                          type="checkbox"
+                          checked={privacyPublicCerts}
+                          onChange={(e) => setPrivacyPublicCerts(e.target.checked)}
+                        />
+                        Allow public certificate verification lookup
+                      </label>
+                      <label className="flex items-center gap-2 text-xs text-text-main">
+                        <input
+                          type="checkbox"
+                          checked={privacyAllowDms}
+                          onChange={(e) => setPrivacyAllowDms(e.target.checked)}
+                        />
+                        Allow direct messages from teachers &amp; enrolled peers
+                      </label>
+                    </div>
                   </div>
 
                   <div className="flex justify-end pt-1">
@@ -757,63 +883,65 @@ export function ProfilePage() {
             </Card>
 
             {/* 3. Change Password */}
-            <Card className="p-6 sm:p-8">
-              <CardContent className="p-0">
-                <div className="flex items-center gap-2.5">
-                  <KeyRound className="h-5 w-5 text-brand-primary" aria-hidden="true" />
-                  <h2 className="text-lg font-bold text-text-main">
-                    {t("profile.passwordTitle", "Change Password")}
-                  </h2>
-                </div>
-                <p className="mt-1 text-sm text-text-secondary">
-                  Changing your password automatically revokes all other active device sessions.
-                </p>
+            <div ref={securitySectionRef}>
+              <Card className="p-6 sm:p-8">
+                <CardContent className="p-0">
+                  <div className="flex items-center gap-2.5">
+                    <KeyRound className="h-5 w-5 text-brand-primary" aria-hidden="true" />
+                    <h2 className="text-lg font-bold text-text-main">
+                      {t("profile.passwordTitle", "Change Password")}
+                    </h2>
+                  </div>
+                  <p className="mt-1 text-sm text-text-secondary">
+                    Changing your password automatically revokes all other active device sessions.
+                  </p>
 
-                {passwordNotice ? (
-                  <div
-                    role="status"
-                    className="mt-4 rounded-xl border border-brand-accent/30 bg-brand-accent/10 px-4 py-3 text-sm text-teal-800"
-                  >
-                    {passwordNotice}
-                  </div>
-                ) : null}
-                {passwordError ? (
-                  <div
-                    role="alert"
-                    className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-                  >
-                    {passwordError}
-                  </div>
-                ) : null}
+                  {passwordNotice ? (
+                    <div
+                      role="status"
+                      className="mt-4 rounded-xl border border-brand-accent/30 bg-brand-accent/10 px-4 py-3 text-sm text-teal-800 dark:text-teal-200"
+                    >
+                      {passwordNotice}
+                    </div>
+                  ) : null}
+                  {passwordError ? (
+                    <div
+                      role="alert"
+                      className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+                    >
+                      {passwordError}
+                    </div>
+                  ) : null}
 
-                <form
-                  onSubmit={passwordForm.handleSubmit(handleChangePassword)}
-                  noValidate
-                  className="mt-5 space-y-4"
-                >
-                  <Input
-                    label="Current password"
-                    type="password"
-                    required
-                    error={passwordForm.formState.errors.currentPassword?.message}
-                    {...passwordForm.register("currentPassword")}
-                  />
-                  <Input
-                    label="New password"
-                    type="password"
-                    required
-                    hint="Minimum 8 characters with uppercase, lowercase, number, and symbol."
-                    error={passwordForm.formState.errors.newPassword?.message}
-                    {...passwordForm.register("newPassword")}
-                  />
-                  <div className="flex justify-end pt-2">
-                    <Button type="submit" variant="outline" disabled={isChangingPassword}>
-                      {isChangingPassword ? "Updating…" : "Update Password"}
-                    </Button>
-                  </div>
-                </form>
-              </CardContent>
-            </Card>
+                  <form
+                    onSubmit={passwordForm.handleSubmit(handleChangePassword)}
+                    noValidate
+                    className="mt-5 space-y-4"
+                  >
+                    <Input
+                      label="Current password"
+                      type="password"
+                      required
+                      error={passwordForm.formState.errors.currentPassword?.message}
+                      {...passwordForm.register("currentPassword")}
+                    />
+                    <Input
+                      label="New password"
+                      type="password"
+                      required
+                      hint="Minimum 8 characters with uppercase, lowercase, number, and symbol."
+                      error={passwordForm.formState.errors.newPassword?.message}
+                      {...passwordForm.register("newPassword")}
+                    />
+                    <div className="flex justify-end pt-2">
+                      <Button type="submit" variant="outline" disabled={isChangingPassword}>
+                        {isChangingPassword ? "Updating…" : "Update Password"}
+                      </Button>
+                    </div>
+                  </form>
+                </CardContent>
+              </Card>
+            </div>
 
             {/* 4. Two-Factor Authentication */}
             <Card className="p-6 sm:p-8">
@@ -830,15 +958,16 @@ export function ProfilePage() {
                   </Badge>
                 </div>
                 <p className="text-sm text-text-secondary">
-                  Protect your account with an authenticator app (recommended for Super Admins,
-                  Administrators, and Educators). Single-use recovery backup codes are generated
-                  once verification completes.
+                  Protect your account using any standard TOTP authenticator app (Google
+                  Authenticator, 1Password, Microsoft Authenticator, or Authy). When enabled,
+                  signing in verifies both your password and a 6-digit rotating authenticator code
+                  (or a single-use recovery backup code).
                 </p>
 
                 {mfaNotice ? (
                   <div
                     role="status"
-                    className="rounded-xl border border-brand-accent/30 bg-brand-accent/10 px-4 py-3 text-sm text-teal-800"
+                    className="rounded-xl border border-brand-accent/30 bg-brand-accent/10 px-4 py-3 text-sm text-teal-800 dark:text-teal-200"
                   >
                     {mfaNotice}
                   </div>
@@ -846,20 +975,23 @@ export function ProfilePage() {
                 {mfaError ? (
                   <div
                     role="alert"
-                    className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+                    className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
                   >
                     {mfaError}
                   </div>
                 ) : null}
 
                 {mfaBackupCodesShown ? (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
                     <p className="font-bold">
                       Recovery Backup Codes (save offline now — shown once):
                     </p>
                     <div className="mt-2 grid grid-cols-2 gap-1.5 font-mono">
                       {mfaBackupCodesShown.map((code) => (
-                        <span key={code} className="rounded bg-white px-2 py-1 text-center">
+                        <span
+                          key={code}
+                          className="rounded border border-amber-200/70 bg-white px-2 py-1 text-center text-slate-900 dark:border-amber-800/60 dark:bg-slate-900 dark:text-amber-100"
+                        >
                           {code}
                         </span>
                       ))}
@@ -1024,7 +1156,7 @@ export function ProfilePage() {
                 </dl>
 
                 {!user.isEmailVerified ? (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
                     <p className="font-semibold">Email Verification Pending</p>
                     <p className="mt-1">
                       {verificationStatus ??
@@ -1042,7 +1174,7 @@ export function ProfilePage() {
                     </Button>
                   </div>
                 ) : (
-                  <p className="flex items-center gap-1.5 text-xs font-medium text-teal-700">
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-teal-700 dark:text-teal-300">
                     <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                     Email address verified and active.
                   </p>
@@ -1092,7 +1224,7 @@ export function ProfilePage() {
                 {sessionNotice ? (
                   <div
                     role="status"
-                    className="mt-3 rounded-xl border border-brand-accent/30 bg-brand-accent/10 px-3 py-2 text-xs text-teal-800"
+                    className="mt-3 rounded-xl border border-brand-accent/30 bg-brand-accent/10 px-3 py-2 text-xs text-teal-800 dark:text-teal-200"
                   >
                     {sessionNotice}
                   </div>
@@ -1100,7 +1232,7 @@ export function ProfilePage() {
                 {sessionError ? (
                   <div
                     role="alert"
-                    className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+                    className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
                   >
                     {sessionError}
                   </div>
@@ -1181,7 +1313,7 @@ export function ProfilePage() {
       >
         {sessionConfirm ? (
           <div className="space-y-4">
-            <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <p>
                 {sessionConfirm.kind === "single"

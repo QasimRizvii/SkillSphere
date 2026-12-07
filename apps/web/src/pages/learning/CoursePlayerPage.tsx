@@ -91,6 +91,9 @@ export function CoursePlayerPage() {
   const [isBusy, setIsBusy] = useState(false);
 
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const aiPanelRef = useRef<HTMLDivElement>(null);
+  const qaPanelRef = useRef<HTMLDivElement>(null);
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiMessagesByLesson, setAiMessagesByLesson] = useState<Record<string, AiTutorMessageDto[]>>(
     {},
@@ -260,9 +263,11 @@ export function CoursePlayerPage() {
     }
   };
 
-  const selectLesson = (lessonId: string) => {
+  const selectLesson = (lessonId: string, opts?: { preserveNotice?: boolean }) => {
     setActiveLessonId(lessonId);
-    setNotice(null);
+    if (!opts?.preserveNotice) {
+      setNotice(null);
+    }
     setActionError(null);
     setAiDrawerError(null);
     setAssistMap({});
@@ -336,7 +341,7 @@ export function CoursePlayerPage() {
         lessonId: activeLesson.lessonId,
         questionId,
         mode,
-        attemptId: null,
+        attemptId: attemptResult?.id ?? null,
       });
       setAssistMap((prev) => ({ ...prev, [questionId]: assist }));
     } catch (err) {
@@ -413,10 +418,14 @@ export function CoursePlayerPage() {
       if (res.certificateIssued) {
         setCelebrationCert(res.certificateIssued);
       } else if (opts.markCompleted) {
-        setNotice("Lesson marked complete.");
         const nextEntry = activeIndex >= 0 ? flatLessons[activeIndex + 1] : undefined;
+        setNotice(
+          nextEntry
+            ? `Lesson completed! Advanced to "${nextEntry.lesson.title}".`
+            : "Lesson marked complete.",
+        );
         if (nextEntry) {
-          selectLesson(nextEntry.lesson.lessonId);
+          selectLesson(nextEntry.lesson.lessonId, { preserveNotice: true });
         }
       } else {
         setNotice(`Playback checkpoint saved at ${res.progress.lastPositionSeconds}s.`);
@@ -540,12 +549,25 @@ export function CoursePlayerPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <Button
               type="button"
               variant={aiDrawerOpen ? "primary" : "outline"}
               size="sm"
-              onClick={() => setAiDrawerOpen((open) => !open)}
+              onClick={() => {
+                const next = !aiDrawerOpen;
+                setAiDrawerOpen(next);
+                if (next) {
+                  setTimeout(
+                    () =>
+                      aiPanelRef.current?.scrollIntoView?.({
+                        behavior: "smooth",
+                        block: "nearest",
+                      }),
+                    50,
+                  );
+                }
+              }}
             >
               <Sparkles className="h-4 w-4" aria-hidden="true" />
               Ask SkillSphere
@@ -554,7 +576,20 @@ export function CoursePlayerPage() {
               type="button"
               variant={discussionsOpen ? "primary" : "outline"}
               size="sm"
-              onClick={() => setDiscussionsOpen((open) => !open)}
+              onClick={() => {
+                const next = !discussionsOpen;
+                setDiscussionsOpen(next);
+                if (next) {
+                  setTimeout(
+                    () =>
+                      qaPanelRef.current?.scrollIntoView?.({
+                        behavior: "smooth",
+                        block: "nearest",
+                      }),
+                    50,
+                  );
+                }
+              }}
             >
               <MessageSquare className="h-4 w-4" aria-hidden="true" />
               Q&amp;A Discussions ({threads.length})
@@ -576,9 +611,12 @@ export function CoursePlayerPage() {
         </div>
 
         <div className="grid gap-6 lg:grid-cols-12">
-          {/* Collapsible Curriculum Sidebar */}
+          {/* Collapsible Curriculum Sidebar (shown below player on mobile, left column on desktop) */}
           {sidebarOpen ? (
-            <aside aria-label="Course syllabus" className="space-y-3 lg:col-span-4">
+            <aside
+              aria-label="Course syllabus"
+              className="order-2 space-y-3 lg:order-1 lg:col-span-4"
+            >
               <Card>
                 <CardContent className="space-y-4">
                   <div className="flex items-center justify-between">
@@ -719,7 +757,7 @@ export function CoursePlayerPage() {
           ) : null}
 
           {/* Lesson Player Main Stage */}
-          <div className={sidebarOpen ? "lg:col-span-8" : "lg:col-span-12"}>
+          <div className={sidebarOpen ? "order-1 lg:order-2 lg:col-span-8" : "lg:col-span-12"}>
             {activeLesson ? (
               <Card>
                 <CardContent className="space-y-5">
@@ -932,6 +970,7 @@ export function CoursePlayerPage() {
                           </div>
                         ) : lessonMediaUrl && lessonMediaMime?.startsWith("video/") ? (
                           <video
+                            ref={videoRef}
                             src={lessonMediaUrl}
                             controls
                             className="aspect-video w-full rounded-2xl border border-border-subtle bg-black"
@@ -957,7 +996,7 @@ export function CoursePlayerPage() {
                             <div className="flex justify-end">
                               <a
                                 href={lessonMediaUrl}
-                                download={`${activeLesson.title}.pdf`}
+                                download={`${activeLesson.title}.${lessonMediaMime?.split("/")[1]?.replace("jpeg", "jpg") || "pdf"}`}
                                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-primary hover:underline"
                               >
                                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -991,9 +1030,14 @@ export function CoursePlayerPage() {
                             variant="outline"
                             size="sm"
                             disabled={isBusy}
-                            onClick={() => void handleSaveProgress({ deltaSeconds: 30 })}
+                            onClick={() => {
+                              const currentSec = Math.round(videoRef.current?.currentTime ?? 0);
+                              const prevSec = activeProgress?.lastPositionSeconds ?? 0;
+                              const delta = currentSec > prevSec ? currentSec - prevSec : 30;
+                              void handleSaveProgress({ deltaSeconds: delta });
+                            }}
                           >
-                            Save Timestamp (+30s)
+                            Save Timestamp
                           </Button>
                         ) : (
                           <span />
@@ -1051,212 +1095,224 @@ export function CoursePlayerPage() {
         </div>
 
         {aiDrawerOpen && activeLesson ? (
-          <Card className="border-brand-primary/30 bg-surface-card">
-            <CardContent className="space-y-4">
-              <div className="flex items-center justify-between border-b border-border-subtle pb-3">
-                <div className="flex items-center gap-2">
-                  <Bot className="h-4 w-4 text-brand-primary" aria-hidden="true" />
-                  <h2 className="text-sm font-bold text-text-main">
-                    Lesson AI Tutor — {activeLesson.title}
-                  </h2>
+          <div ref={aiPanelRef}>
+            <Card className="border-brand-primary/30 bg-surface-card">
+              <CardContent className="space-y-4">
+                <div className="flex items-center justify-between border-b border-border-subtle pb-3">
+                  <div className="flex items-center gap-2">
+                    <Bot className="h-4 w-4 text-brand-primary" aria-hidden="true" />
+                    <h2 className="text-sm font-bold text-text-main">
+                      Lesson AI Tutor — {activeLesson.title}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Close AI Tutor drawer"
+                    onClick={() => setAiDrawerOpen(false)}
+                    className="rounded-lg p-1 text-text-secondary hover:bg-surface-bg hover:text-text-main"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  aria-label="Close AI Tutor drawer"
-                  onClick={() => setAiDrawerOpen(false)}
-                  className="rounded-lg p-1 text-text-secondary hover:bg-surface-bg hover:text-text-main"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
 
-              {aiDrawerError ? (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
-                >
-                  {aiDrawerError}
+                {aiDrawerError ? (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+                  >
+                    {aiDrawerError}
+                  </div>
+                ) : null}
+
+                <div className="max-h-60 space-y-2.5 overflow-y-auto rounded-xl border border-border-subtle bg-surface-bg p-3">
+                  {activeAiMessages.length === 0 ? (
+                    <p className="text-xs text-text-secondary">
+                      Ask a question about &ldquo;{activeLesson.title}&rdquo;. Responses stay
+                      grounded in your enrolled curriculum.
+                    </p>
+                  ) : (
+                    activeAiMessages.map((msg, idx) => (
+                      <div
+                        key={`${msg.createdAt}-${idx}`}
+                        className={`rounded-lg p-2.5 text-xs ${
+                          msg.role === "user"
+                            ? "ml-auto max-w-xl bg-brand-primary text-white"
+                            : "mr-auto max-w-xl border border-border-subtle bg-surface-card text-text-main"
+                        }`}
+                      >
+                        <p className="whitespace-pre-line">{msg.content}</p>
+                        {msg.citations && msg.citations.length > 0 ? (
+                          <div className="mt-1.5 space-y-1 border-t border-border-subtle pt-1 text-[11px] text-text-secondary">
+                            {msg.citations.map((cit, cIdx) => (
+                              <p key={`${cit.sourceTitle}-${cIdx}`}>
+                                <strong>Source:</strong> {cit.sourceTitle}
+                                {cit.snippet ? ` — ${cit.snippet}` : ""}
+                              </p>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+                    ))
+                  )}
                 </div>
-              ) : null}
 
-              <div className="max-h-60 space-y-2.5 overflow-y-auto rounded-xl border border-border-subtle bg-surface-bg p-3">
-                {activeAiMessages.length === 0 ? (
-                  <p className="text-xs text-text-secondary">
-                    Ask a question about &ldquo;{activeLesson.title}&rdquo;. Responses stay grounded
-                    in your enrolled curriculum.
-                  </p>
-                ) : (
-                  activeAiMessages.map((msg, idx) => (
-                    <div
-                      key={`${msg.createdAt}-${idx}`}
-                      className={`rounded-lg p-2.5 text-xs ${
-                        msg.role === "user"
-                          ? "ml-auto max-w-xl bg-brand-primary text-white"
-                          : "mr-auto max-w-xl border border-border-subtle bg-surface-card text-text-main"
-                      }`}
-                    >
-                      <p className="whitespace-pre-line">{msg.content}</p>
-                      {msg.citations && msg.citations.length > 0 ? (
-                        <div className="mt-1.5 space-y-1 border-t border-border-subtle pt-1 text-[11px] text-text-secondary">
-                          {msg.citations.map((cit, cIdx) => (
-                            <p key={`${cit.sourceTitle}-${cIdx}`}>
-                              <strong>Source:</strong> {cit.sourceTitle}
-                              {cit.snippet ? ` — ${cit.snippet}` : ""}
-                            </p>
-                          ))}
-                        </div>
-                      ) : null}
-                    </div>
-                  ))
-                )}
-              </div>
-
-              <form onSubmit={(e) => void handleAskCourseAi(e)} className="flex items-end gap-2">
-                <div className="flex-1">
-                  <Input
-                    label="Ask lesson AI tutor"
-                    placeholder={`Ask about ${activeLesson.title}...`}
-                    value={aiPrompt}
-                    onChange={(e) => setAiPrompt(e.target.value)}
-                  />
-                </div>
-                <Button type="submit" variant="primary" size="sm" disabled={aiBusy}>
-                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                  {aiBusy ? "Asking..." : "Ask"}
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
+                <form onSubmit={(e) => void handleAskCourseAi(e)} className="flex items-end gap-2">
+                  <div className="flex-1">
+                    <Input
+                      label="Ask lesson AI tutor"
+                      placeholder={`Ask about ${activeLesson.title}...`}
+                      value={aiPrompt}
+                      onChange={(e) => setAiPrompt(e.target.value)}
+                    />
+                  </div>
+                  <Button type="submit" variant="primary" size="sm" disabled={aiBusy}>
+                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    {aiBusy ? "Asking..." : "Ask"}
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+          </div>
         ) : null}
 
         {discussionsOpen ? (
-          <Card className="border-border-subtle bg-surface-card">
-            <CardContent className="space-y-4">
-              <div className="flex items-center justify-between border-b border-border-subtle pb-3">
-                <h2 className="text-sm font-bold text-text-main">
-                  Course Q&amp;A &amp; Instructor Announcements
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setDiscussionsOpen(false)}
-                  className="text-xs font-semibold text-text-secondary hover:text-text-main"
-                >
-                  Close
-                </button>
-              </div>
-
-              <div className="space-y-3 rounded-xl border border-border-subtle bg-surface-bg p-4">
-                <Input
-                  label="Question or Topic Title"
-                  placeholder="Ask peers or the instructor about this lesson..."
-                  value={threadTitle}
-                  onChange={(e) => setThreadTitle(e.target.value)}
-                />
-                <Textarea
-                  label="Details"
-                  rows={2}
-                  placeholder="Include what you tried or where you got stuck..."
-                  value={threadBody}
-                  onChange={(e) => setThreadBody(e.target.value)}
-                />
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  disabled={discussionBusy}
-                  onClick={() => void handleCreateDiscussion()}
-                >
-                  Post Discussion Question
-                </Button>
-              </div>
-
-              {threads.length === 0 ? (
-                <p className="text-xs text-text-secondary">
-                  No discussions yet. Start the conversation for this course!
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {threads.map((thread) => (
-                    <div
-                      key={thread.id}
-                      className="space-y-3 rounded-xl border border-border-subtle bg-surface-bg p-4 text-xs"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          {thread.isPinned ? <Badge tone="violet">Pinned</Badge> : null}
-                          <Badge
-                            tone={thread.authorRoleBadge === "instructor" ? "teal" : "neutral"}
-                          >
-                            {thread.authorRoleBadge}
-                          </Badge>
-                          <strong className="text-sm text-text-main">{thread.title}</strong>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void submitCommunityReport({
-                              targetType: "discussion",
-                              targetId: thread.id,
-                              reason: "Inappropriate discussion post",
-                              details: "Reported from course player",
-                            }).then(() => setNotice("Discussion reported for moderation review."));
-                          }}
-                          className="inline-flex items-center gap-1 text-[11px] text-text-secondary hover:text-text-main"
-                        >
-                          <Flag className="h-3 w-3" aria-hidden="true" />
-                          Report
-                        </button>
-                      </div>
-                      <p className="text-text-main">{thread.body}</p>
-
-                      {thread.replies.length > 0 ? (
-                        <ul className="space-y-2 border-l-2 border-brand-primary/30 pl-3">
-                          {thread.replies.map((reply) => (
-                            <li key={reply.replyId} className="space-y-0.5">
-                              <div className="flex items-center gap-2">
-                                <span className="font-semibold text-text-main">
-                                  {reply.authorName ?? "Member"}
-                                </span>
-                                {reply.isInstructorAnswer ? (
-                                  <Badge tone="teal">Instructor Answer</Badge>
-                                ) : null}
-                              </div>
-                              <p className="text-text-secondary">{reply.body}</p>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : null}
-
-                      <div className="flex items-end gap-2 pt-1">
-                        <div className="flex-1">
-                          <Input
-                            label="Reply"
-                            placeholder="Write a helpful answer..."
-                            value={replyDrafts[thread.id] ?? ""}
-                            onChange={(e) =>
-                              setReplyDrafts((prev) => ({
-                                ...prev,
-                                [thread.id]: e.target.value,
-                              }))
-                            }
-                          />
-                        </div>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={discussionBusy}
-                          onClick={() => void handleReplyDiscussion(thread.id)}
-                        >
-                          Reply
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
+          <div ref={qaPanelRef}>
+            <Card className="border-border-subtle bg-surface-card">
+              <CardContent className="space-y-4">
+                <div className="flex items-center justify-between border-b border-border-subtle pb-3">
+                  <h2 className="text-sm font-bold text-text-main">
+                    Course Q&amp;A &amp; Instructor Announcements
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setDiscussionsOpen(false)}
+                    className="text-xs font-semibold text-text-secondary hover:text-text-main"
+                  >
+                    Close
+                  </button>
                 </div>
-              )}
-            </CardContent>
-          </Card>
+
+                <div className="space-y-3 rounded-xl border border-border-subtle bg-surface-bg p-4">
+                  <Input
+                    label="Question or Topic Title"
+                    placeholder="Ask peers or the instructor about this lesson..."
+                    value={threadTitle}
+                    onChange={(e) => setThreadTitle(e.target.value)}
+                  />
+                  <Textarea
+                    label="Details"
+                    rows={2}
+                    placeholder="Include what you tried or where you got stuck..."
+                    value={threadBody}
+                    onChange={(e) => setThreadBody(e.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    disabled={discussionBusy}
+                    onClick={() => void handleCreateDiscussion()}
+                  >
+                    Post Discussion Question
+                  </Button>
+                </div>
+
+                {threads.length === 0 ? (
+                  <p className="text-xs text-text-secondary">
+                    No discussions yet. Start the conversation for this course!
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {threads.map((thread) => (
+                      <div
+                        key={thread.id}
+                        className="space-y-3 rounded-xl border border-border-subtle bg-surface-bg p-4 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            {thread.isPinned ? <Badge tone="violet">Pinned</Badge> : null}
+                            <Badge
+                              tone={thread.authorRoleBadge === "instructor" ? "teal" : "neutral"}
+                            >
+                              {thread.authorRoleBadge}
+                            </Badge>
+                            <strong className="text-sm text-text-main">{thread.title}</strong>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void submitCommunityReport({
+                                targetType: "discussion",
+                                targetId: thread.id,
+                                reason: "Inappropriate discussion post",
+                                details: "Reported from course player",
+                              })
+                                .then(() => setNotice("Discussion reported for moderation review."))
+                                .catch((err) =>
+                                  setActionError(
+                                    err instanceof ApiClientError
+                                      ? err.message
+                                      : "Could not report discussion.",
+                                  ),
+                                );
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] text-text-secondary hover:text-text-main"
+                          >
+                            <Flag className="h-3 w-3" aria-hidden="true" />
+                            Report
+                          </button>
+                        </div>
+                        <p className="text-text-main">{thread.body}</p>
+
+                        {thread.replies.length > 0 ? (
+                          <ul className="space-y-2 border-l-2 border-brand-primary/30 pl-3">
+                            {thread.replies.map((reply) => (
+                              <li key={reply.replyId} className="space-y-0.5">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-semibold text-text-main">
+                                    {reply.authorName ?? "Member"}
+                                  </span>
+                                  {reply.isInstructorAnswer ? (
+                                    <Badge tone="teal">Instructor Answer</Badge>
+                                  ) : null}
+                                </div>
+                                <p className="text-text-secondary">{reply.body}</p>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+
+                        <div className="flex items-end gap-2 pt-1">
+                          <div className="flex-1">
+                            <Input
+                              label="Reply"
+                              placeholder="Write a helpful answer..."
+                              value={replyDrafts[thread.id] ?? ""}
+                              onChange={(e) =>
+                                setReplyDrafts((prev) => ({
+                                  ...prev,
+                                  [thread.id]: e.target.value,
+                                }))
+                              }
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={discussionBusy}
+                            onClick={() => void handleReplyDiscussion(thread.id)}
+                          >
+                            Reply
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
         ) : null}
       </Container>
 
@@ -1268,8 +1324,11 @@ export function CoursePlayerPage() {
       >
         {celebrationCert ? (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-teal-200 bg-teal-50 p-5 text-center">
-              <Award className="mx-auto h-10 w-10 text-teal-700" aria-hidden="true" />
+            <div className="rounded-2xl border border-teal-200 bg-teal-50 p-5 text-center dark:border-teal-800/60 dark:bg-teal-950/40">
+              <Award
+                className="mx-auto h-10 w-10 text-teal-700 dark:text-teal-300"
+                aria-hidden="true"
+              />
               <p className="mt-3 text-lg font-bold text-text-main">
                 {celebrationCert.courseTitleSnapshot}
               </p>

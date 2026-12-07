@@ -2,13 +2,14 @@ import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { LoadingPage } from "@/pages/public/LoadingPage";
 import { useAuthStore } from "@/store/authStore";
+import { resolveRoleHomePath } from "@/utils/courseFormat";
 
 interface GuestOnlyRouteProps {
   children: ReactNode;
 }
 
 interface LocationState {
-  from?: { pathname?: string };
+  from?: { pathname?: string; search?: string };
 }
 
 export function GuestOnlyRoute({ children }: GuestOnlyRouteProps) {
@@ -19,8 +20,9 @@ export function GuestOnlyRoute({ children }: GuestOnlyRouteProps) {
   const postAuthRedirect = useAuthStore((state) => state.postAuthRedirect);
 
   const isAuthed = Boolean(user && accessToken);
-  const fromPath = (location.state as LocationState | null)?.from?.pathname;
-  const target = postAuthRedirect || fromPath || "/dashboard";
+  const fromLoc = (location.state as LocationState | null)?.from;
+  const fromPath = fromLoc?.pathname ? `${fromLoc.pathname}${fromLoc.search ?? ""}` : undefined;
+  const target = postAuthRedirect || fromPath || resolveRoleHomePath(user);
 
   if (!isInitialized) {
     return <LoadingPage />;

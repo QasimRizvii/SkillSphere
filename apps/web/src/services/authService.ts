@@ -24,7 +24,7 @@ import type {
   UpdateProfileInput,
   VerifyEmailInput,
 } from "@skillsphere/validation";
-import { apiClient } from "@/services/apiClient";
+import { apiClient, refreshAccessTokenOnce } from "@/services/apiClient";
 
 export async function registerUser(input: RegisterInput): Promise<AuthSessionPayload> {
   const response = await apiClient.post<AuthSessionApiResponse>("/auth/register", input);
@@ -47,23 +47,12 @@ export async function loginUser(
   return response.data.data;
 }
 
-let inFlightRefresh: Promise<AuthSessionPayload> | null = null;
-
 export async function refreshSession(): Promise<AuthSessionPayload> {
-  if (!inFlightRefresh) {
-    inFlightRefresh = apiClient
-      .post<AuthSessionApiResponse>("/auth/refresh", {})
-      .then((response) => {
-        if (!response.data.data) {
-          throw new Error("Refresh did not return a session payload");
-        }
-        return response.data.data;
-      })
-      .finally(() => {
-        inFlightRefresh = null;
-      });
+  const payload = await refreshAccessTokenOnce();
+  if (!payload) {
+    throw new Error("Refresh did not return a session payload");
   }
-  return inFlightRefresh;
+  return payload;
 }
 
 export async function logoutUser(): Promise<void> {
@@ -98,9 +87,7 @@ export async function revokeOtherSessions(): Promise<void> {
 export async function uploadProfileAvatar(file: File): Promise<PublicUserDto> {
   const formData = new FormData();
   formData.append("avatar", file);
-  const response = await apiClient.post<UserProfileApiResponse>("/users/me/avatar", formData, {
-    headers: { "Content-Type": "multipart/form-data" },
-  });
+  const response = await apiClient.post<UserProfileApiResponse>("/users/me/avatar", formData);
   if (!response.data.data?.user) {
     throw new Error("Avatar upload did not return updated user");
   }

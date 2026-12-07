@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/utils/cn";
 
@@ -16,6 +16,12 @@ interface AccordionProps {
 
 export function Accordion({ items, defaultOpenId }: AccordionProps) {
   const [openId, setOpenId] = useState<string | null>(defaultOpenId ?? items[0]?.id ?? null);
+
+  useEffect(() => {
+    if (openId && !items.some((i) => i.id === openId)) {
+      setOpenId(items[0]?.id ?? null);
+    }
+  }, [items, openId]);
 
   return (
     <div className="divide-y divide-border-subtle rounded-2xl border border-border-subtle bg-surface-card shadow-xs">

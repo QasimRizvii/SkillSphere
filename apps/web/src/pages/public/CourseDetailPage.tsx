@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import type {
   CourseDetailDto,
   CourseLessonDto,
@@ -49,7 +49,9 @@ import { useAuthStore } from "@/store/authStore";
 export function CourseDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const user = useAuthStore((state) => state.user);
+  const [coverFailed, setCoverFailed] = useState(false);
 
   const [course, setCourse] = useState<CourseDetailDto | null>(null);
   const [isEnrolled, setIsEnrolled] = useState(false);
@@ -103,7 +105,10 @@ export function CourseDetailPage() {
             );
           })
           .catch(() => {});
+      } else {
+        setIsEnrolled(false);
       }
+      setCoverFailed(false);
     } catch (err) {
       setError(
         err instanceof ApiClientError ? err.message : "Course not found or no longer published.",
@@ -593,10 +598,11 @@ export function CourseDetailPage() {
           {/* Pricing & Report Sidebar */}
           <div className="lg:col-span-4">
             <Card className="sticky top-24 overflow-hidden">
-              {imageSrc ? (
+              {imageSrc && !coverFailed ? (
                 <img
                   src={imageSrc}
                   alt={`${course.title} cover`}
+                  onError={() => setCoverFailed(true)}
                   className="aspect-[16/9] w-full border-b border-border-subtle object-cover"
                 />
               ) : (
@@ -632,7 +638,12 @@ export function CourseDetailPage() {
                       {isEnrolling ? "Enrolling..." : "Enroll for Free"}
                     </Button>
                   ) : (
-                    <LinkButton to="/login" variant="primary" className="w-full">
+                    <LinkButton
+                      to="/login"
+                      state={{ from: location }}
+                      variant="primary"
+                      className="w-full"
+                    >
                       Sign In to Enroll Free
                     </LinkButton>
                   )
@@ -653,7 +664,12 @@ export function CourseDetailPage() {
                     Buy Course &amp; Enroll ({formatCoursePrice(course)})
                   </Button>
                 ) : (
-                  <LinkButton to="/login" variant="primary" className="w-full">
+                  <LinkButton
+                    to="/login"
+                    state={{ from: location }}
+                    variant="primary"
+                    className="w-full"
+                  >
                     Sign In to Purchase
                   </LinkButton>
                 )}
@@ -806,7 +822,7 @@ export function CourseDetailPage() {
                   />
                   <a
                     href={previewMediaUrl}
-                    download={`${previewLesson.title}.pdf`}
+                    download={`${previewLesson.title}.${previewMediaMime?.split("/")[1]?.replace("jpeg", "jpg") || "pdf"}`}
                     className="inline-flex text-xs font-semibold text-brand-primary hover:underline"
                   >
                     Download Preview Material
@@ -831,16 +847,22 @@ export function CourseDetailPage() {
                 Close
               </Button>
               {course.pricing.isFree && !isEnrolled ? (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    closePreviewModal();
-                    void handleEnrollFree();
-                  }}
-                >
-                  Enroll Free Now
-                </Button>
+                user ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      closePreviewModal();
+                      void handleEnrollFree();
+                    }}
+                  >
+                    Enroll Free Now
+                  </Button>
+                ) : (
+                  <LinkButton to="/login" state={{ from: location }} variant="primary" size="sm">
+                    Sign In to Enroll Free
+                  </LinkButton>
+                )
               ) : null}
             </div>
           </div>

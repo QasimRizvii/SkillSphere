@@ -1,4 +1,5 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import type {
   AiInsightsPayloadDto,
   AiQuotaSummaryDto,
@@ -9,7 +10,16 @@ import type {
   TopicDifficulty,
   TopicExplanationDto,
 } from "@skillsphere/shared-types";
-import { Bot, Compass, Lightbulb, Map as MapIcon, Send, Sparkles, TrendingUp } from "lucide-react";
+import {
+  AlertCircle,
+  Bot,
+  Compass,
+  Lightbulb,
+  Map as MapIcon,
+  Send,
+  Sparkles,
+  TrendingUp,
+} from "lucide-react";
 import { PageMeta } from "@/components/common/PageMeta";
 import { Badge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
@@ -17,6 +27,7 @@ import { Card, CardContent } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
 import { Input, Select } from "@/components/ui/FormControls";
 import { SectionHeading } from "@/components/ui/SectionHeading";
+import { LoadingState } from "@/components/common/StateFeedback";
 import { ApiClientError } from "@/services/apiClient";
 import {
   explainTopic,
@@ -47,27 +58,25 @@ const DIFFICULTIES: Array<{ id: TopicDifficulty; label: string }> = [
 ];
 
 export function AiHubPage() {
-  const userId = useAuthStore((s) => s.user?.id ?? "guest");
+  const location = useLocation();
+  const user = useAuthStore((s) => s.user);
+  const accessToken = useAuthStore((s) => s.accessToken);
+  const isInitialized = useAuthStore((s) => s.isInitialized);
+  const userId = user?.id ?? "guest";
+  const isAuthenticated = Boolean(user && accessToken);
   const tutorStorageKey = `skillsphere.ai_tutor.${userId}`;
+  const chatScrollRef = useRef<HTMLDivElement>(null);
 
   const [activeTab, setActiveTab] = useState<AiHubTab>("tutor");
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
   const [quota, setQuota] = useState<AiQuotaSummaryDto | null>(null);
   const [enrolledCourses, setEnrolledCourses] = useState<EnrollmentDto[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
 
-  // Tutor state (persisted per user in sessionStorage)
+  // Tutor state (persisted per authenticated user in sessionStorage)
   const [tutorInput, setTutorInput] = useState("");
-  const [tutorHistory, setTutorHistory] = useState<AiTutorMessageDto[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const raw = window.sessionStorage.getItem(`skillsphere.ai_tutor.${userId}`);
-      const parsed = raw ? (JSON.parse(raw) as AiTutorMessageDto[]) : [];
-      return Array.isArray(parsed) ? parsed.slice(-20) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [tutorHistory, setTutorHistory] = useState<AiTutorMessageDto[]>([]);
   const [tutorBusy, setTutorBusy] = useState(false);
 
   // Roadmap state
@@ -87,33 +96,63 @@ export function AiHubPage() {
   // Insights state
   const [insightsRole, setInsightsRole] = useState("Full-Stack Engineer");
   const [insights, setInsights] = useState<AiInsightsPayloadDto | null>(null);
+  const [insightsFailed, setInsightsFailed] = useState(false);
   const [insightsBusy, setInsightsBusy] = useState(false);
 
   // Recommendations state
   const [recommendations, setRecommendations] = useState<CourseRecommendationDto[]>([]);
   const [recommendationsLoaded, setRecommendationsLoaded] = useState(false);
+  const [recommendationsFailed, setRecommendationsFailed] = useState(false);
   const [recommendationsBusy, setRecommendationsBusy] = useState(false);
 
   const refreshQuota = useCallback(async () => {
+    if (!isAuthenticated) return;
     try {
       const q = await getAiQuota();
       setQuota(q);
     } catch {
       // Non-fatal in background refresh
     }
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || !isAuthenticated) return;
+    try {
+      const raw = window.sessionStorage.getItem(tutorStorageKey);
+      const parsed = raw ? (JSON.parse(raw) as AiTutorMessageDto[]) : [];
+      setTutorHistory(Array.isArray(parsed) ? parsed.slice(-20) : []);
+    } catch {
+      setTutorHistory([]);
+    }
+  }, [tutorStorageKey, isAuthenticated]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !isAuthenticated) return;
     try {
       window.sessionStorage.setItem(tutorStorageKey, JSON.stringify(tutorHistory.slice(-20)));
     } catch {
       // Non-fatal if sessionStorage unavailable
     }
-  }, [tutorHistory, tutorStorageKey]);
+  }, [tutorHistory, tutorStorageKey, isAuthenticated]);
 
   useEffect(() => {
+    if (chatScrollRef.current) {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+  }, [tutorHistory, tutorBusy]);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setQuota(null);
+      setPlans([]);
+      setEnrolledCourses([]);
+      setWorkspaceLoading(false);
+      return;
+    }
+
     let active = true;
+    setWorkspaceLoading(true);
+    setError(null);
     Promise.all([getAiQuota(), listMyLearningRoadmaps()])
       .then(([q, savedPlans]) => {
         if (!active) return;
@@ -125,7 +164,11 @@ export function AiHubPage() {
         setError(
           err instanceof ApiClientError ? err.message : "Could not load AI workspace status.",
         );
+      })
+      .finally(() => {
+        if (active) setWorkspaceLoading(false);
       });
+
     listMyEnrollments()
       .then((list) => {
         if (active) setEnrolledCourses(list.filter((e) => e.status !== "revoked"));
@@ -133,10 +176,11 @@ export function AiHubPage() {
       .catch(() => {
         // Optional course context lookup
       });
+
     return () => {
       active = false;
     };
-  }, []);
+  }, [isAuthenticated]);
 
   const handleTutorSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -229,12 +273,14 @@ export function AiHubPage() {
 
   const handleLoadInsights = async () => {
     setError(null);
+    setInsightsFailed(false);
     setInsightsBusy(true);
     try {
       const data = await getLearningInsights(insightsRole.trim() || "Full-Stack Engineer");
       setInsights(data);
       await refreshQuota();
     } catch (err) {
+      setInsightsFailed(true);
       setError(err instanceof ApiClientError ? err.message : "Unable to load insights.");
     } finally {
       setInsightsBusy(false);
@@ -243,6 +289,7 @@ export function AiHubPage() {
 
   const handleLoadRecommendations = async () => {
     setError(null);
+    setRecommendationsFailed(false);
     setRecommendationsBusy(true);
     try {
       const data = await getCourseRecommendations();
@@ -250,6 +297,7 @@ export function AiHubPage() {
       setRecommendationsLoaded(true);
       await refreshQuota();
     } catch (err) {
+      setRecommendationsFailed(true);
       setError(
         err instanceof ApiClientError ? err.message : "Unable to load course recommendations.",
       );
@@ -262,6 +310,72 @@ export function AiHubPage() {
     quota && quota.dailyRequestLimit > 0
       ? Math.min(100, Math.round((quota.dailyRequestsUsed / quota.dailyRequestLimit) * 100))
       : 0;
+
+  if (!isInitialized) {
+    return <LoadingState title="Initializing AI Learning Hub..." />;
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <>
+        <PageMeta
+          title="AI Learning Hub"
+          description="Explore SkillSphere's AI Study Tutor, Roadmap Generator, Topic Explainer, Skill-Gap Insights, and Smart Course Recommendations."
+        />
+        <section className="border-b border-border-subtle bg-surface-card py-12 sm:py-16">
+          <Container>
+            <div className="max-w-3xl">
+              <SectionHeading
+                as="h1"
+                eyebrow="SkillSphere AI Workspace"
+                eyebrowTone="violet"
+                title="Meet Your Personal AI Study Companion"
+                description="Grounded in real course lessons—never disconnected answers. Sign in as a student or educator to chat with the AI Tutor, generate roadmaps, analyze skill gaps, and get tailored course picks."
+              />
+              <div className="mt-6 flex flex-wrap gap-3">
+                <LinkButton to="/register" variant="primary">
+                  Create Free Account
+                </LinkButton>
+                <LinkButton to="/login" state={{ from: location }} variant="outline">
+                  Sign In to Open AI Hub
+                </LinkButton>
+                <LinkButton to="/courses" variant="ghost">
+                  Explore Courses First
+                </LinkButton>
+              </div>
+            </div>
+
+            <div className="mt-10 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+              {TAB_ITEMS.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Card key={item.id} className="p-5">
+                    <CardContent className="space-y-2 p-0">
+                      <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-primary/10 text-brand-primary">
+                        <Icon className="h-5 w-5" aria-hidden="true" />
+                      </div>
+                      <h2 className="text-base font-bold text-text-main">{item.label}</h2>
+                      <p className="text-xs leading-relaxed text-text-secondary">
+                        {item.id === "tutor"
+                          ? "Multi-turn tutoring grounded in your enrolled curriculum with cited lesson sources."
+                          : item.id === "roadmap"
+                            ? "Build weekly study schedules aligned to your target career role and available hours."
+                            : item.id === "explainer"
+                              ? "Break down complex concepts at Beginner, Intermediate, or Advanced depth."
+                              : item.id === "insights"
+                                ? "Track readiness score, skill gaps, and quiz mastery across active enrollments."
+                                : "Discover next published courses tailored to your progress and goals."}
+                      </p>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          </Container>
+        </section>
+      </>
+    );
+  }
 
   return (
     <>
@@ -325,6 +439,7 @@ export function AiHubPage() {
                   role="tab"
                   aria-selected={isSelected}
                   onClick={() => {
+                    setError(null);
                     setActiveTab(tab.id);
                     if (tab.id === "insights" && !insights && !insightsBusy) {
                       void handleLoadInsights();
@@ -354,12 +469,18 @@ export function AiHubPage() {
 
       <section className="py-8 sm:py-10">
         <Container className="space-y-6">
+          {workspaceLoading ? <LoadingState title="Loading your AI tools and quota..." /> : null}
+
           {error ? (
             <div
               role="alert"
-              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+              className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
             >
-              {error}
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="font-semibold">AI Request Issue</p>
+                <p>{error}</p>
+              </div>
             </div>
           ) : null}
 
@@ -376,7 +497,7 @@ export function AiHubPage() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {enrolledCourses.length > 0 ? (
-                      <div className="w-56">
+                      <div className="w-full sm:w-56">
                         <Select
                           label="Course context"
                           value={selectedCourseId}
@@ -404,7 +525,10 @@ export function AiHubPage() {
                   </div>
                 </div>
 
-                <div className="max-h-96 space-y-3 overflow-y-auto rounded-2xl border border-border-subtle bg-surface-bg p-4">
+                <div
+                  ref={chatScrollRef}
+                  className="max-h-96 space-y-3 overflow-y-auto rounded-2xl border border-border-subtle bg-surface-bg p-4"
+                >
                   {tutorHistory.length === 0 ? (
                     <p className="text-sm text-text-secondary">
                       Start a conversation below—try asking about closures, REST validation, or SQL
@@ -476,7 +600,7 @@ export function AiHubPage() {
                       onChange={(e) => setTargetRole(e.target.value)}
                       required
                     />
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <label className="block text-xs font-semibold text-text-main">
                         Current Level
                         <select
@@ -690,7 +814,21 @@ export function AiHubPage() {
                 </CardContent>
               </Card>
 
-              {insights ? (
+              {insightsBusy ? (
+                <LoadingState title="Analyzing your progress and skill gaps..." />
+              ) : insightsFailed ? (
+                <Card>
+                  <CardContent className="space-y-2 text-sm text-text-secondary">
+                    <p className="font-semibold text-text-main">
+                      Skill-Gap Analysis is temporarily unavailable
+                    </p>
+                    <p>
+                      The AI engine could not complete your analysis right now. Check the notice
+                      above or retry once the AI provider is available.
+                    </p>
+                  </CardContent>
+                </Card>
+              ) : insights ? (
                 <div className="grid gap-6 lg:grid-cols-2">
                   <Card>
                     <CardContent className="space-y-4">
@@ -746,7 +884,7 @@ export function AiHubPage() {
                       <p className="text-sm text-text-secondary">
                         {insights.progressInsights.summary}
                       </p>
-                      <div className="grid grid-cols-3 gap-3 text-center">
+                      <div className="grid grid-cols-1 gap-3 text-center sm:grid-cols-3">
                         <div className="rounded-xl border border-border-subtle bg-surface-bg p-3">
                           <p className="text-lg font-bold text-text-main">
                             {insights.progressInsights.activeCoursesCount}
@@ -795,7 +933,24 @@ export function AiHubPage() {
                   {recommendationsBusy ? "Refreshing..." : "Refresh Picks"}
                 </Button>
               </div>
-              {recommendations.length === 0 ? (
+              {recommendationsBusy ? (
+                <LoadingState title="Finding tailored course recommendations..." />
+              ) : recommendationsFailed ? (
+                <Card>
+                  <CardContent className="space-y-2 text-sm text-text-secondary">
+                    <p className="font-semibold text-text-main">
+                      Personalized recommendations unavailable right now
+                    </p>
+                    <p>
+                      Browse our full published course catalog while the AI recommendation service
+                      is offline or being configured.
+                    </p>
+                    <LinkButton to="/courses" variant="outline" size="sm">
+                      Browse Full Catalog
+                    </LinkButton>
+                  </CardContent>
+                </Card>
+              ) : recommendations.length === 0 ? (
                 <Card>
                   <CardContent className="text-sm text-text-secondary">
                     No un-enrolled recommendations matched right now—browse the full catalog to

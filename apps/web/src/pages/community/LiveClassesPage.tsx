@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 import type { LiveSessionDto, LiveSessionJoinPayloadDto } from "@skillsphere/shared-types";
-import { CalendarClock, CheckCircle2, ExternalLink, Users, Video } from "lucide-react";
+import { CalendarClock, CheckCircle2, ExternalLink, Users, Video, X } from "lucide-react";
 import { PageMeta } from "@/components/common/PageMeta";
 import { Badge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Container } from "@/components/ui/Container";
+import { Input, Select } from "@/components/ui/FormControls";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { useRealtimeSocket } from "@/hooks/useRealtimeSocket";
 import { ApiClientError } from "@/services/apiClient";
@@ -28,8 +30,11 @@ const STATUS_BADGE_TONE: Record<LiveSessionDto["status"], "blue" | "teal" | "neu
 };
 
 export function LiveClassesPage() {
+  const location = useLocation();
   const user = useAuthStore((state) => state.user);
   const [filter, setFilter] = useState<SessionFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "scheduled" | "live" | "ended">("all");
+  const [searchQuery, setSearchQuery] = useState("");
   const [sessions, setSessions] = useState<LiveSessionDto[]>([]);
   const [joinedRoom, setJoinedRoom] = useState<LiveSessionJoinPayloadDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -81,6 +86,9 @@ export function LiveClassesPage() {
     setBusyId(sessionId);
     try {
       await cancelLiveRegistration(sessionId);
+      if (joinedRoom?.session.id === sessionId) {
+        setJoinedRoom(null);
+      }
       setNotice("Registration cancelled.");
       await loadSessions();
     } catch (err) {
@@ -105,6 +113,20 @@ export function LiveClassesPage() {
       setBusyId(null);
     }
   };
+
+  const filteredSessions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return sessions.filter((s) => {
+      if (statusFilter !== "all" && s.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        s.title.toLowerCase().includes(q) ||
+        s.description.toLowerCase().includes(q) ||
+        (s.teacherName ?? "").toLowerCase().includes(q) ||
+        (s.courseTitle ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [sessions, statusFilter, searchQuery]);
 
   return (
     <>
@@ -145,7 +167,10 @@ export function LiveClassesPage() {
                 type="button"
                 role="tab"
                 aria-selected={filter === tab.id}
-                onClick={() => setFilter(tab.id)}
+                onClick={() => {
+                  setJoinedRoom(null);
+                  setFilter(tab.id);
+                }}
                 className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
                   filter === tab.id
                     ? "border-brand-primary bg-brand-primary text-white"
@@ -155,6 +180,31 @@ export function LiveClassesPage() {
                 {tab.label}
               </button>
             ))}
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-12">
+            <div className="sm:col-span-8">
+              <Input
+                label="Search live classes"
+                type="search"
+                placeholder="Search classes, topics, or instructors..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+            <div className="sm:col-span-4">
+              <Select
+                label="Status"
+                value={statusFilter}
+                onChange={(e) =>
+                  setStatusFilter(e.target.value as "all" | "scheduled" | "live" | "ended")
+                }
+              >
+                <option value="all">All Statuses</option>
+                <option value="live">Live Now</option>
+                <option value="scheduled">Upcoming / Scheduled</option>
+                <option value="ended">Past &amp; Recordings</option>
+              </Select>
+            </div>
           </div>
         </Container>
       </section>
@@ -179,12 +229,12 @@ export function LiveClassesPage() {
           ) : null}
 
           {joinedRoom ? (
-            <Card className="border-teal-300 bg-teal-50/70">
+            <Card className="border-teal-300 bg-teal-50/70 dark:border-teal-800/60 dark:bg-teal-950/35">
               <CardContent className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <div className="flex items-center gap-2">
                     <Badge tone="teal">Attendance Recorded</Badge>
-                    <span className="text-xs font-semibold text-teal-900">
+                    <span className="text-xs font-semibold text-teal-900 dark:text-teal-200">
                       Provider: {joinedRoom.providerName} • Room: {joinedRoom.externalRoomId}
                     </span>
                   </div>
@@ -195,15 +245,26 @@ export function LiveClassesPage() {
                     Authorized Join Link: {joinedRoom.joinUrl}
                   </p>
                 </div>
-                <a
-                  href={joinedRoom.joinUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-2 rounded-xl bg-brand-primary px-4 py-2.5 text-xs font-semibold text-white hover:opacity-95"
-                >
-                  Open Live Room
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                </a>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={joinedRoom.joinUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-2 rounded-xl bg-brand-primary px-4 py-2.5 text-xs font-semibold text-white hover:opacity-95"
+                  >
+                    Open Live Room
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Dismiss room link"
+                    onClick={() => setJoinedRoom(null)}
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           ) : null}
@@ -214,7 +275,7 @@ export function LiveClassesPage() {
                 Loading live schedule...
               </CardContent>
             </Card>
-          ) : sessions.length === 0 ? (
+          ) : filteredSessions.length === 0 ? (
             <Card>
               <CardContent className="text-sm text-text-secondary">
                 No live classes match this filter right now. Check back soon or switch filters.
@@ -222,8 +283,9 @@ export function LiveClassesPage() {
             </Card>
           ) : (
             <div className="grid gap-5 md:grid-cols-2">
-              {sessions.map((session) => {
+              {filteredSessions.map((session) => {
                 const isFull = session.registeredCount >= session.maxSeats;
+
                 return (
                   <Card key={session.id}>
                     <CardContent className="space-y-4">
@@ -258,7 +320,7 @@ export function LiveClassesPage() {
                             timeZone: user?.timezone,
                             language: user?.preferredLanguage,
                           })}{" "}
-                          ({session.durationMinutes}m)
+                          ({session.durationMinutes}m · {user?.timezone ?? "UTC"})
                         </span>
                         <span className="inline-flex items-center gap-1.5">
                           <Users className="h-3.5 w-3.5 text-brand-primary" />
@@ -268,7 +330,12 @@ export function LiveClassesPage() {
 
                       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3">
                         {!user ? (
-                          <LinkButton to="/login" variant="outline" size="sm">
+                          <LinkButton
+                            to="/login"
+                            state={{ from: location }}
+                            variant="outline"
+                            size="sm"
+                          >
                             Sign In to Register
                           </LinkButton>
                         ) : session.status === "ended" ? (
@@ -301,10 +368,17 @@ export function LiveClassesPage() {
                                   type="button"
                                   variant="primary"
                                   size="sm"
-                                  disabled={busyId === session.id}
+                                  disabled={busyId === session.id || session.status !== "live"}
+                                  title={
+                                    session.status !== "live"
+                                      ? "Join becomes active when the instructor starts the session"
+                                      : undefined
+                                  }
                                   onClick={() => void handleJoin(session.id)}
                                 >
-                                  Join Live Room
+                                  {session.status === "live"
+                                    ? "Join Live Room"
+                                    : "Starts When Live"}
                                 </Button>
                                 <Button
                                   type="button"

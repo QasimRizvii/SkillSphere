@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { CategoryDto, CourseLevel, CourseSummaryDto } from "@skillsphere/shared-types";
 import { Filter, RotateCcw, Search, SlidersHorizontal } from "lucide-react";
@@ -17,7 +17,9 @@ type SortOption = "newest" | "popular" | "rating" | "price_asc" | "price_desc";
 export function CoursesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCategory = searchParams.get("category") ?? "all";
-  const initialPrice = searchParams.get("price") === "free" ? "free" : "all";
+  const urlPrice = searchParams.get("price");
+  const initialPrice: PriceFilter =
+    urlPrice === "free" ? "free" : urlPrice === "paid" ? "paid" : "all";
 
   const [categories, setCategories] = useState<CategoryDto[]>([]);
   const [courses, setCourses] = useState<CourseSummaryDto[]>([]);
@@ -25,15 +27,29 @@ export function CoursesPage() {
   const [totalPages, setTotalPages] = useState(0);
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
   const [selectedLevel, setSelectedLevel] = useState<"all" | CourseLevel>("all");
   const [selectedLanguage, setSelectedLanguage] = useState("all");
   const [priceFilter, setPriceFilter] = useState<PriceFilter>(initialPrice);
   const [sortBy, setSortBy] = useState<SortOption>("newest");
   const [page, setPage] = useState(1);
+  const requestSeqRef = useRef(0);
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const paramCat = searchParams.get("category") ?? "all";
+    const paramPrice = searchParams.get("price");
+    setSelectedCategory(paramCat);
+    setPriceFilter(paramPrice === "free" ? "free" : paramPrice === "paid" ? "paid" : "all");
+  }, [searchParams]);
+
+  useEffect(() => {
+    const handle = setTimeout(() => setDebouncedQuery(searchQuery), 150);
+    return () => clearTimeout(handle);
+  }, [searchQuery]);
 
   useEffect(() => {
     listPublicCategories()
@@ -44,11 +60,12 @@ export function CoursesPage() {
   }, []);
 
   const fetchCatalog = useCallback(async () => {
+    const reqId = ++requestSeqRef.current;
     setIsLoading(true);
     setError(null);
     try {
       const result = await listPublicCourses({
-        q: searchQuery.trim(),
+        q: debouncedQuery.trim(),
         category: selectedCategory,
         level: selectedLevel,
         language: selectedLanguage,
@@ -57,15 +74,25 @@ export function CoursesPage() {
         page,
         limit: 9,
       });
+      if (reqId !== requestSeqRef.current) return;
       setCourses(result.items);
       setTotalItems(result.pagination.totalItems);
       setTotalPages(result.pagination.totalPages);
     } catch (err) {
+      if (reqId !== requestSeqRef.current) return;
       setError(err instanceof Error ? err.message : "Unable to load published courses right now.");
     } finally {
-      setIsLoading(false);
+      if (reqId === requestSeqRef.current) setIsLoading(false);
     }
-  }, [page, priceFilter, searchQuery, selectedCategory, selectedLanguage, selectedLevel, sortBy]);
+  }, [
+    page,
+    priceFilter,
+    debouncedQuery,
+    selectedCategory,
+    selectedLanguage,
+    selectedLevel,
+    sortBy,
+  ]);
 
   useEffect(() => {
     void fetchCatalog();
@@ -166,7 +193,7 @@ export function CoursesPage() {
                 <option value="beginner">Beginner</option>
                 <option value="intermediate">Intermediate</option>
                 <option value="advanced">Advanced</option>
-                <option value="all_levels">All Levels Tag</option>
+                <option value="all_levels">All Experience Levels</option>
               </select>
             </div>
 
@@ -279,8 +306,20 @@ export function CoursesPage() {
             <div className="flex items-center gap-2">
               <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
               <span>
-                Showing <strong className="text-text-main">{courses.length}</strong> of{" "}
-                <strong className="text-text-main">{totalItems}</strong> published courses
+                {totalItems === 0 ? (
+                  <>
+                    Showing <strong className="text-text-main">0</strong> of{" "}
+                    <strong className="text-text-main">0</strong> published courses
+                  </>
+                ) : (
+                  <>
+                    Showing{" "}
+                    <strong className="text-text-main">
+                      {(page - 1) * 9 + 1}–{(page - 1) * 9 + courses.length}
+                    </strong>{" "}
+                    of <strong className="text-text-main">{totalItems}</strong> published courses
+                  </>
+                )}
               </span>
             </div>
 
@@ -335,7 +374,10 @@ export function CoursesPage() {
                       variant="outline"
                       size="sm"
                       disabled={page <= 1}
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      onClick={() => {
+                        setPage((p) => Math.max(1, p - 1));
+                        window.scrollTo?.({ top: 0, behavior: "smooth" });
+                      }}
                     >
                       Previous
                     </Button>
@@ -343,7 +385,10 @@ export function CoursesPage() {
                       variant="outline"
                       size="sm"
                       disabled={page >= totalPages}
-                      onClick={() => setPage((p) => p + 1)}
+                      onClick={() => {
+                        setPage((p) => p + 1);
+                        window.scrollTo?.({ top: 0, behavior: "smooth" });
+                      }}
                     >
                       Next
                     </Button>

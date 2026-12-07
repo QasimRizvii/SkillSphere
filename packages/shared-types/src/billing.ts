@@ -125,6 +125,13 @@ export interface TeacherPayoutDto {
   createdAt: string;
 }
 
+export interface MonthlyEarningsPointDto {
+  month: string;
+  grossRevenue: number;
+  netEarnings: number;
+  paidOrdersCount: number;
+}
+
 export interface TeacherEarningsSummaryDto {
   currency: CourseCurrency;
   totalGrossRevenue: number;
@@ -134,6 +141,7 @@ export interface TeacherEarningsSummaryDto {
   availableBalance: number;
   commissionPercent: number;
   courseBreakdown: TeacherEarningEntryDto[];
+  monthlyEarnings?: MonthlyEarningsPointDto[];
   payouts: TeacherPayoutDto[];
 }
 

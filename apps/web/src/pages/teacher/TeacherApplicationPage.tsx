@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFieldArray, useForm } from "react-hook-form";
 import type {
   TeacherApplicationDto,
@@ -154,6 +154,7 @@ export function TeacherApplicationPage() {
 
   const [docType, setDocType] = useState<VerificationDocumentType>("degree");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
 
   const [resendMessage, setResendMessage] = useState<string | null>(null);
@@ -294,6 +295,9 @@ export function TeacherApplicationPage() {
       const updated = await uploadVerificationDocument(selectedFile, docType);
       setApplication(updated);
       setSelectedFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
       setNotice(`Uploaded "${selectedFile.name}" securely.`);
     } catch (error) {
       setActionError(
@@ -795,6 +799,7 @@ export function TeacherApplicationPage() {
                             Select Document (.pdf, .png, .jpg)
                           </label>
                           <input
+                            ref={fileInputRef}
                             id="verification-file-input"
                             type="file"
                             accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"

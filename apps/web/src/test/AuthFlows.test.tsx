@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { AppRoutes } from "@/routes/AppRouter";
 import { ProtectedRoute } from "@/routes/ProtectedRoute";
+import * as adminService from "@/services/adminService";
 import * as authService from "@/services/authService";
 import { useAuthStore } from "@/store/authStore";
 
@@ -258,5 +259,97 @@ describe("SkillSphere M2 Authentication & Protected Routes", () => {
     expect(revokeOthersSpy).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Safari on iOS")).not.toBeInTheDocument();
     expect(screen.getByText("Chrome on Windows")).toBeInTheDocument();
+  });
+
+  it("redirects authenticated admin/teacher from /login to their own workspace and enforces /admin 403 roles cleanly", async () => {
+    vi.spyOn(adminService, "getAdminOverview").mockResolvedValue({
+      users: {
+        total: 5,
+        students: 3,
+        teachers: 1,
+        pendingTeacherApps: 0,
+        suspended: 0,
+        admins: 0,
+        superAdmins: 1,
+      },
+      courses: { total: 1, published: 1, draft: 0, pendingReview: 0, archived: 0 },
+      learning: {
+        totalEnrollments: 2,
+        activeLearners: 2,
+        completedEnrollments: 0,
+        averageCompletionPercent: 50,
+        totalCertificates: 1,
+        validCertificates: 1,
+        revokedCertificates: 0,
+      },
+      billing: {
+        proSubscriptions: 0,
+        freeSubscriptions: 5,
+        succeededRevenueByCurrency: { INR: 0 },
+        monthlyRevenueByCurrency: { INR: 0 },
+        pendingRevenueByCurrency: {},
+        refundedRevenueByCurrency: {},
+        sandboxPaymentsCount: 0,
+      },
+      ai: { totalEvents: 0, eventsToday: 0, activeUsers: 0, estimatedCostUsd: 0 },
+      support: { openContactSubmissions: 0, newInstitutionalInquiries: 0 },
+      charts: {
+        rangeDays: 30,
+        registrationsByDay: [{ date: "2026-12-01", count: 1 }],
+        enrollmentsByDay: [{ date: "2026-12-01", count: 0 }],
+        revenueByDay: [{ date: "2026-12-01", amountInr: 0, amountUsd: 0 }],
+        aiEventsByDay: [{ date: "2026-12-01", count: 0 }],
+      },
+      security: {
+        failedLogins24h: 0,
+        unauthorizedAttempts24h: 0,
+        recentAuditLogs: [],
+      },
+    });
+
+    // 1. Authenticated Super Admin visiting /login goes straight to /admin (not /dashboard)
+    useAuthStore.getState().setSession({
+      accessToken: "admin-token",
+      user: {
+        ...DEMO_USER,
+        id: "admin-1",
+        fullName: "Super Admin User",
+        adminRole: "super_admin",
+      },
+    });
+    const adminLoginView = renderAt("/login");
+    expect(
+      await screen.findByRole("heading", { name: /Platform Executive Overview/i }),
+    ).toBeInTheDocument();
+    adminLoginView.unmount();
+
+    // 2. Authenticated Teacher visiting /admin gets 403 Unauthorized with Teacher Dashboard CTA & NO login links in Navbar
+    useAuthStore.getState().setSession({
+      accessToken: "teacher-token",
+      user: {
+        ...DEMO_USER,
+        id: "teacher-1",
+        fullName: "Prof. Meera",
+        capabilities: { learner: true, teacher: true },
+        teacherStatus: "approved",
+      },
+    });
+    const teacherAdminView = renderAt("/admin");
+    expect(await screen.findByText(/403 • Unauthorized/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Return to Teacher Dashboard/i })).toHaveAttribute(
+      "href",
+      "/teacher/dashboard",
+    );
+    expect(screen.queryByRole("link", { name: /^Log In$/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/SkillSphere Secure Sign In/i)).not.toBeInTheDocument();
+    teacherAdminView.unmount();
+
+    // 3. Unauthenticated guest visiting /ai-hub sees AI Hub workspace overview instead of forced login screen
+    useAuthStore.getState().clearSession();
+    renderAt("/ai-hub");
+    expect(
+      await screen.findByRole("heading", { name: /Meet Your Personal AI Study Companion/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/SkillSphere Secure Sign In/i)).not.toBeInTheDocument();
   });
 });

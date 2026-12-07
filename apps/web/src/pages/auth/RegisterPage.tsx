@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { registerSchema, type RegisterInput } from "@skillsphere/validation";
@@ -25,6 +25,10 @@ export function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    setSelectedRole(searchParams.get("role") === "teacher" ? "teacher" : "student");
+  }, [searchParams]);
 
   const {
     register,
@@ -153,6 +157,7 @@ export function RegisterPage() {
                   />
                   <button
                     type="button"
+                    aria-pressed={showPassword}
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? "Hide password" : "Show password"}
                     className="absolute right-3 top-[34px] text-text-secondary hover:text-text-main"
@@ -164,6 +169,18 @@ export function RegisterPage() {
                     )}
                   </button>
                 </div>
+
+                <p className="text-[11px] leading-relaxed text-text-secondary">
+                  By creating an account you agree to our{" "}
+                  <Link to="/terms" className="font-medium text-brand-primary hover:underline">
+                    Terms of Service
+                  </Link>{" "}
+                  and{" "}
+                  <Link to="/privacy" className="font-medium text-brand-primary hover:underline">
+                    Privacy Policy
+                  </Link>
+                  . New accounts receive a verification link to unlock educator applications.
+                </p>
 
                 <Button type="submit" variant="primary" className="w-full" disabled={isSubmitting}>
                   <UserPlus className="h-4 w-4" aria-hidden="true" />

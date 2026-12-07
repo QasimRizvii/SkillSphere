@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import type { BillingPlanConfigDto, CourseSummaryDto } from "@skillsphere/shared-types";
 import {
   ArrowRight,
   Award,
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 import { DemoNoticeBanner } from "@/components/common/DemoNoticeBanner";
 import { PageMeta } from "@/components/common/PageMeta";
+import { CatalogCourseCard } from "@/components/courses/CatalogCourseCard";
 import { CategoryCard } from "@/components/courses/CategoryCard";
 import { CourseCard } from "@/components/courses/CourseCard";
 import { CoursePreviewModal } from "@/components/courses/CoursePreviewModal";
@@ -34,6 +36,8 @@ import { SectionHeading } from "@/components/ui/SectionHeading";
 import { BRAND } from "@/constants/brand";
 import { DEMO_CATEGORIES } from "@/data/categories";
 import { DEMO_COURSES } from "@/data/courses";
+import { getBillingPlans } from "@/services/billingService";
+import { listPublicCourses } from "@/services/courseService";
 import { usePlatformStore } from "@/store/platformStore";
 import type { DemoCourse } from "@/types/app";
 import { cn } from "@/utils/cn";
@@ -241,9 +245,32 @@ export function LandingPage() {
   const cms = usePlatformStore((s) => s.cms);
   const settings = usePlatformStore((s) => s.settings);
   const [previewCourse, setPreviewCourse] = useState<DemoCourse | null>(null);
+  const [liveCourses, setLiveCourses] = useState<CourseSummaryDto[]>([]);
+  const [billingConfig, setBillingConfig] = useState<BillingPlanConfigDto | null>(null);
   const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<WorkspacePreviewTab>("tutor");
   const featuredCourses = DEMO_COURSES.filter((course) => course.featured).slice(0, 3);
   const currentTab = WORKSPACE_TABS.find((t) => t.id === activeWorkspaceTab) ?? WORKSPACE_TABS[0]!;
+
+  useEffect(() => {
+    let active = true;
+    listPublicCourses({ limit: 3, sort: "popular" })
+      .then((res) => {
+        if (active && res.items.length > 0) setLiveCourses(res.items);
+      })
+      .catch(() => {});
+    getBillingPlans()
+      .then((cfg) => {
+        if (active) setBillingConfig(cfg);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const proAnnualMonthly = billingConfig ? Math.round(billingConfig.proAnnualInr / 12) : 99;
+  const proMonthly = billingConfig?.proMonthlyInr ?? 149;
+  const teacherSharePct = 100 - (billingConfig?.platformCommissionPercent ?? 20);
 
   return (
     <>
@@ -315,8 +342,8 @@ export function LandingPage() {
                   <dt className="text-xs font-medium uppercase tracking-wider text-text-secondary">
                     Entry &amp; AI Plans
                   </dt>
-                  <dd className="mt-1 text-sm font-bold text-teal-700">
-                    ₹0 Starter · ₹99/mo Pro Target
+                  <dd className="mt-1 text-sm font-bold text-teal-700 dark:text-teal-300">
+                    ₹0 Starter · ₹{proAnnualMonthly}/mo Pro
                   </dd>
                 </div>
               </dl>
@@ -324,8 +351,8 @@ export function LandingPage() {
 
             {/* Interactive Platform Preview Card */}
             <div className="lg:col-span-6">
-              <Card className="overflow-hidden border-slate-200 bg-surface-card shadow-[0_18px_40px_-20px_rgba(15,23,42,0.18)]">
-                <div className="border-b border-border-subtle bg-slate-50/80 px-5 py-4 sm:px-6">
+              <Card className="overflow-hidden border-border-subtle bg-surface-card shadow-[0_18px_40px_-20px_rgba(15,23,42,0.18)]">
+                <div className="border-b border-border-subtle bg-surface-bg px-5 py-4 sm:px-6">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
                       <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-primary text-white">
@@ -351,9 +378,11 @@ export function LandingPage() {
                     {WORKSPACE_TABS.map((tab) => (
                       <button
                         key={tab.id}
+                        id={`workspace-tab-${tab.id}`}
                         type="button"
                         role="tab"
                         aria-selected={activeWorkspaceTab === tab.id}
+                        aria-controls={`workspace-panel-${tab.id}`}
                         onClick={() => setActiveWorkspaceTab(tab.id)}
                         className={cn(
                           "rounded-lg px-2.5 py-2 text-xs font-semibold transition",
@@ -368,7 +397,12 @@ export function LandingPage() {
                   </div>
                 </div>
 
-                <div className="p-5 sm:p-6">
+                <div
+                  id={`workspace-panel-${currentTab.id}`}
+                  role="tabpanel"
+                  aria-labelledby={`workspace-tab-${currentTab.id}`}
+                  className="p-5 sm:p-6"
+                >
                   <h2 className="text-lg font-bold text-text-main">{currentTab.title}</h2>
                   <p className="mt-2 text-sm leading-relaxed text-text-secondary">
                     {currentTab.summary}
@@ -391,7 +425,7 @@ export function LandingPage() {
 
                   <div className="mt-5 flex flex-wrap items-center justify-between gap-3 pt-1">
                     <span className="text-xs text-text-secondary">
-                      Checkout runs in safe sandbox mode (no live charges)
+                      Start free anytime—no payment details required to begin
                     </span>
                     <LinkButton to={currentTab.actionTo} variant="outline" size="sm">
                       {currentTab.actionLabel}
@@ -533,14 +567,18 @@ export function LandingPage() {
         </Container>
       </section>
 
-      {/* Featured Sample Catalog */}
+      {/* Featured Catalog */}
       <section className="border-y border-border-subtle bg-surface-card py-16 sm:py-20">
         <Container>
           <SectionHeading
-            eyebrow="Sample Course Previews"
+            eyebrow={liveCourses.length > 0 ? "Featured Courses" : "Sample Course Previews"}
             eyebrowTone="violet"
             title="Structured curricula across recorded and live formats"
-            description="Inspect sample course outlines below, or open Course Discovery to enroll in live published courses."
+            description={
+              liveCourses.length > 0
+                ? "Explore popular published courses available for immediate enrollment."
+                : "Inspect sample course outlines below, or open Course Discovery to enroll in live published courses."
+            }
             action={
               <LinkButton to="/courses" variant="primary" size="sm">
                 Open Course Discovery
@@ -549,14 +587,18 @@ export function LandingPage() {
             }
           />
 
-          <div className="mt-6">
-            <DemoNoticeBanner />
-          </div>
+          {liveCourses.length === 0 ? (
+            <div className="mt-6">
+              <DemoNoticeBanner />
+            </div>
+          ) : null}
 
           <div className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {featuredCourses.map((course) => (
-              <CourseCard key={course.id} course={course} onPreview={setPreviewCourse} />
-            ))}
+            {liveCourses.length > 0
+              ? liveCourses.map((course) => <CatalogCourseCard key={course.id} course={course} />)
+              : featuredCourses.map((course) => (
+                  <CourseCard key={course.id} course={course} onPreview={setPreviewCourse} />
+                ))}
           </div>
         </Container>
       </section>
@@ -575,8 +617,8 @@ export function LandingPage() {
               <p className="mt-2.5 text-sm leading-relaxed text-text-secondary">
                 Share recorded courses or host live cohorts from your existing account with zero
                 upfront monthly studio fee. Teacher applicants submit credentials for separated
-                administrator approval, retain ownership of their courses, and earn an 80% share on
-                paid course revenue.
+                administrator approval, retain ownership of their courses, and earn a{" "}
+                {teacherSharePct}% share on paid course revenue.
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
                 <LinkButton to="/teach" variant="outline">
@@ -604,7 +646,7 @@ export function LandingPage() {
                 <LinkButton to="/institutional" variant="outline">
                   Institutional Overview
                 </LinkButton>
-                <LinkButton to="/pricing" variant="ghost">
+                <LinkButton to="/pricing?inquiry=institutional" variant="ghost">
                   Request Cohort Quote
                 </LinkButton>
               </div>
@@ -629,8 +671,8 @@ export function LandingPage() {
                 </h2>
                 <p className="mt-3 text-sm leading-relaxed text-slate-300 sm:text-base">
                   Create your free account to enroll in community courses, generate a starter AI
-                  study roadmap, attend live open sessions, or review our ₹99–149/month Learner Pro
-                  plan options.
+                  study roadmap, attend live open sessions, or review our ₹{proAnnualMonthly}–
+                  {proMonthly}/month Learner Pro plan options.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">

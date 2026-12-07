@@ -228,7 +228,7 @@ test.describe("SkillSphere M9 End-to-End Critical User Journeys", () => {
       .getByLabel(/^Question 1$/i)
       .fill("Which TypeScript compiler option catches null mismatches?");
     await page.getByLabel(/Options \(one per line/i).fill("strictNullChecks\nlooseNulls");
-    await page.getByLabel(/Correct Option Index/i).fill("0");
+    await page.getByLabel(/Correct Option/i).selectOption("0");
     await page.getByRole("button", { name: /Save Quiz/i }).click();
     await expect(page.getByText(/Lesson quiz assessment saved/i)).toBeVisible();
 
@@ -264,6 +264,7 @@ test.describe("SkillSphere M9 End-to-End Critical User Journeys", () => {
 
     // Schedule and start a Live Class from Teacher Dashboard
     await page.goto("/teacher/dashboard");
+    await page.getByRole("tab", { name: /Live Classes/i }).click();
     await page.getByLabel(/Session Title/i).fill("E2E Live Architecture Clinic");
     await page.getByLabel(/^Description$/i).fill("Interactive live troubleshooting and Q&A.");
     await page.getByRole("button", { name: /Schedule Live Session/i }).click();

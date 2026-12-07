@@ -58,6 +58,7 @@ import {
 } from "@/services/adminService";
 import { generateAdminQuizDraft, generateTeacherQuizDraft } from "@/services/aiService";
 import { getTeacherAssessment, upsertTeacherAssessment } from "@/services/learningService";
+import { resolveMediaSrc } from "@/utils/courseFormat";
 
 type EditorTab = "basic" | "pricing" | "thumbnail" | "curriculum";
 
@@ -206,6 +207,7 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
   const handleSaveQuiz = async () => {
     if (!course || !quizLessonId) return;
     setError(null);
+    setQuizModalError(null);
     setNotice(null);
 
     const parsed = upsertAssessmentSchema.safeParse({
@@ -226,7 +228,7 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
     });
 
     if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? "Review your quiz fields.");
+      setQuizModalError(parsed.error.issues[0]?.message ?? "Review your quiz fields.");
       return;
     }
 
@@ -240,7 +242,7 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
       setQuizLessonId(null);
       setNotice("Lesson quiz assessment saved.");
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Could not save quiz.");
+      setQuizModalError(err instanceof ApiClientError ? err.message : "Could not save quiz.");
     } finally {
       setIsSaving(false);
     }
@@ -277,7 +279,6 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
     } catch (err) {
       const msg = err instanceof ApiClientError ? err.message : "Could not generate AI quiz draft.";
       setQuizModalError(msg);
-      setError(msg);
     } finally {
       setAiGeneratingQuiz(false);
     }
@@ -326,6 +327,31 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
       );
     }
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (thumbnailPreviewUrl) {
+        URL.revokeObjectURL(thumbnailPreviewUrl);
+      }
+    };
+  }, [thumbnailPreviewUrl]);
+
+  const prevCourseIdRef = useRef<string | undefined>(courseId);
+
+  useEffect(() => {
+    const prevId = prevCourseIdRef.current;
+    prevCourseIdRef.current = courseId;
+    if (prevId && !courseId) {
+      setCourse(null);
+      setTitle("");
+      setSubtitle("");
+      setDescription("");
+      setSelectedThumbnail(null);
+      setThumbnailPreviewUrl(null);
+      setNotice(null);
+      setError(null);
+    }
+  }, [courseId]);
 
   useEffect(() => {
     let active = true;
@@ -901,10 +927,16 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                       checks and served publicly once approved.
                     </p>
                   </div>
-                  {thumbnailPreviewUrl ? (
+                  {thumbnailPreviewUrl ||
+                  resolveMediaSrc(course?.status === "published" ? course.thumbnailUrl : null) ? (
                     <img
-                      src={thumbnailPreviewUrl}
-                      alt="Selected thumbnail preview"
+                      src={
+                        thumbnailPreviewUrl ??
+                        resolveMediaSrc(
+                          course?.status === "published" ? course.thumbnailUrl : null,
+                        )!
+                      }
+                      alt="Course cover thumbnail preview"
                       className="max-h-56 rounded-xl border border-border-subtle object-cover"
                     />
                   ) : null}
@@ -918,7 +950,10 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                           const file = e.target.files?.[0] ?? null;
                           setSelectedThumbnail(file);
                           if (file) {
-                            setThumbnailPreviewUrl(URL.createObjectURL(file));
+                            setThumbnailPreviewUrl((prev) => {
+                              if (prev) URL.revokeObjectURL(prev);
+                              return URL.createObjectURL(file);
+                            });
                           }
                         }}
                         className="text-xs"
@@ -1476,11 +1511,9 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                 }
               />
               <div className="grid gap-3 sm:grid-cols-2">
-                <Input
-                  label="Correct Option Index (0-based)"
-                  type="number"
-                  min={0}
-                  value={q.correctOptionIndex}
+                <Select
+                  label="Correct Option"
+                  value={String(q.correctOptionIndex)}
                   onChange={(e) =>
                     setQuizQuestions((prev) =>
                       prev.map((item, idx) =>
@@ -1490,7 +1523,17 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                       ),
                     )
                   }
-                />
+                >
+                  {q.optionsText
+                    .split("\n")
+                    .map((line) => line.trim())
+                    .filter(Boolean)
+                    .map((optLabel, oIdx) => (
+                      <option key={oIdx} value={String(oIdx)}>
+                        Option {oIdx + 1}: {optLabel.slice(0, 48)}
+                      </option>
+                    ))}
+                </Select>
                 <Input
                   label="Explanation (optional)"
                   value={q.explanation}

@@ -695,6 +695,26 @@ export function AdminPortalPage({ initialSection }: { initialSection?: AdminSect
             </div>
           ) : null}
 
+          {availableSections.length === 0 ? (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+              <p className="font-bold">No Admin Modules Assigned Yet</p>
+              <p className="mt-1 text-xs">
+                Your administrator account currently has no active workspace permissions assigned.
+                Ask a Super Admin to grant the required module permissions in Security &amp; Admins.
+              </p>
+            </div>
+          ) : null}
+
+          {availableSections.length === 0 ? (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+              <p className="font-bold">No Admin Modules Assigned Yet</p>
+              <p className="mt-1 text-xs">
+                Your administrator account currently has no active workspace permissions assigned.
+                Ask a Super Admin to grant the required module permissions in Security &amp; Admins.
+              </p>
+            </div>
+          ) : null}
+
           {activeSection === "overview" && overview ? (
             <AdminOverviewPanel
               overview={overview}
