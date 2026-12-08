@@ -2,7 +2,9 @@ import mongoose, { type HydratedDocument, type Model, Schema, type Types } from 
 
 export interface StoredAttemptAnswer {
   questionId: string;
-  selectedOptionIndex: number;
+  selectedOptionIndex?: number;
+  selectedOptionIndices?: number[];
+  shortAnswerText?: string;
 }
 
 export interface AssessmentAttemptDocument {
@@ -13,6 +15,9 @@ export interface AssessmentAttemptDocument {
   answers: StoredAttemptAnswer[];
   scorePercent: number;
   passed: boolean;
+  startedAt?: Date | null;
+  durationSeconds?: number | null;
+  timedOut?: boolean;
   submittedAt: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -23,7 +28,9 @@ export type HydratedAssessmentAttemptDocument = HydratedDocument<AssessmentAttem
 const attemptAnswerSchema = new Schema<StoredAttemptAnswer>(
   {
     questionId: { type: String, required: true },
-    selectedOptionIndex: { type: Number, required: true, min: 0 },
+    selectedOptionIndex: { type: Number, min: 0 },
+    selectedOptionIndices: { type: [Number], default: [] },
+    shortAnswerText: { type: String, trim: true, maxlength: 500 },
   },
   { _id: false },
 );
@@ -42,6 +49,9 @@ const assessmentAttemptSchema = new Schema<AssessmentAttemptDocument>(
     answers: { type: [attemptAnswerSchema], default: [] },
     scorePercent: { type: Number, required: true, min: 0, max: 100 },
     passed: { type: Boolean, required: true },
+    startedAt: { type: Date, default: null },
+    durationSeconds: { type: Number, min: 0, default: null },
+    timedOut: { type: Boolean, default: false },
     submittedAt: { type: Date, required: true, default: Date.now },
   },
   {

@@ -515,4 +515,200 @@ describe("SkillSphere M5 LMS: Dashboard, Player, Quizzes & Certificates UI", () 
       URL.revokeObjectURL = origRevokeObjectUrl;
     }
   });
+
+  it("M2.4: renders multi-type timed quiz with attempt history and interactive assignment submission UI", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(learningService, "getCoursePlayer").mockResolvedValue({
+      course: {
+        ...SAMPLE_COURSE,
+        sections: [
+          {
+            ...SAMPLE_COURSE.sections[0]!,
+            lessons: [
+              {
+                lessonId: "les-quiz-m24",
+                title: "Multi-Format Quiz",
+                description: "Covers multiple select and short answer.",
+                type: "quiz",
+                durationMinutes: 10,
+                isFreePreview: false,
+                mediaAssetKey: null,
+                order: 0,
+              },
+              {
+                lessonId: "les-assign-m24",
+                title: "Capstone Write-Up",
+                description: "Submit your architecture notes.",
+                type: "assignment",
+                durationMinutes: 30,
+                isFreePreview: false,
+                mediaAssetKey: null,
+                order: 1,
+              },
+            ],
+          },
+        ],
+      },
+      enrollment: {
+        ...ACTIVE_ENROLLMENT,
+        lastLessonId: "les-quiz-m24",
+        progressPercent: 0,
+        completedLessonsCount: 0,
+      },
+      lessonProgress: [],
+    });
+
+    vi.spyOn(learningService, "updateLessonProgress").mockResolvedValue({
+      progress: {
+        id: "prog-m24",
+        userId: "learner-1",
+        courseId: "course-1",
+        enrollmentId: "enr-1",
+        lessonId: "les-quiz-m24",
+        isCompleted: false,
+        lastPositionSeconds: 0,
+        totalWatchedSeconds: 0,
+        completedAt: null,
+        updatedAt: new Date().toISOString(),
+      },
+      enrollment: ACTIVE_ENROLLMENT,
+      certificateIssued: null,
+    });
+
+    vi.spyOn(learningService, "getLearnerAssessment").mockResolvedValue({
+      id: "quiz-m24",
+      courseId: "course-1",
+      sectionId: "sec-1",
+      lessonId: "les-quiz-m24",
+      title: "Timed Systems Evaluation",
+      description: "Answer all formats cleanly.",
+      passingScorePercent: 70,
+      maxAttempts: 3,
+      timeLimitMinutes: 10,
+      questions: [
+        {
+          questionId: "q-multi",
+          type: "multiple_select",
+          prompt: "Pick valid HTTP verbs:",
+          options: ["GET", "BOOT", "POST"],
+        },
+        {
+          questionId: "q-short",
+          type: "short_answer",
+          prompt: "Name the TypeScript compiler command:",
+          options: [],
+        },
+      ],
+      attemptsUsed: 1,
+      passed: false,
+      bestScorePercent: 50,
+      attemptHistory: [
+        {
+          attemptNumber: 1,
+          scorePercent: 50,
+          passed: false,
+          durationSeconds: 45,
+          submittedAt: new Date().toISOString(),
+        },
+      ],
+    });
+
+    const submitQuizSpy = vi.spyOn(learningService, "submitAssessmentAttempt").mockResolvedValue({
+      id: "att-m24-2",
+      assessmentId: "quiz-m24",
+      userId: "learner-1",
+      courseId: "course-1",
+      attemptNumber: 2,
+      scorePercent: 100,
+      passed: true,
+      passingScorePercent: 70,
+      durationSeconds: 30,
+      submittedAt: new Date().toISOString(),
+      feedback: [
+        {
+          questionId: "q-multi",
+          type: "multiple_select",
+          selectedOptionIndex: 0,
+          selectedOptionIndices: [0, 2],
+          isCorrect: true,
+          correctOptionIndex: 0,
+          correctOptionIndices: [0, 2],
+        },
+        {
+          questionId: "q-short",
+          type: "short_answer",
+          selectedOptionIndex: -1,
+          shortAnswerText: "tsc",
+          isCorrect: true,
+          correctOptionIndex: 0,
+          acceptedAnswers: ["tsc"],
+        },
+      ],
+      enrollment: { ...ACTIVE_ENROLLMENT, progressPercent: 50 },
+      certificateIssued: null,
+    });
+
+    vi.spyOn(learningService, "getLearnerAssignment").mockResolvedValue({
+      assignment: {
+        id: "assign-m24",
+        courseId: "course-1",
+        sectionId: "sec-1",
+        lessonId: "les-assign-m24",
+        title: "Architecture Spec Brief",
+        instructions: "Describe module boundaries clearly.",
+        dueAt: null,
+        maxPoints: 100,
+        allowFileUpload: true,
+        allowTextSubmission: true,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      mySubmission: null,
+    });
+
+    const submitAssignmentSpy = vi
+      .spyOn(learningService, "submitLearnerAssignment")
+      .mockResolvedValue({
+        id: "sub-m24",
+        courseId: "course-1",
+        assignmentId: "assign-m24",
+        lessonId: "les-assign-m24",
+        userId: "learner-1",
+        enrollmentId: "enr-1",
+        textResponse: "Layered architecture summary",
+        attachmentFilename: null,
+        attachmentMimeType: null,
+        hasAttachment: false,
+        status: "submitted",
+        score: null,
+        maxPoints: 100,
+        feedback: "",
+        submittedAt: new Date().toISOString(),
+        gradedAt: null,
+      });
+
+    const view = renderAt("/learn/typescript-systems");
+    expect(await screen.findByText(/Timed Systems Evaluation/i)).toBeInTheDocument();
+    expect(screen.getByText(/Attempt History \(1\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Pick valid HTTP verbs:/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("checkbox", { name: "GET" }));
+    await user.click(screen.getByRole("checkbox", { name: "POST" }));
+    await user.type(screen.getByLabelText(/Your Answer/i), "tsc");
+    await user.click(screen.getByRole("button", { name: /Submit Quiz Answers/i }));
+
+    expect(submitQuizSpy).toHaveBeenCalledTimes(1);
+    expect(submitQuizSpy.mock.calls[0]?.[2].answers).toEqual([
+      { questionId: "q-multi", selectedOptionIndices: [0, 2] },
+      { questionId: "q-short", shortAnswerText: "tsc" },
+    ]);
+
+    // Switch to Assignment lesson and submit written response
+    await user.click(screen.getByRole("button", { name: /Capstone Write-Up/i }));
+    expect(await screen.findByText(/Architecture Spec Brief/i)).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/Written Submission/i), "Layered architecture summary");
+    await user.click(screen.getByRole("button", { name: /Submit Assignment/i }));
+    expect(submitAssignmentSpy).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
 });

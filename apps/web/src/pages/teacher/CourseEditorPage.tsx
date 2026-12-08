@@ -6,17 +6,20 @@ import type {
   CourseDetailDto,
   CourseLevel,
   LessonType,
+  QuizQuestionType,
   TopicDifficulty,
 } from "@skillsphere/shared-types";
 import {
   createCourseSchema,
   updateCourseCurriculumSchema,
   upsertAssessmentSchema,
+  upsertAssignmentSchema,
 } from "@skillsphere/validation";
 import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  ClipboardList,
   HelpCircle,
   ImagePlus,
   Plus,
@@ -49,6 +52,7 @@ import {
 import {
   createAdminCourse,
   getAdminAssessment,
+  getAdminAssignment,
   getAdminStudioCourseDetail,
   publishAdminCourse,
   updateAdminCourse,
@@ -56,9 +60,15 @@ import {
   uploadAdminLessonMedia,
   uploadAdminThumbnail,
   upsertAdminAssessment,
+  upsertAdminAssignment,
 } from "@/services/adminService";
 import { generateAdminQuizDraft, generateTeacherQuizDraft } from "@/services/aiService";
-import { getTeacherAssessment, upsertTeacherAssessment } from "@/services/learningService";
+import {
+  getTeacherAssessment,
+  getTeacherAssignment,
+  upsertTeacherAssessment,
+  upsertTeacherAssignment,
+} from "@/services/learningService";
 import { COURSE_LEVEL_OPTIONS, resolveMediaSrc } from "@/utils/courseFormat";
 
 type EditorTab = "basic" | "pricing" | "thumbnail" | "curriculum";
@@ -159,6 +169,7 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
   const [quizTitle, setQuizTitle] = useState("Lesson Quiz");
   const [quizPassingScore, setQuizPassingScore] = useState("70");
   const [quizMaxAttempts, setQuizMaxAttempts] = useState("");
+  const [quizTimeLimit, setQuizTimeLimit] = useState("");
   const [aiQuizDifficulty, setAiQuizDifficulty] = useState<TopicDifficulty>("intermediate");
   const [aiQuizCount, setAiQuizCount] = useState("5");
   const [aiGeneratingQuiz, setAiGeneratingQuiz] = useState(false);
@@ -166,19 +177,99 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
   const [quizQuestions, setQuizQuestions] = useState<
     Array<{
       questionId?: string;
+      type: QuizQuestionType;
       prompt: string;
       optionsText: string;
       correctOptionIndex: number;
+      correctOptionIndices: number[];
+      acceptedAnswersText: string;
       explanation: string;
     }>
   >([
     {
+      type: "single_choice",
       prompt: "",
       optionsText: "Option A\nOption B",
       correctOptionIndex: 0,
+      correctOptionIndices: [0],
+      acceptedAnswersText: "",
       explanation: "",
     },
   ]);
+
+  const [assignmentLessonId, setAssignmentLessonId] = useState<string | null>(null);
+  const [assignmentTitle, setAssignmentTitle] = useState("Course Assignment");
+  const [assignmentInstructions, setAssignmentInstructions] = useState("");
+  const [assignmentDueAt, setAssignmentDueAt] = useState("");
+  const [assignmentMaxPoints, setAssignmentMaxPoints] = useState("100");
+  const [assignmentAllowText, setAssignmentAllowText] = useState(true);
+  const [assignmentAllowFile, setAssignmentAllowFile] = useState(true);
+  const [assignmentModalError, setAssignmentModalError] = useState<string | null>(null);
+
+  const openAssignmentModal = async (lessonId: string, lessonTitle: string) => {
+    if (!course) return;
+    setAssignmentModalError(null);
+    setAssignmentLessonId(lessonId);
+    setAssignmentTitle(`${lessonTitle} Brief`);
+    setAssignmentInstructions("");
+    setAssignmentDueAt("");
+    setAssignmentMaxPoints("100");
+    setAssignmentAllowText(true);
+    setAssignmentAllowFile(true);
+    try {
+      const existing = isAdminMode
+        ? await getAdminAssignment(course.id, lessonId)
+        : await getTeacherAssignment(course.id, lessonId);
+      setAssignmentTitle(existing.title);
+      setAssignmentInstructions(existing.instructions);
+      setAssignmentDueAt(existing.dueAt ? existing.dueAt.slice(0, 16) : "");
+      setAssignmentMaxPoints(String(existing.maxPoints));
+      setAssignmentAllowText(existing.allowTextSubmission);
+      setAssignmentAllowFile(existing.allowFileUpload);
+    } catch {
+      // No saved assignment brief yet; keep fresh defaults
+    }
+  };
+
+  const handleSaveAssignment = async () => {
+    if (!course || !assignmentLessonId) return;
+    setError(null);
+    setAssignmentModalError(null);
+    setNotice(null);
+
+    const parsed = upsertAssignmentSchema.safeParse({
+      title: assignmentTitle.trim(),
+      instructions: assignmentInstructions.trim(),
+      dueAt: assignmentDueAt.trim() ? new Date(assignmentDueAt).toISOString() : null,
+      maxPoints: Number(assignmentMaxPoints) || 100,
+      allowTextSubmission: assignmentAllowText,
+      allowFileUpload: assignmentAllowFile,
+    });
+
+    if (!parsed.success) {
+      setAssignmentModalError(
+        parsed.error.issues[0]?.message ?? "Review your assignment settings.",
+      );
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      if (isAdminMode) {
+        await upsertAdminAssignment(course.id, assignmentLessonId, parsed.data);
+      } else {
+        await upsertTeacherAssignment(course.id, assignmentLessonId, parsed.data);
+      }
+      setAssignmentLessonId(null);
+      setNotice("Lesson assignment brief saved.");
+    } catch (err) {
+      setAssignmentModalError(
+        err instanceof ApiClientError ? err.message : "Could not save assignment brief.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   const openQuizModal = async (lessonId: string, lessonTitle: string) => {
     if (!course) return;
@@ -186,11 +277,15 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
     setQuizTitle(`${lessonTitle} Assessment`);
     setQuizPassingScore("70");
     setQuizMaxAttempts("");
+    setQuizTimeLimit("");
     setQuizQuestions([
       {
+        type: "single_choice",
         prompt: "",
         optionsText: "Option A\nOption B",
         correctOptionIndex: 0,
+        correctOptionIndices: [0],
+        acceptedAnswersText: "",
         explanation: "",
       },
     ]);
@@ -201,12 +296,16 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
       setQuizTitle(existing.title);
       setQuizPassingScore(String(existing.passingScorePercent));
       setQuizMaxAttempts(existing.maxAttempts ? String(existing.maxAttempts) : "");
+      setQuizTimeLimit(existing.timeLimitMinutes ? String(existing.timeLimitMinutes) : "");
       setQuizQuestions(
         existing.questions.map((q) => ({
           questionId: q.questionId,
+          type: q.type ?? "single_choice",
           prompt: q.prompt,
           optionsText: q.options.join("\n"),
           correctOptionIndex: q.correctOptionIndex,
+          correctOptionIndices: q.correctOptionIndices ?? [q.correctOptionIndex],
+          acceptedAnswersText: (q.acceptedAnswers ?? []).join("\n"),
           explanation: q.explanation ?? "",
         })),
       );
@@ -226,16 +325,41 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
       description: "",
       passingScorePercent: Number(quizPassingScore),
       maxAttempts: quizMaxAttempts.trim() ? Number(quizMaxAttempts) : null,
-      questions: quizQuestions.map((q) => ({
-        ...(q.questionId ? { questionId: q.questionId } : {}),
-        prompt: q.prompt.trim(),
-        options: q.optionsText
-          .split("\n")
-          .map((line) => line.trim())
-          .filter(Boolean),
-        correctOptionIndex: Number(q.correctOptionIndex),
-        explanation: q.explanation.trim(),
-      })),
+      timeLimitMinutes: quizTimeLimit.trim() ? Number(quizTimeLimit) : null,
+      questions: quizQuestions.map((q) => {
+        const optionList =
+          q.type === "true_false"
+            ? ["True", "False"]
+            : q.type === "short_answer"
+              ? []
+              : q.optionsText
+                  .split("\n")
+                  .map((line) => line.trim())
+                  .filter(Boolean);
+        return {
+          ...(q.questionId ? { questionId: q.questionId } : {}),
+          type: q.type,
+          prompt: q.prompt.trim(),
+          options: optionList,
+          correctOptionIndex: q.type === "short_answer" ? 0 : Number(q.correctOptionIndex),
+          ...(q.type === "multiple_select"
+            ? {
+                correctOptionIndices: q.correctOptionIndices.filter(
+                  (idx) => idx >= 0 && idx < optionList.length,
+                ),
+              }
+            : {}),
+          ...(q.type === "short_answer"
+            ? {
+                acceptedAnswers: q.acceptedAnswersText
+                  .split("\n")
+                  .map((line) => line.trim())
+                  .filter(Boolean),
+              }
+            : {}),
+          explanation: q.explanation.trim(),
+        };
+      }),
     });
 
     if (!parsed.success) {
@@ -280,9 +404,12 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
       setQuizPassingScore(String(draft.passingScorePercent));
       setQuizQuestions(
         draft.questions.map((q) => ({
+          type: "single_choice",
           prompt: q.prompt,
           optionsText: q.options.join("\n"),
           correctOptionIndex: q.correctOptionIndex,
+          correctOptionIndices: [q.correctOptionIndex],
+          acceptedAnswersText: "",
           explanation: q.explanation,
         })),
       );
@@ -1352,6 +1479,19 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                                     Edit Quiz
                                   </Button>
                                 ) : null}
+                                {lesson.type === "assignment" && lesson.lessonId && course ? (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() =>
+                                      void openAssignmentModal(lesson.lessonId!, lesson.title)
+                                    }
+                                  >
+                                    <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Edit Assignment
+                                  </Button>
+                                ) : null}
                               </div>
                               <div className="sm:col-span-1 flex items-center justify-end gap-0.5">
                                 {isEditable ? (
@@ -1647,8 +1787,8 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
             </Button>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-1">
+          <div className="grid gap-3 sm:grid-cols-4">
+            <div className="sm:col-span-2">
               <Input
                 label="Quiz Title"
                 value={quizTitle}
@@ -1664,84 +1804,204 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
               onChange={(e) => setQuizPassingScore(e.target.value)}
             />
             <Input
-              label="Max Attempts (optional)"
+              label="Max Attempts (opt.)"
               type="number"
               min={1}
               value={quizMaxAttempts}
               onChange={(e) => setQuizMaxAttempts(e.target.value)}
             />
+            <div className="sm:col-span-2">
+              <Input
+                label="Time Limit (minutes, optional)"
+                type="number"
+                min={1}
+                max={300}
+                placeholder="No limit"
+                value={quizTimeLimit}
+                onChange={(e) => setQuizTimeLimit(e.target.value)}
+              />
+            </div>
           </div>
 
-          {quizQuestions.map((q, qIdx) => (
-            <div
-              key={`qq-${qIdx}`}
-              className="space-y-2 rounded-xl border border-border-subtle bg-surface-bg p-3"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex-1">
-                  <Input
-                    label={`Question ${qIdx + 1}`}
-                    value={q.prompt}
+          {quizQuestions.map((q, qIdx) => {
+            const parsedOpts =
+              q.type === "true_false"
+                ? ["True", "False"]
+                : q.optionsText
+                    .split("\n")
+                    .map((line) => line.trim())
+                    .filter(Boolean);
+            return (
+              <div
+                key={`qq-${qIdx}`}
+                className="space-y-2.5 rounded-xl border border-border-subtle bg-surface-bg p-3"
+              >
+                <div className="grid gap-2 sm:grid-cols-12 sm:items-end">
+                  <div className="sm:col-span-4">
+                    <Select
+                      label={`Question ${qIdx + 1} Type`}
+                      value={q.type}
+                      onChange={(e) => {
+                        const nextType = e.target.value as QuizQuestionType;
+                        setQuizQuestions((prev) =>
+                          prev.map((item, idx) =>
+                            idx === qIdx
+                              ? {
+                                  ...item,
+                                  type: nextType,
+                                  optionsText:
+                                    nextType === "true_false"
+                                      ? "True\nFalse"
+                                      : item.optionsText || "Option A\nOption B",
+                                  correctOptionIndex: 0,
+                                  correctOptionIndices: [0],
+                                }
+                              : item,
+                          ),
+                        );
+                      }}
+                    >
+                      <option value="single_choice">Single Choice</option>
+                      <option value="multiple_select">Multiple Select</option>
+                      <option value="true_false">True / False</option>
+                      <option value="short_answer">Short Answer</option>
+                    </Select>
+                  </div>
+                  <div className={quizQuestions.length > 1 ? "sm:col-span-7" : "sm:col-span-8"}>
+                    <Input
+                      label={`Question ${qIdx + 1}`}
+                      value={q.prompt}
+                      onChange={(e) =>
+                        setQuizQuestions((prev) =>
+                          prev.map((item, idx) =>
+                            idx === qIdx ? { ...item, prompt: e.target.value } : item,
+                          ),
+                        )
+                      }
+                    />
+                  </div>
+                  {quizQuestions.length > 1 ? (
+                    <div className="sm:col-span-1 flex justify-end">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Remove question ${qIdx + 1}`}
+                        onClick={() =>
+                          setQuizQuestions((prev) => prev.filter((_, idx) => idx !== qIdx))
+                        }
+                      >
+                        <Trash2 className="h-4 w-4 text-red-600" />
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+
+                {q.type === "short_answer" ? (
+                  <Textarea
+                    label="Accepted Answers (one per line, case-insensitive)"
+                    rows={2}
+                    placeholder="TypeScript compiler\ntsc"
+                    value={q.acceptedAnswersText}
                     onChange={(e) =>
                       setQuizQuestions((prev) =>
                         prev.map((item, idx) =>
-                          idx === qIdx ? { ...item, prompt: e.target.value } : item,
+                          idx === qIdx ? { ...item, acceptedAnswersText: e.target.value } : item,
                         ),
                       )
                     }
                   />
-                </div>
-                {quizQuestions.length > 1 ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Remove question ${qIdx + 1}`}
-                    className="mt-6"
-                    onClick={() =>
-                      setQuizQuestions((prev) => prev.filter((_, idx) => idx !== qIdx))
+                ) : q.type === "true_false" ? (
+                  <Select
+                    label="Correct Statement"
+                    value={String(q.correctOptionIndex)}
+                    onChange={(e) =>
+                      setQuizQuestions((prev) =>
+                        prev.map((item, idx) =>
+                          idx === qIdx
+                            ? { ...item, correctOptionIndex: Number(e.target.value) }
+                            : item,
+                        ),
+                      )
                     }
                   >
-                    <Trash2 className="h-4 w-4 text-red-600" />
-                  </Button>
-                ) : null}
-              </div>
-              <Textarea
-                label="Options (one per line, 2-6 lines)"
-                rows={3}
-                value={q.optionsText}
-                onChange={(e) =>
-                  setQuizQuestions((prev) =>
-                    prev.map((item, idx) =>
-                      idx === qIdx ? { ...item, optionsText: e.target.value } : item,
-                    ),
-                  )
-                }
-              />
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Select
-                  label="Correct Option"
-                  value={String(q.correctOptionIndex)}
-                  onChange={(e) =>
-                    setQuizQuestions((prev) =>
-                      prev.map((item, idx) =>
-                        idx === qIdx
-                          ? { ...item, correctOptionIndex: Number(e.target.value) }
-                          : item,
-                      ),
-                    )
-                  }
-                >
-                  {q.optionsText
-                    .split("\n")
-                    .map((line) => line.trim())
-                    .filter(Boolean)
-                    .map((optLabel, oIdx) => (
-                      <option key={oIdx} value={String(oIdx)}>
-                        Option {oIdx + 1}: {optLabel.slice(0, 48)}
-                      </option>
-                    ))}
-                </Select>
+                    <option value="0">True</option>
+                    <option value="1">False</option>
+                  </Select>
+                ) : (
+                  <>
+                    <Textarea
+                      label="Options (one per line, 2-6 lines)"
+                      rows={3}
+                      value={q.optionsText}
+                      onChange={(e) =>
+                        setQuizQuestions((prev) =>
+                          prev.map((item, idx) =>
+                            idx === qIdx ? { ...item, optionsText: e.target.value } : item,
+                          ),
+                        )
+                      }
+                    />
+                    {q.type === "multiple_select" ? (
+                      <div className="space-y-1">
+                        <span className="block text-xs font-semibold text-text-main">
+                          Correct Options (select all that apply)
+                        </span>
+                        <div className="flex flex-wrap gap-2">
+                          {parsedOpts.map((optLabel, oIdx) => {
+                            const checked = q.correctOptionIndices.includes(oIdx);
+                            return (
+                              <label
+                                key={oIdx}
+                                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-card px-2.5 py-1 text-xs"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    setQuizQuestions((prev) =>
+                                      prev.map((item, idx) => {
+                                        if (idx !== qIdx) return item;
+                                        const next = checked
+                                          ? item.correctOptionIndices.filter((i) => i !== oIdx)
+                                          : [...item.correctOptionIndices, oIdx];
+                                        return { ...item, correctOptionIndices: next };
+                                      }),
+                                    )
+                                  }
+                                />
+                                <span>
+                                  Opt {oIdx + 1}: {optLabel.slice(0, 32)}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : (
+                      <Select
+                        label="Correct Option"
+                        value={String(q.correctOptionIndex)}
+                        onChange={(e) =>
+                          setQuizQuestions((prev) =>
+                            prev.map((item, idx) =>
+                              idx === qIdx
+                                ? { ...item, correctOptionIndex: Number(e.target.value) }
+                                : item,
+                            ),
+                          )
+                        }
+                      >
+                        {parsedOpts.map((optLabel, oIdx) => (
+                          <option key={oIdx} value={String(oIdx)}>
+                            Option {oIdx + 1}: {optLabel.slice(0, 48)}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </>
+                )}
+
                 <Input
                   label="Explanation (optional)"
                   value={q.explanation}
@@ -1754,8 +2014,8 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                   }
                 />
               </div>
-            </div>
-          ))}
+            );
+          })}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <Button
@@ -1766,9 +2026,12 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                 setQuizQuestions((prev) => [
                   ...prev,
                   {
+                    type: "single_choice",
                     prompt: "",
                     optionsText: "Option A\nOption B",
                     correctOptionIndex: 0,
+                    correctOptionIndices: [0],
+                    acceptedAnswersText: "",
                     explanation: "",
                   },
                 ])
@@ -1789,6 +2052,86 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                 Save Quiz
               </Button>
             </div>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(assignmentLessonId)}
+        onClose={() => {
+          setAssignmentModalError(null);
+          setAssignmentLessonId(null);
+        }}
+        title="Assignment Brief Builder"
+        description="Configure submission requirements, due date, and maximum points."
+      >
+        <div className="space-y-4">
+          {assignmentModalError ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700"
+            >
+              {assignmentModalError}
+            </div>
+          ) : null}
+          <Input
+            label="Assignment Title"
+            value={assignmentTitle}
+            onChange={(e) => setAssignmentTitle(e.target.value)}
+          />
+          <Textarea
+            label="Instructions & Deliverables"
+            rows={4}
+            placeholder="Describe what learners should build, write, or attach..."
+            value={assignmentInstructions}
+            onChange={(e) => setAssignmentInstructions(e.target.value)}
+          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input
+              label="Max Points"
+              type="number"
+              min={1}
+              max={1000}
+              value={assignmentMaxPoints}
+              onChange={(e) => setAssignmentMaxPoints(e.target.value)}
+            />
+            <Input
+              label="Due Date & Time (optional)"
+              type="datetime-local"
+              value={assignmentDueAt}
+              onChange={(e) => setAssignmentDueAt(e.target.value)}
+            />
+          </div>
+          <div className="flex flex-wrap gap-4 text-xs text-text-main">
+            <label className="inline-flex cursor-pointer items-center gap-2 font-medium">
+              <input
+                type="checkbox"
+                checked={assignmentAllowText}
+                onChange={(e) => setAssignmentAllowText(e.target.checked)}
+              />
+              Allow Written Response
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-2 font-medium">
+              <input
+                type="checkbox"
+                checked={assignmentAllowFile}
+                onChange={(e) => setAssignmentAllowFile(e.target.checked)}
+              />
+              Allow File Upload (PDF / Image)
+            </label>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="ghost" size="sm" onClick={() => setAssignmentLessonId(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={isSaving}
+              onClick={() => void handleSaveAssignment()}
+            >
+              Save Assignment Brief
+            </Button>
           </div>
         </div>
       </Modal>

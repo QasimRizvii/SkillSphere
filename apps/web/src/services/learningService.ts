@@ -1,8 +1,10 @@
 import type {
   AssessmentAttemptApiResponse,
+  AssignmentSubmissionApiResponse,
   CertificateVerifyApiResponse,
   EnrollCourseApiResponse,
   LearnerAssessmentApiResponse,
+  LearnerAssignmentApiResponse,
   LearningPlayerApiResponse,
   LearningPlayerPayload,
   LessonProgressApiResponse,
@@ -10,23 +12,30 @@ import type {
   MyEnrollmentsApiResponse,
   StudentDashboardApiResponse,
   TeacherAssessmentApiResponse,
+  TeacherAssignmentApiResponse,
+  TeacherAssignmentSubmissionsApiResponse,
   TeacherEngagementApiResponse,
 } from "@skillsphere/api-contracts";
 import type {
   AssessmentAttemptResultDto,
   AssessmentDto,
+  AssignmentDto,
+  AssignmentSubmissionDto,
   CertificateDto,
   CertificateVerificationDto,
   EnrollmentDto,
+  LearnerAssignmentViewDto,
   LessonProgressDto,
   StudentLearningDashboardDto,
   TeacherAssessmentDto,
   TeacherCourseEngagementDto,
 } from "@skillsphere/shared-types";
 import type {
+  GradeAssignmentSubmissionInput,
   SubmitAssessmentAttemptInput,
   UpdateLessonProgressInput,
   UpsertAssessmentInput,
+  UpsertAssignmentInput,
 } from "@skillsphere/validation";
 import { apiClient } from "@/services/apiClient";
 
@@ -193,4 +202,126 @@ export async function downloadCertificatePdf(certificateNumber: string): Promise
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(blobUrl);
+}
+
+export async function getTeacherAssignment(
+  courseId: string,
+  lessonId: string,
+): Promise<AssignmentDto> {
+  const response = await apiClient.get<TeacherAssignmentApiResponse>(
+    `/teacher/courses/${courseId}/lessons/${lessonId}/assignment`,
+  );
+  if (!response.data.data?.assignment) {
+    throw new Error("Teacher assignment response was empty");
+  }
+  return response.data.data.assignment;
+}
+
+export async function upsertTeacherAssignment(
+  courseId: string,
+  lessonId: string,
+  input: UpsertAssignmentInput,
+): Promise<AssignmentDto> {
+  const response = await apiClient.put<TeacherAssignmentApiResponse>(
+    `/teacher/courses/${courseId}/lessons/${lessonId}/assignment`,
+    input,
+  );
+  if (!response.data.data?.assignment) {
+    throw new Error("Save assignment response was empty");
+  }
+  return response.data.data.assignment;
+}
+
+export async function getLearnerAssignment(
+  courseId: string,
+  lessonId: string,
+): Promise<LearnerAssignmentViewDto> {
+  const response = await apiClient.get<LearnerAssignmentApiResponse>(
+    `/learning/courses/${courseId}/lessons/${lessonId}/assignment`,
+  );
+  if (!response.data.data?.assignment) {
+    throw new Error("Assignment response was empty");
+  }
+  return response.data.data;
+}
+
+export async function submitLearnerAssignment(
+  courseId: string,
+  lessonId: string,
+  input: { textResponse: string; file?: File | null },
+): Promise<AssignmentSubmissionDto> {
+  const form = new FormData();
+  form.append("textResponse", input.textResponse);
+  if (input.file) {
+    form.append("file", input.file);
+  }
+  const response = await apiClient.post<AssignmentSubmissionApiResponse>(
+    `/learning/courses/${courseId}/lessons/${lessonId}/assignment/submit`,
+    form,
+    {
+      headers: { "Content-Type": "multipart/form-data" },
+    },
+  );
+  if (!response.data.data?.submission) {
+    throw new Error("Assignment submission response was empty");
+  }
+  return response.data.data.submission;
+}
+
+async function triggerProtectedBlobDownload(url: string, fallbackName: string): Promise<void> {
+  const response = await apiClient.get<Blob>(url, { responseType: "blob" });
+  const blobUrl = URL.createObjectURL(response.data);
+  const anchor = document.createElement("a");
+  anchor.href = blobUrl;
+  anchor.download = fallbackName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(blobUrl);
+}
+
+export async function downloadLearnerAssignmentAttachment(
+  courseId: string,
+  lessonId: string,
+  filename: string,
+): Promise<void> {
+  await triggerProtectedBlobDownload(
+    `/learning/courses/${courseId}/lessons/${lessonId}/assignment/submission/attachment`,
+    filename,
+  );
+}
+
+export async function listTeacherAssignmentSubmissions(
+  courseId: string,
+): Promise<AssignmentSubmissionDto[]> {
+  const response = await apiClient.get<TeacherAssignmentSubmissionsApiResponse>(
+    `/teacher/courses/${courseId}/assignments/submissions`,
+  );
+  return response.data.data?.submissions ?? [];
+}
+
+export async function gradeTeacherAssignmentSubmission(
+  courseId: string,
+  submissionId: string,
+  input: GradeAssignmentSubmissionInput,
+): Promise<AssignmentSubmissionDto> {
+  const response = await apiClient.patch<AssignmentSubmissionApiResponse>(
+    `/teacher/courses/${courseId}/assignments/submissions/${submissionId}/grade`,
+    input,
+  );
+  if (!response.data.data?.submission) {
+    throw new Error("Grade assignment response was empty");
+  }
+  return response.data.data.submission;
+}
+
+export async function downloadTeacherSubmissionAttachment(
+  courseId: string,
+  submissionId: string,
+  filename: string,
+): Promise<void> {
+  await triggerProtectedBlobDownload(
+    `/teacher/courses/${courseId}/assignments/submissions/${submissionId}/attachment`,
+    filename,
+  );
 }

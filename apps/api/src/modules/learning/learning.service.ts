@@ -3,12 +3,16 @@ import type {
   AssessmentAttemptFeedbackDto,
   AssessmentAttemptResultDto,
   AssessmentDto,
+  AssignmentDto,
+  AssignmentSubmissionDto,
   CertificateDto,
   CertificateVerificationDto,
   CourseDetailDto,
   EnrollmentDto,
+  LearnerAssignmentViewDto,
   LessonProgressDto,
   ModuleProgressSummaryDto,
+  PendingAssignmentSummaryDto,
   RecentLessonActivityDto,
   RecentQuizResultDto,
   StudentLearningDashboardDto,
@@ -16,15 +20,18 @@ import type {
   TeacherCourseEngagementDto,
 } from "@skillsphere/shared-types";
 import type {
+  GradeAssignmentSubmissionInput,
   SubmitAssessmentAttemptInput,
   UpdateLessonProgressInput,
   UpsertAssessmentInput,
+  UpsertAssignmentInput,
 } from "@skillsphere/validation";
 import { AppError } from "../../utils/appError.js";
 import { buildCertificatePdfBuffer } from "../../utils/certificatePdf.js";
 import {
   type DocumentStorageProvider,
   inferCourseMediaMimeType,
+  validateUploadedAssignmentFile,
 } from "../../utils/documentStorage.js";
 import type { IAuthRepository } from "../auth/auth.repository.js";
 import type { NotificationDispatcher } from "../../utils/notificationDispatcher.js";
@@ -36,6 +43,8 @@ import {
 import {
   type ILearningRepository,
   type StoredEnrollmentRecord,
+  toAssignmentDto,
+  toAssignmentSubmissionDto,
   toCertificateDto,
   toCertificateVerificationDto,
   toEnrollmentDto,
@@ -560,11 +569,50 @@ export class LearningService {
       });
     }
 
+    const activeCourseIdList = [...activeCourseIds];
+    const [courseAssignmentLists, userSubmissions] = await Promise.all([
+      Promise.all(activeCourseIdList.map((cid) => this.learningRepo.listCourseAssignments(cid))),
+      this.learningRepo.listUserAssignmentSubmissionsForCourses(userId, activeCourseIdList),
+    ]);
+    const submissionByAssignmentId = new Map(userSubmissions.map((s) => [s.assignmentId, s]));
+    const pendingAssignments: PendingAssignmentSummaryDto[] = [];
+    for (const assignment of courseAssignmentLists.flat()) {
+      const course = courseMap.get(assignment.courseId);
+      if (!course) continue;
+      const sub = submissionByAssignmentId.get(assignment.id);
+      pendingAssignments.push({
+        assignmentId: assignment.id,
+        lessonId: assignment.lessonId,
+        title: assignment.title,
+        courseId: course.id,
+        courseSlug: course.slug,
+        courseTitle: course.title,
+        dueAt: assignment.dueAt ? assignment.dueAt.toISOString() : null,
+        maxPoints: assignment.maxPoints,
+        score: sub?.score ?? null,
+        status: sub?.status ?? "pending",
+      });
+    }
+    const statusPriority: Record<PendingAssignmentSummaryDto["status"], number> = {
+      needs_revision: 0,
+      pending: 1,
+      submitted: 2,
+      graded: 3,
+    };
+    pendingAssignments.sort((a, b) => {
+      const diff = statusPriority[a.status] - statusPriority[b.status];
+      if (diff !== 0) return diff;
+      if (a.dueAt && b.dueAt) return new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime();
+      if (a.dueAt) return -1;
+      if (b.dueAt) return 1;
+      return a.title.localeCompare(b.title);
+    });
+
     return {
       enrollments,
       recentLessons,
       recentQuizResults,
-      pendingAssignments: [],
+      pendingAssignments: pendingAssignments.slice(0, 12),
       certificates,
     };
   }
@@ -813,18 +861,72 @@ export class LearningService {
       );
     }
 
-    const answerMap = new Map<string, number>();
+    const answerMap = new Map<
+      string,
+      {
+        selectedOptionIndex?: number;
+        selectedOptionIndices?: number[];
+        shortAnswerText?: string;
+      }
+    >();
     for (const ans of input.answers) {
-      answerMap.set(ans.questionId, ans.selectedOptionIndex);
+      answerMap.set(ans.questionId, ans);
     }
 
+    const normalizeText = (value: string) => value.trim().toLowerCase().replace(/\s+/g, " ");
     let correctCount = 0;
     const feedback: AssessmentAttemptFeedbackDto[] = assessment.questions.map((q) => {
-      const selected = answerMap.get(q.questionId) ?? -1;
+      const qType = q.type ?? "single_choice";
+      const ans = answerMap.get(q.questionId);
+      const selected = ans?.selectedOptionIndex ?? -1;
+
+      if (qType === "multiple_select") {
+        const expectedSet = [...new Set(q.correctOptionIndices ?? [q.correctOptionIndex])].sort(
+          (a, b) => a - b,
+        );
+        const givenSet = [...new Set(ans?.selectedOptionIndices ?? [])].sort((a, b) => a - b);
+        const isCorrect =
+          expectedSet.length > 0 &&
+          expectedSet.length === givenSet.length &&
+          expectedSet.every((val, idx) => givenSet[idx] === val);
+        if (isCorrect) correctCount += 1;
+        return {
+          questionId: q.questionId,
+          type: qType,
+          selectedOptionIndex: givenSet[0] ?? -1,
+          selectedOptionIndices: givenSet,
+          isCorrect,
+          correctOptionIndex: expectedSet[0] ?? 0,
+          correctOptionIndices: expectedSet,
+          ...(q.explanation ? { explanation: q.explanation } : {}),
+        };
+      }
+
+      if (qType === "short_answer") {
+        const givenText = (ans?.shortAnswerText ?? "").trim();
+        const accepted = (q.acceptedAnswers ?? []).map((a) => a.trim()).filter(Boolean);
+        const normalizedGiven = normalizeText(givenText);
+        const isCorrect =
+          normalizedGiven.length > 0 &&
+          accepted.some((candidate) => normalizeText(candidate) === normalizedGiven);
+        if (isCorrect) correctCount += 1;
+        return {
+          questionId: q.questionId,
+          type: qType,
+          selectedOptionIndex: -1,
+          shortAnswerText: givenText,
+          isCorrect,
+          correctOptionIndex: 0,
+          acceptedAnswers: accepted,
+          ...(q.explanation ? { explanation: q.explanation } : {}),
+        };
+      }
+
       const isCorrect = selected === q.correctOptionIndex;
       if (isCorrect) correctCount += 1;
       return {
         questionId: q.questionId,
+        type: qType,
         selectedOptionIndex: selected,
         isCorrect,
         correctOptionIndex: q.correctOptionIndex,
@@ -837,14 +939,39 @@ export class LearningService {
     const passed = scorePercent >= assessment.passingScorePercent;
 
     const now = new Date();
+    const startedAt = input.startedAt ? new Date(input.startedAt) : null;
+    const computedDuration =
+      typeof input.durationSeconds === "number"
+        ? input.durationSeconds
+        : startedAt
+          ? Math.max(0, Math.round((now.getTime() - startedAt.getTime()) / 1000))
+          : null;
+    const timedOut =
+      typeof assessment.timeLimitMinutes === "number" &&
+      assessment.timeLimitMinutes > 0 &&
+      typeof computedDuration === "number" &&
+      computedDuration > assessment.timeLimitMinutes * 60 + 15;
+
     const attempt = await this.learningRepo.createAttempt({
       userId,
       courseId: course.id,
       assessmentId: assessment.id,
       attemptNumber: priorAttempts.length + 1,
-      answers: input.answers,
+      answers: input.answers.map((ans) => ({
+        questionId: ans.questionId,
+        ...(typeof ans.selectedOptionIndex === "number"
+          ? { selectedOptionIndex: ans.selectedOptionIndex }
+          : {}),
+        ...(ans.selectedOptionIndices ? { selectedOptionIndices: ans.selectedOptionIndices } : {}),
+        ...(typeof ans.shortAnswerText === "string"
+          ? { shortAnswerText: ans.shortAnswerText }
+          : {}),
+      })),
       scorePercent,
       passed,
+      startedAt,
+      durationSeconds: computedDuration,
+      timedOut,
       submittedAt: now,
     });
 
@@ -884,9 +1011,11 @@ export class LearningService {
       scorePercent: attempt.scorePercent,
       passed: attempt.passed,
       passingScorePercent: assessment.passingScorePercent,
+      durationSeconds: attempt.durationSeconds,
+      timedOut: attempt.timedOut,
       submittedAt: attempt.submittedAt.toISOString(),
       feedback,
-      enrollment: toEnrollmentDto(summary.enrollment),
+      enrollment: await this.decorateEnrollmentDto(summary.enrollment, course),
       certificateIssued: summary.certificateIssued,
     };
   }
@@ -989,6 +1118,331 @@ export class LearningService {
     return {
       filename: `SkillSphere-Certificate-${cert.certificateNumber}.pdf`,
       buffer,
+    };
+  }
+
+  public async upsertTeacherAssignment(
+    teacherId: string,
+    courseId: string,
+    lessonId: string,
+    input: UpsertAssignmentInput,
+  ): Promise<AssignmentDto> {
+    const course = await this.requireOwnedTeacherCourse(teacherId, courseId);
+    const target = flattenCourseLessons(course).find((item) => item.lesson.lessonId === lessonId);
+    if (!target) {
+      throw new AppError("Lesson not found in course", 404, "LESSON_NOT_FOUND");
+    }
+    if (target.lesson.type !== "assignment") {
+      throw new AppError(
+        "Assignments can only be configured for assignment-type lessons",
+        400,
+        "INVALID_LESSON_TYPE",
+      );
+    }
+
+    const saved = await this.learningRepo.upsertAssignment({
+      courseId: course.id,
+      sectionId: target.sectionId,
+      lessonId,
+      data: input,
+    });
+    return toAssignmentDto(saved);
+  }
+
+  public async getTeacherAssignment(
+    teacherId: string,
+    courseId: string,
+    lessonId: string,
+  ): Promise<AssignmentDto> {
+    const course = await this.requireOwnedTeacherCourse(teacherId, courseId);
+    const assignment = await this.learningRepo.findAssignmentByLessonId(course.id, lessonId);
+    if (!assignment) {
+      throw new AppError("Assignment not found for this lesson", 404, "ASSIGNMENT_NOT_FOUND");
+    }
+    return toAssignmentDto(assignment);
+  }
+
+  public async getLearnerAssignment(
+    userId: string,
+    courseId: string,
+    lessonId: string,
+  ): Promise<LearnerAssignmentViewDto> {
+    const course = await this.courseRepo.findCourseBySlugOrId(courseId);
+    if (!course) {
+      throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
+    }
+    await this.requireEnrolledLearner(userId, course.id);
+    const assignment = await this.learningRepo.findAssignmentByLessonId(course.id, lessonId);
+    if (!assignment) {
+      throw new AppError("Assignment not found for this lesson", 404, "ASSIGNMENT_NOT_FOUND");
+    }
+    const mySubmission = await this.learningRepo.findUserAssignmentSubmission(
+      userId,
+      assignment.id,
+    );
+    return {
+      assignment: toAssignmentDto(assignment),
+      mySubmission: mySubmission
+        ? toAssignmentSubmissionDto(mySubmission, {
+            assignmentTitle: assignment.title,
+            maxPoints: assignment.maxPoints,
+          })
+        : null,
+    };
+  }
+
+  public async submitLearnerAssignment(
+    userId: string,
+    courseId: string,
+    lessonId: string,
+    input: {
+      textResponse: string;
+      file?: { originalname: string; mimetype: string; size: number; buffer: Buffer };
+    },
+  ): Promise<AssignmentSubmissionDto> {
+    const course = await this.courseRepo.findCourseBySlugOrId(courseId);
+    if (!course) {
+      throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
+    }
+    const enrollment = await this.requireEnrolledLearner(userId, course.id);
+    const assignment = await this.learningRepo.findAssignmentByLessonId(course.id, lessonId);
+    if (!assignment) {
+      throw new AppError("Assignment not found for this lesson", 404, "ASSIGNMENT_NOT_FOUND");
+    }
+
+    const existing = await this.learningRepo.findUserAssignmentSubmission(userId, assignment.id);
+    if (existing && existing.status === "graded") {
+      throw new AppError(
+        "This assignment has already been graded and locked.",
+        400,
+        "ASSIGNMENT_ALREADY_GRADED",
+      );
+    }
+
+    const trimmedText = assignment.allowTextSubmission ? input.textResponse.trim() : "";
+    let attachmentStorageKey = existing?.attachmentStorageKey ?? null;
+    let attachmentFilename = existing?.attachmentFilename ?? null;
+    let attachmentMimeType = existing?.attachmentMimeType ?? null;
+
+    if (input.file) {
+      if (!assignment.allowFileUpload) {
+        throw new AppError(
+          "File uploads are disabled for this assignment",
+          400,
+          "FILE_UPLOAD_DISABLED",
+        );
+      }
+      const validated = validateUploadedAssignmentFile(input.file);
+      const nextKey = await this.mediaStorage.saveDocument({
+        buffer: input.file.buffer,
+        extension: validated.extension,
+      });
+      if (attachmentStorageKey) {
+        await this.mediaStorage.deleteDocument(attachmentStorageKey);
+      }
+      attachmentStorageKey = nextKey;
+      attachmentFilename = validated.sanitizedOriginalName;
+      attachmentMimeType = validated.detectedMimeType;
+    }
+
+    if (!trimmedText && !attachmentStorageKey) {
+      throw new AppError(
+        "Provide a written response or upload a valid file before submitting",
+        400,
+        "EMPTY_SUBMISSION",
+      );
+    }
+
+    const saved = await this.learningRepo.upsertAssignmentSubmission({
+      courseId: course.id,
+      assignmentId: assignment.id,
+      lessonId,
+      userId,
+      enrollmentId: enrollment.id,
+      textResponse: trimmedText,
+      attachmentStorageKey,
+      attachmentFilename,
+      attachmentMimeType,
+      submittedAt: new Date(),
+    });
+
+    await this.learningRepo.upsertLessonProgress({
+      userId,
+      courseId: course.id,
+      enrollmentId: enrollment.id,
+      lessonId,
+      markCompleted: false,
+    });
+
+    const student = await this.authRepo.findUserById(userId);
+    await this.notifications?.notifyUsers([
+      {
+        userId: course.teacherId,
+        type: "learning",
+        title: `New assignment submission: ${assignment.title}`,
+        body: `${student?.fullName ?? "A learner"} submitted ${assignment.title} in ${course.title}.`,
+        link: "/teacher?tab=assignments",
+      },
+    ]);
+
+    return toAssignmentSubmissionDto(saved, {
+      assignmentTitle: assignment.title,
+      maxPoints: assignment.maxPoints,
+    });
+  }
+
+  public async getLearnerAssignmentAttachment(
+    userId: string,
+    courseId: string,
+    lessonId: string,
+  ): Promise<{ buffer: Buffer; mimeType: string; filename: string }> {
+    const course = await this.courseRepo.findCourseBySlugOrId(courseId);
+    if (!course) throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
+    await this.requireEnrolledLearner(userId, course.id);
+    const assignment = await this.learningRepo.findAssignmentByLessonId(course.id, lessonId);
+    if (!assignment) {
+      throw new AppError("Assignment not found for this lesson", 404, "ASSIGNMENT_NOT_FOUND");
+    }
+    const submission = await this.learningRepo.findUserAssignmentSubmission(userId, assignment.id);
+    if (!submission || !submission.attachmentStorageKey) {
+      throw new AppError("Assignment attachment not found", 404, "ATTACHMENT_NOT_FOUND");
+    }
+    const buffer = await this.mediaStorage.readDocument(submission.attachmentStorageKey);
+    return {
+      buffer,
+      mimeType:
+        submission.attachmentMimeType ??
+        inferCourseMediaMimeType(submission.attachmentStorageKey) ??
+        "application/octet-stream",
+      filename: submission.attachmentFilename ?? "assignment-attachment",
+    };
+  }
+
+  public async listTeacherAssignmentSubmissions(
+    teacherId: string,
+    courseId: string,
+  ): Promise<AssignmentSubmissionDto[]> {
+    const course = await this.requireOwnedTeacherCourse(teacherId, courseId);
+    const [assignments, submissions] = await Promise.all([
+      this.learningRepo.listCourseAssignments(course.id),
+      this.learningRepo.listCourseAssignmentSubmissions(course.id),
+    ]);
+    const assignmentMap = new Map(assignments.map((a) => [a.id, a]));
+    const userIds = [...new Set(submissions.map((s) => s.userId))];
+    const userPairs = await Promise.all(
+      userIds.map(async (uid) => [uid, await this.authRepo.findUserById(uid)] as const),
+    );
+    const userMap = new Map(userPairs);
+
+    return submissions.map((s) => {
+      const assignment = assignmentMap.get(s.assignmentId);
+      const student = userMap.get(s.userId);
+      return toAssignmentSubmissionDto(s, {
+        ...(student?.fullName ? { studentName: student.fullName } : {}),
+        ...(student?.email ? { studentEmail: student.email } : {}),
+        ...(assignment?.title ? { assignmentTitle: assignment.title } : {}),
+        ...(typeof assignment?.maxPoints === "number" ? { maxPoints: assignment.maxPoints } : {}),
+      });
+    });
+  }
+
+  public async gradeTeacherAssignmentSubmission(
+    teacherId: string,
+    courseId: string,
+    submissionId: string,
+    input: GradeAssignmentSubmissionInput,
+  ): Promise<AssignmentSubmissionDto> {
+    const course = await this.requireOwnedTeacherCourse(teacherId, courseId);
+    const submission = await this.learningRepo.findAssignmentSubmissionById(submissionId);
+    if (!submission || submission.courseId !== course.id) {
+      throw new AppError("Assignment submission not found", 404, "SUBMISSION_NOT_FOUND");
+    }
+
+    const assignment = await this.learningRepo.findAssignmentById(submission.assignmentId);
+    if (!assignment) {
+      throw new AppError("Assignment not found", 404, "ASSIGNMENT_NOT_FOUND");
+    }
+
+    if (typeof input.score === "number" && input.score > assignment.maxPoints) {
+      throw new AppError(
+        `Score cannot exceed max points (${assignment.maxPoints})`,
+        400,
+        "INVALID_SCORE",
+      );
+    }
+
+    const updated = await this.learningRepo.gradeAssignmentSubmission({
+      submissionId: submission.id,
+      status: input.status,
+      score: input.status === "graded" ? (input.score ?? null) : null,
+      feedback: input.feedback ?? "",
+      gradedBy: teacherId,
+      gradedAt: new Date(),
+    });
+    if (!updated) {
+      throw new AppError("Assignment submission not found", 404, "SUBMISSION_NOT_FOUND");
+    }
+
+    const enrollment = await this.learningRepo.findEnrollment(submission.userId, course.id);
+    if (enrollment) {
+      await this.learningRepo.upsertLessonProgress({
+        userId: submission.userId,
+        courseId: course.id,
+        enrollmentId: enrollment.id,
+        lessonId: submission.lessonId,
+        markCompleted: input.status === "graded",
+      });
+      await this.recalculateAndMaybeIssueCertificate(
+        submission.userId,
+        course,
+        enrollment,
+        submission.lessonId,
+      );
+    }
+
+    await this.notifications?.notifyUsers([
+      {
+        userId: submission.userId,
+        type: "learning",
+        title:
+          input.status === "graded"
+            ? `Assignment graded: ${assignment.title}`
+            : `Revision requested: ${assignment.title}`,
+        body:
+          input.status === "graded"
+            ? `Your submission received ${updated.score ?? 0}/${assignment.maxPoints} points.`
+            : "Your instructor requested revisions on your submission. Review feedback and resubmit.",
+        link: `/learn/${course.slug}?lesson=${submission.lessonId}`,
+      },
+    ]);
+
+    const student = await this.authRepo.findUserById(submission.userId);
+    return toAssignmentSubmissionDto(updated, {
+      ...(student?.fullName ? { studentName: student.fullName } : {}),
+      ...(student?.email ? { studentEmail: student.email } : {}),
+      assignmentTitle: assignment.title,
+      maxPoints: assignment.maxPoints,
+    });
+  }
+
+  public async getTeacherAssignmentSubmissionAttachment(
+    teacherId: string,
+    courseId: string,
+    submissionId: string,
+  ): Promise<{ buffer: Buffer; mimeType: string; filename: string }> {
+    const course = await this.requireOwnedTeacherCourse(teacherId, courseId);
+    const submission = await this.learningRepo.findAssignmentSubmissionById(submissionId);
+    if (!submission || submission.courseId !== course.id || !submission.attachmentStorageKey) {
+      throw new AppError("Submission attachment not found", 404, "ATTACHMENT_NOT_FOUND");
+    }
+    const buffer = await this.mediaStorage.readDocument(submission.attachmentStorageKey);
+    return {
+      buffer,
+      mimeType:
+        submission.attachmentMimeType ??
+        inferCourseMediaMimeType(submission.attachmentStorageKey) ??
+        "application/octet-stream",
+      filename: submission.attachmentFilename ?? "submission-attachment",
     };
   }
 }

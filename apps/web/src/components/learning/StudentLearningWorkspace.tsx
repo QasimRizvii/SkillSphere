@@ -833,10 +833,40 @@ export function StudentLearningWorkspace() {
                     className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface-bg p-3 text-xs"
                   >
                     <div className="min-w-0 flex-1 space-y-1">
-                      <p className="truncate font-bold text-text-main">{item.title}</p>
-                      <p className="truncate text-text-secondary">{item.courseTitle}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate font-bold text-text-main">{item.title}</p>
+                        <Badge
+                          tone={
+                            item.status === "graded"
+                              ? "teal"
+                              : item.status === "needs_revision"
+                                ? "amber"
+                                : item.status === "submitted"
+                                  ? "blue"
+                                  : "neutral"
+                          }
+                        >
+                          {item.status === "graded"
+                            ? `Graded${typeof item.score === "number" && item.maxPoints ? ` (${item.score}/${item.maxPoints})` : ""}`
+                            : item.status === "needs_revision"
+                              ? "Needs Revision"
+                              : item.status === "submitted"
+                                ? "Submitted"
+                                : "Pending"}
+                        </Badge>
+                      </div>
+                      <p className="truncate text-text-secondary">
+                        {item.courseTitle}
+                        {item.dueAt
+                          ? ` • Due ${formatDateOnly(item.dueAt, { timeZone: user.timezone, language: user.preferredLanguage })}`
+                          : ""}
+                      </p>
                     </div>
-                    <LinkButton to={`/learn/${item.courseSlug}`} variant="outline" size="sm">
+                    <LinkButton
+                      to={`/learn/${item.courseSlug}${item.lessonId ? `?lesson=${encodeURIComponent(item.lessonId)}` : ""}`}
+                      variant="outline"
+                      size="sm"
+                    >
                       Open
                     </LinkButton>
                   </div>

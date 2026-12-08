@@ -487,4 +487,295 @@ describe("M5 LMS: Enrollment, Player, Protected Media, Progress, Quizzes & Certi
     expect(dashBystander.body.data.recentLessons).toEqual([]);
     expect(dashBystander.body.data.recentQuizResults).toEqual([]);
   });
+
+  it("M2.4: supports multi-type timed quizzes, attempt history, assignment briefs, magic-byte file submissions, grading, and IDOR checks", async () => {
+    const harness = setupHarness();
+
+    const teacher = await createAccount(harness, {
+      fullName: "Nadia Instructor",
+      email: "nadia.m24@skillsphere.example",
+      isTeacher: true,
+    });
+    const otherTeacher = await createAccount(harness, {
+      fullName: "Other Instructor",
+      email: "other.m24@skillsphere.example",
+      isTeacher: true,
+    });
+    const admin = await createAccount(harness, {
+      fullName: "Admin Reviewer",
+      email: "admin.m24@skillsphere.example",
+      isAdmin: true,
+    });
+    const learner = await createAccount(harness, {
+      fullName: "Zain Student",
+      email: "zain.m24@skillsphere.example",
+    });
+    const bystander = await createAccount(harness, {
+      fullName: "Bystander Student",
+      email: "bystander.m24@skillsphere.example",
+    });
+
+    const catRes = await request(harness.app)
+      .post("/api/v1/admin/categories")
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ name: "Software Architecture M2.4", description: "Typed backend systems" });
+    const programmingCategoryId = catRes.body.data.category.id as string;
+
+    const createCourse = await request(harness.app)
+      .post("/api/v1/teacher/courses")
+      .set("Authorization", `Bearer ${teacher.token}`)
+      .send({
+        title: "M2.4 Assessments & Capstone Projects",
+        subtitle: "Multi-format quizzes and graded deliverables",
+        description: "Demonstrates multi-select, short-answer, and graded file assignments.",
+        categoryId: programmingCategoryId,
+        level: "intermediate",
+        language: "English",
+        pricing: { isFree: true, amount: 0, discountPercent: 0, currency: "INR" },
+        learningOutcomes: ["Master typed APIs"],
+        prerequisites: [],
+        tags: ["m24"],
+      });
+    expect(createCourse.status).toBe(201);
+    const courseId = createCourse.body.data.course.id as string;
+
+    const curRes = await request(harness.app)
+      .put(`/api/v1/teacher/courses/${courseId}/curriculum`)
+      .set("Authorization", `Bearer ${teacher.token}`)
+      .send({
+        sections: [
+          {
+            title: "Module 1: Assessment & Capstone",
+            description: "Graded items",
+            order: 0,
+            lessons: [
+              {
+                title: "Mixed Format Quiz",
+                description: "Quiz with multi-select, true/false, and short-answer.",
+                type: "quiz",
+                durationMinutes: 15,
+                isFreePreview: false,
+                isMandatory: true,
+                order: 0,
+              },
+              {
+                title: "Architecture Spec Assignment",
+                description: "Upload architecture PDF or written summary.",
+                type: "assignment",
+                durationMinutes: 45,
+                isFreePreview: false,
+                isMandatory: true,
+                order: 1,
+              },
+            ],
+          },
+        ],
+      });
+    expect(curRes.status).toBe(200);
+    const quizLessonId = curRes.body.data.course.sections[0].lessons[0].lessonId as string;
+    const assignLessonId = curRes.body.data.course.sections[0].lessons[1].lessonId as string;
+
+    // 1. Configure multi-type timed quiz
+    const saveQuiz = await request(harness.app)
+      .put(`/api/v1/teacher/courses/${courseId}/lessons/${quizLessonId}/assessment`)
+      .set("Authorization", `Bearer ${teacher.token}`)
+      .send({
+        title: "Mixed Format Evaluation",
+        description: "Covers 3 question formats with a 15-minute timer.",
+        passingScorePercent: 67,
+        maxAttempts: 3,
+        timeLimitMinutes: 15,
+        questions: [
+          {
+            type: "multiple_select",
+            prompt: "Select all TypeScript primitive types:",
+            options: ["string", "Controller", "boolean"],
+            correctOptionIndices: [0, 2],
+            explanation: "string and boolean are primitives.",
+          },
+          {
+            type: "true_false",
+            prompt: "TypeScript erases type annotations at runtime.",
+            options: ["True", "False"],
+            correctOptionIndex: 0,
+            explanation: "Types are stripped during compilation.",
+          },
+          {
+            type: "short_answer",
+            prompt: "What CLI command compiles TypeScript?",
+            options: [],
+            acceptedAnswers: ["tsc", "TypeScript compiler"],
+            explanation: "Use tsc.",
+          },
+        ],
+      });
+    expect(saveQuiz.status).toBe(200);
+    expect(saveQuiz.body.data.assessment.timeLimitMinutes).toBe(15);
+
+    // 2. Configure assignment brief
+    const saveAssignment = await request(harness.app)
+      .put(`/api/v1/teacher/courses/${courseId}/lessons/${assignLessonId}/assignment`)
+      .set("Authorization", `Bearer ${teacher.token}`)
+      .send({
+        title: "System Architecture Deliverable",
+        instructions: "Submit a brief written plan and optional PDF system architecture diagram.",
+        maxPoints: 100,
+        dueAt: new Date(Date.now() + 86_400_000).toISOString(),
+        allowTextSubmission: true,
+        allowFileUpload: true,
+      });
+    expect(saveAssignment.status).toBe(200);
+    expect(saveAssignment.body.data.assignment.maxPoints).toBe(100);
+
+    // Publish course & enroll learner
+    const submitRes = await request(harness.app)
+      .post(`/api/v1/teacher/courses/${courseId}/submit`)
+      .set("Authorization", `Bearer ${teacher.token}`)
+      .send({});
+    expect(submitRes.status).toBe(200);
+    const modRes = await request(harness.app)
+      .post(`/api/v1/admin/courses/${courseId}/moderate`)
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({ action: "publish", notes: "Ready" });
+    expect(modRes.status).toBe(200);
+    const enrollRes = await request(harness.app)
+      .post(`/api/v1/courses/${courseId}/enroll`)
+      .set("Authorization", `Bearer ${learner.token}`)
+      .send({});
+    expect(enrollRes.status).toBe(201);
+
+    // 3. Learner takes quiz & sees attemptHistory after submission
+    const quizLoad = await request(harness.app)
+      .get(`/api/v1/learning/courses/${courseId}/lessons/${quizLessonId}/assessment`)
+      .set("Authorization", `Bearer ${learner.token}`);
+    expect(quizLoad.status).toBe(200);
+    const qs = quizLoad.body.data.assessment.questions as Array<{
+      questionId: string;
+      type: string;
+    }>;
+    expect(quizLoad.body.data.assessment.timeLimitMinutes).toBe(15);
+    expect(qs.map((q) => q.type)).toEqual(["multiple_select", "true_false", "short_answer"]);
+
+    // Attempt 1: wrong multi-select, right true/false, case-insensitive short_answer -> 2/3 = 67%
+    const attemptRes = await request(harness.app)
+      .post(`/api/v1/learning/courses/${courseId}/lessons/${quizLessonId}/assessment/attempts`)
+      .set("Authorization", `Bearer ${learner.token}`)
+      .send({
+        durationSeconds: 92,
+        answers: [
+          { questionId: qs[0]!.questionId, selectedOptionIndices: [0, 1] },
+          { questionId: qs[1]!.questionId, selectedOptionIndex: 0 },
+          { questionId: qs[2]!.questionId, shortAnswerText: "  TSC  " },
+        ],
+      });
+    expect(attemptRes.status).toBe(201);
+    expect(attemptRes.body.data.attempt.scorePercent).toBe(67);
+    expect(attemptRes.body.data.attempt.passed).toBe(true);
+    expect(attemptRes.body.data.attempt.durationSeconds).toBe(92);
+
+    // Attempt 2: 100% pass (satisfies default 70% course certificate rule) -> 2 entries in attemptHistory
+    const attempt2Res = await request(harness.app)
+      .post(`/api/v1/learning/courses/${courseId}/lessons/${quizLessonId}/assessment/attempts`)
+      .set("Authorization", `Bearer ${learner.token}`)
+      .send({
+        durationSeconds: 54,
+        answers: [
+          { questionId: qs[0]!.questionId, selectedOptionIndices: [0, 2] },
+          { questionId: qs[1]!.questionId, selectedOptionIndex: 0 },
+          { questionId: qs[2]!.questionId, shortAnswerText: "TypeScript compiler" },
+        ],
+      });
+    expect(attempt2Res.status).toBe(201);
+    expect(attempt2Res.body.data.attempt.scorePercent).toBe(100);
+
+    const quizAfter = await request(harness.app)
+      .get(`/api/v1/learning/courses/${courseId}/lessons/${quizLessonId}/assessment`)
+      .set("Authorization", `Bearer ${learner.token}`);
+    expect(quizAfter.body.data.assessment.attemptHistory).toHaveLength(2);
+    expect(quizAfter.body.data.assessment.attemptHistory[0].attemptNumber).toBe(2);
+    expect(quizAfter.body.data.assessment.attemptHistory[0].durationSeconds).toBe(54);
+    expect(quizAfter.body.data.assessment.attemptHistory[1].durationSeconds).toBe(92);
+
+    // 4. Learner dashboard shows real pending assignment before submission
+    const dashBefore = await request(harness.app)
+      .get("/api/v1/learning/dashboard")
+      .set("Authorization", `Bearer ${learner.token}`);
+    expect(dashBefore.status).toBe(200);
+    expect(dashBefore.body.data.pendingAssignments).toHaveLength(1);
+    expect(dashBefore.body.data.pendingAssignments[0].status).toBe("pending");
+
+    // 5. Reject spoofed non-PDF attachment, then accept valid %PDF- attachment
+    const badFileRes = await request(harness.app)
+      .post(`/api/v1/learning/courses/${courseId}/lessons/${assignLessonId}/assignment/submit`)
+      .set("Authorization", `Bearer ${learner.token}`)
+      .field("textResponse", "Architecture plan")
+      .attach("file", Buffer.from("NOT_A_REAL_PDF_FILE_CONTENT"), {
+        filename: "architecture.pdf",
+        contentType: "application/pdf",
+      });
+    expect(badFileRes.status).toBe(400);
+    expect(badFileRes.body.error.code).toBe("INVALID_FILE_TYPE");
+
+    const pdfBytes = Buffer.from("%PDF-1.4\n%SkillSphere M2.4 QA Architecture\n%%EOF");
+    const submitAssignRes = await request(harness.app)
+      .post(`/api/v1/learning/courses/${courseId}/lessons/${assignLessonId}/assignment/submit`)
+      .set("Authorization", `Bearer ${learner.token}`)
+      .field("textResponse", "Clean modular microservice boundaries with RBAC.")
+      .attach("file", pdfBytes, {
+        filename: "architecture-spec.pdf",
+        contentType: "application/pdf",
+      });
+    expect(submitAssignRes.status).toBe(201);
+    const submissionId = submitAssignRes.body.data.submission.id as string;
+    expect(submitAssignRes.body.data.submission.hasAttachment).toBe(true);
+    expect(submitAssignRes.body.data.submission.status).toBe("submitted");
+
+    // Bystander IDOR check on assignment submission & attachment
+    const bystanderAttach = await request(harness.app)
+      .get(
+        `/api/v1/learning/courses/${courseId}/lessons/${assignLessonId}/assignment/submission/attachment`,
+      )
+      .set("Authorization", `Bearer ${bystander.token}`);
+    expect(bystanderAttach.status).toBe(403);
+
+    const ownAttach = await request(harness.app)
+      .get(
+        `/api/v1/learning/courses/${courseId}/lessons/${assignLessonId}/assignment/submission/attachment`,
+      )
+      .set("Authorization", `Bearer ${learner.token}`);
+    expect(ownAttach.status).toBe(200);
+
+    // Non-owner teacher IDOR check
+    const idorSubmissions = await request(harness.app)
+      .get(`/api/v1/teacher/courses/${courseId}/assignments/submissions`)
+      .set("Authorization", `Bearer ${otherTeacher.token}`);
+    expect(idorSubmissions.status).toBe(403);
+
+    // 6. Owner teacher lists submissions, grades, and awards certificate upon completion
+    const listSubs = await request(harness.app)
+      .get(`/api/v1/teacher/courses/${courseId}/assignments/submissions`)
+      .set("Authorization", `Bearer ${teacher.token}`);
+    expect(listSubs.status).toBe(200);
+    expect(listSubs.body.data.submissions).toHaveLength(1);
+    expect(listSubs.body.data.submissions[0].studentName).toBe("Zain Student");
+
+    const gradeRes = await request(harness.app)
+      .patch(`/api/v1/teacher/courses/${courseId}/assignments/submissions/${submissionId}/grade`)
+      .set("Authorization", `Bearer ${teacher.token}`)
+      .send({
+        status: "graded",
+        score: 94,
+        feedback: "Clear API contracts and strong isolation boundaries.",
+      });
+    expect(gradeRes.status).toBe(200);
+    expect(gradeRes.body.data.submission.status).toBe("graded");
+    expect(gradeRes.body.data.submission.score).toBe(94);
+
+    // Course should now be 100% completed with certificate issued
+    const myCerts = await request(harness.app)
+      .get("/api/v1/certificates/me")
+      .set("Authorization", `Bearer ${learner.token}`);
+    expect(myCerts.status).toBe(200);
+    expect(myCerts.body.data.certificates).toHaveLength(1);
+  });
 });

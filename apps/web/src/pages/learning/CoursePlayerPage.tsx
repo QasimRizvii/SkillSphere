@@ -10,6 +10,7 @@ import type {
   CourseLessonDto,
   DiscussionThreadDto,
   EnrollmentDto,
+  LearnerAssignmentViewDto,
   LessonProgressDto,
 } from "@skillsphere/shared-types";
 import {
@@ -57,10 +58,13 @@ import {
 } from "@/services/communityService";
 import {
   downloadCertificatePdf,
+  downloadLearnerAssignmentAttachment,
   fetchLessonMediaBlob,
   getCoursePlayer,
   getLearnerAssessment,
+  getLearnerAssignment,
   submitAssessmentAttempt,
+  submitLearnerAssignment,
   updateLessonProgress,
 } from "@/services/learningService";
 
@@ -91,7 +95,17 @@ export function CoursePlayerPage() {
   const [assessment, setAssessment] = useState<AssessmentDto | null>(null);
   const [quizLoading, setQuizLoading] = useState(false);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
+  const [selectedMultiAnswers, setSelectedMultiAnswers] = useState<Record<string, number[]>>({});
+  const [shortAnswers, setShortAnswers] = useState<Record<string, string>>({});
+  const [quizStartedAt, setQuizStartedAt] = useState<string | null>(null);
+  const [quizRemainingSeconds, setQuizRemainingSeconds] = useState<number | null>(null);
   const [attemptResult, setAttemptResult] = useState<AssessmentAttemptResultDto | null>(null);
+
+  const [assignmentView, setAssignmentView] = useState<LearnerAssignmentViewDto | null>(null);
+  const [assignmentLoading, setAssignmentLoading] = useState(false);
+  const [assignmentText, setAssignmentText] = useState("");
+  const [assignmentFile, setAssignmentFile] = useState<File | null>(null);
+  const [assignmentDownloading, setAssignmentDownloading] = useState(false);
 
   const [celebrationCert, setCelebrationCert] = useState<CertificateDto | null>(null);
   const [lessonMediaUrl, setLessonMediaUrl] = useState<string | null>(null);
@@ -221,6 +235,10 @@ export function CoursePlayerPage() {
       setAssessment(null);
       setAttemptResult(null);
       setSelectedAnswers({});
+      setSelectedMultiAnswers({});
+      setShortAnswers({});
+      setQuizStartedAt(null);
+      setQuizRemainingSeconds(null);
       return;
     }
 
@@ -228,15 +246,65 @@ export function CoursePlayerPage() {
     setQuizLoading(true);
     setAttemptResult(null);
     setSelectedAnswers({});
+    setSelectedMultiAnswers({});
+    setShortAnswers({});
+    setQuizStartedAt(new Date().toISOString());
+    setQuizRemainingSeconds(null);
     getLearnerAssessment(course.id, activeLesson.lessonId)
       .then((data) => {
-        if (active) setAssessment(data);
+        if (!active) return;
+        setAssessment(data);
+        if (typeof data.timeLimitMinutes === "number" && data.timeLimitMinutes > 0) {
+          setQuizRemainingSeconds(data.timeLimitMinutes * 60);
+        }
       })
       .catch(() => {
         if (active) setAssessment(null);
       })
       .finally(() => {
         if (active) setQuizLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeLesson, course]);
+
+  useEffect(() => {
+    if (quizRemainingSeconds === null || quizRemainingSeconds <= 0 || attemptResult) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setQuizRemainingSeconds((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [quizRemainingSeconds, attemptResult]);
+
+  useEffect(() => {
+    if (!course || !activeLesson || activeLesson.type !== "assignment") {
+      setAssignmentView(null);
+      setAssignmentText("");
+      setAssignmentFile(null);
+      return;
+    }
+
+    let active = true;
+    setAssignmentLoading(true);
+    setAssignmentFile(null);
+    getLearnerAssignment(course.id, activeLesson.lessonId)
+      .then((data) => {
+        if (!active) return;
+        setAssignmentView(data);
+        setAssignmentText(data.mySubmission?.textResponse ?? "");
+      })
+      .catch(() => {
+        if (active) {
+          setAssignmentView(null);
+          setAssignmentText("");
+        }
+      })
+      .finally(() => {
+        if (active) setAssignmentLoading(false);
       });
 
     return () => {
@@ -593,21 +661,58 @@ export function CoursePlayerPage() {
     setActionError(null);
     setNotice(null);
 
-    const answers = assessment.questions.map((q) => ({
-      questionId: q.questionId,
-      selectedOptionIndex: selectedAnswers[q.questionId] ?? -1,
-    }));
+    const answers = assessment.questions.map((q) => {
+      const qType = q.type ?? "single_choice";
+      if (qType === "multiple_select") {
+        return {
+          questionId: q.questionId,
+          selectedOptionIndices: selectedMultiAnswers[q.questionId] ?? [],
+        };
+      }
+      if (qType === "short_answer") {
+        return {
+          questionId: q.questionId,
+          shortAnswerText: (shortAnswers[q.questionId] ?? "").trim(),
+        };
+      }
+      return {
+        questionId: q.questionId,
+        selectedOptionIndex: selectedAnswers[q.questionId] ?? -1,
+      };
+    });
 
-    if (answers.some((a) => a.selectedOptionIndex < 0)) {
+    const hasMissingAnswer = assessment.questions.some((q, idx) => {
+      const qType = q.type ?? "single_choice";
+      const ans = answers[idx]!;
+      if (qType === "multiple_select") {
+        return !ans.selectedOptionIndices || ans.selectedOptionIndices.length === 0;
+      }
+      if (qType === "short_answer") {
+        return !ans.shortAnswerText;
+      }
+      return typeof ans.selectedOptionIndex !== "number" || ans.selectedOptionIndex < 0;
+    });
+
+    if (hasMissingAnswer) {
       setActionError("Answer every quiz question before submitting.");
       return;
     }
 
     setIsBusy(true);
     try {
-      const result = await submitAssessmentAttempt(course.id, activeLesson.lessonId, { answers });
+      const durationSeconds = quizStartedAt
+        ? Math.max(0, Math.round((Date.now() - new Date(quizStartedAt).getTime()) / 1000))
+        : undefined;
+      const result = await submitAssessmentAttempt(course.id, activeLesson.lessonId, {
+        answers,
+        ...(quizStartedAt ? { startedAt: quizStartedAt } : {}),
+        ...(typeof durationSeconds === "number" ? { durationSeconds } : {}),
+      });
       setAttemptResult(result);
       setEnrollment(result.enrollment);
+      getLearnerAssessment(course.id, activeLesson.lessonId)
+        .then(setAssessment)
+        .catch(() => {});
 
       if (result.passed) {
         setProgressMap((prev) => ({
@@ -636,6 +741,55 @@ export function CoursePlayerPage() {
       );
     } finally {
       setIsBusy(false);
+    }
+  };
+
+  const handleSubmitAssignment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!course || !activeLesson || !assignmentView) return;
+    setActionError(null);
+    setNotice(null);
+
+    const trimmedText = assignmentText.trim();
+    if (!trimmedText && !assignmentFile && !assignmentView.mySubmission?.hasAttachment) {
+      setActionError(
+        "Provide a written response or attach a valid PDF/image file before submitting.",
+      );
+      return;
+    }
+
+    setIsBusy(true);
+    try {
+      const submission = await submitLearnerAssignment(course.id, activeLesson.lessonId, {
+        textResponse: trimmedText,
+        file: assignmentFile,
+      });
+      setAssignmentView((prev) => (prev ? { ...prev, mySubmission: submission } : prev));
+      setAssignmentFile(null);
+      setNotice("Assignment submitted for instructor review.");
+    } catch (err) {
+      setActionError(err instanceof ApiClientError ? err.message : "Could not submit assignment.");
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleDownloadOwnAssignmentFile = async () => {
+    if (!course || !activeLesson || !assignmentView?.mySubmission?.attachmentFilename) return;
+    setActionError(null);
+    setAssignmentDownloading(true);
+    try {
+      await downloadLearnerAssignmentAttachment(
+        course.id,
+        activeLesson.lessonId,
+        assignmentView.mySubmission.attachmentFilename,
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof ApiClientError ? err.message : "Could not download attachment.",
+      );
+    } finally {
+      setAssignmentDownloading(false);
     }
   };
 
@@ -1036,14 +1190,42 @@ export function CoursePlayerPage() {
                       ) : (
                         <>
                           <div className="rounded-xl border border-border-subtle bg-surface-bg p-4 text-xs text-text-secondary">
-                            <p className="text-sm font-bold text-text-main">{assessment.title}</p>
-                            {assessment.description ? (
-                              <p className="mt-1">{assessment.description}</p>
-                            ) : null}
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <p className="text-sm font-bold text-text-main">
+                                  {assessment.title}
+                                </p>
+                                {assessment.description ? (
+                                  <p className="mt-1">{assessment.description}</p>
+                                ) : null}
+                              </div>
+                              {typeof assessment.timeLimitMinutes === "number" &&
+                              assessment.timeLimitMinutes > 0 ? (
+                                <Badge
+                                  tone={
+                                    quizRemainingSeconds === 0
+                                      ? "amber"
+                                      : quizRemainingSeconds !== null && quizRemainingSeconds <= 60
+                                        ? "amber"
+                                        : "blue"
+                                  }
+                                >
+                                  <Clock className="h-3 w-3" aria-hidden="true" />
+                                  {quizRemainingSeconds === null
+                                    ? `${assessment.timeLimitMinutes}m limit`
+                                    : quizRemainingSeconds === 0
+                                      ? "Time limit reached"
+                                      : `${Math.floor(quizRemainingSeconds / 60)}:${String(quizRemainingSeconds % 60).padStart(2, "0")} left`}
+                                </Badge>
+                              ) : null}
+                            </div>
                             <p className="mt-2">
                               Passing score: <strong>{assessment.passingScorePercent}%</strong> •
                               Attempts used: <strong>{assessment.attemptsUsed}</strong>
                               {assessment.maxAttempts ? ` / ${assessment.maxAttempts}` : ""}
+                              {typeof assessment.bestScorePercent === "number"
+                                ? ` • Best score: ${assessment.bestScorePercent}%`
+                                : ""}
                             </p>
                           </div>
 
@@ -1059,15 +1241,18 @@ export function CoursePlayerPage() {
                               <p className="font-bold">
                                 Score: {attemptResult.scorePercent}% —{" "}
                                 {attemptResult.passed ? "Passed!" : "Not Passed Yet"}
+                                {attemptResult.timedOut ? " (Time Limit Exceeded)" : ""}
                               </p>
                             </div>
                           ) : null}
 
                           <div className="space-y-4">
                             {assessment.questions.map((question, qIndex) => {
+                              const qType = question.type ?? "single_choice";
                               const feedback = attemptResult?.feedback.find(
                                 (f) => f.questionId === question.questionId,
                               );
+                              const multiSelected = selectedMultiAnswers[question.questionId] ?? [];
                               return (
                                 <fieldset
                                   key={question.questionId}
@@ -1075,28 +1260,80 @@ export function CoursePlayerPage() {
                                 >
                                   <legend className="px-1 text-sm font-semibold text-text-main">
                                     {qIndex + 1}. {question.prompt}
+                                    {qType === "multiple_select" ? (
+                                      <span className="ml-2 text-xs font-normal text-text-secondary">
+                                        (Select all that apply)
+                                      </span>
+                                    ) : null}
                                   </legend>
-                                  <div className="space-y-1.5 pt-1">
-                                    {question.options.map((opt, optIdx) => (
-                                      <label
-                                        key={`${question.questionId}-${optIdx}`}
-                                        className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm hover:bg-surface-bg"
-                                      >
-                                        <input
-                                          type="radio"
-                                          name={question.questionId}
-                                          checked={selectedAnswers[question.questionId] === optIdx}
-                                          onChange={() =>
-                                            setSelectedAnswers((prev) => ({
-                                              ...prev,
-                                              [question.questionId]: optIdx,
-                                            }))
-                                          }
-                                        />
-                                        <span>{opt}</span>
-                                      </label>
-                                    ))}
-                                  </div>
+
+                                  {qType === "short_answer" ? (
+                                    <div className="pt-1">
+                                      <Input
+                                        label="Your Answer"
+                                        placeholder="Type your concise answer..."
+                                        value={shortAnswers[question.questionId] ?? ""}
+                                        onChange={(e) =>
+                                          setShortAnswers((prev) => ({
+                                            ...prev,
+                                            [question.questionId]: e.target.value,
+                                          }))
+                                        }
+                                      />
+                                    </div>
+                                  ) : qType === "multiple_select" ? (
+                                    <div className="space-y-1.5 pt-1">
+                                      {question.options.map((opt, optIdx) => {
+                                        const isChecked = multiSelected.includes(optIdx);
+                                        return (
+                                          <label
+                                            key={`${question.questionId}-${optIdx}`}
+                                            className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm hover:bg-surface-bg"
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              checked={isChecked}
+                                              onChange={() =>
+                                                setSelectedMultiAnswers((prev) => {
+                                                  const current = prev[question.questionId] ?? [];
+                                                  const next = current.includes(optIdx)
+                                                    ? current.filter((i) => i !== optIdx)
+                                                    : [...current, optIdx];
+                                                  return { ...prev, [question.questionId]: next };
+                                                })
+                                              }
+                                            />
+                                            <span>{opt}</span>
+                                          </label>
+                                        );
+                                      })}
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-1.5 pt-1">
+                                      {question.options.map((opt, optIdx) => (
+                                        <label
+                                          key={`${question.questionId}-${optIdx}`}
+                                          className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm hover:bg-surface-bg"
+                                        >
+                                          <input
+                                            type="radio"
+                                            name={question.questionId}
+                                            checked={
+                                              selectedAnswers[question.questionId] === optIdx
+                                            }
+                                            onChange={() =>
+                                              setSelectedAnswers((prev) => ({
+                                                ...prev,
+                                                [question.questionId]: optIdx,
+                                              }))
+                                            }
+                                          />
+                                          <span>{opt}</span>
+                                        </label>
+                                      ))}
+                                    </div>
+                                  )}
+
                                   {feedback ? (
                                     <p
                                       className={`mt-2 text-xs font-medium ${
@@ -1105,7 +1342,11 @@ export function CoursePlayerPage() {
                                     >
                                       {feedback.isCorrect
                                         ? "Correct!"
-                                        : `Incorrect (Correct option #${feedback.correctOptionIndex + 1})`}
+                                        : qType === "short_answer"
+                                          ? `Incorrect${feedback.acceptedAnswers?.length ? ` (Expected: ${feedback.acceptedAnswers[0]})` : ""}`
+                                          : qType === "multiple_select"
+                                            ? `Incorrect (Correct options: ${(feedback.correctOptionIndices ?? []).map((i) => `#${i + 1}`).join(", ")})`
+                                            : `Incorrect (Correct option #${feedback.correctOptionIndex + 1})`}
                                       {feedback.explanation ? ` — ${feedback.explanation}` : ""}
                                     </p>
                                   ) : null}
@@ -1178,6 +1419,37 @@ export function CoursePlayerPage() {
                               {isBusy ? "Grading..." : "Submit Quiz Answers"}
                             </Button>
                           </div>
+
+                          {assessment.attemptHistory && assessment.attemptHistory.length > 0 ? (
+                            <div className="space-y-2 rounded-xl border border-border-subtle bg-surface-bg p-4">
+                              <p className="text-xs font-bold uppercase tracking-wide text-text-secondary">
+                                Attempt History ({assessment.attemptHistory.length})
+                              </p>
+                              <div className="divide-y divide-border-subtle text-xs">
+                                {assessment.attemptHistory.map((item) => (
+                                  <div
+                                    key={item.attemptNumber}
+                                    className="flex flex-wrap items-center justify-between gap-2 py-2"
+                                  >
+                                    <span className="font-semibold text-text-main">
+                                      Attempt #{item.attemptNumber}
+                                    </span>
+                                    <div className="flex items-center gap-2">
+                                      {typeof item.durationSeconds === "number" ? (
+                                        <span className="text-text-secondary">
+                                          {item.durationSeconds}s
+                                        </span>
+                                      ) : null}
+                                      <Badge tone={item.passed ? "teal" : "amber"}>
+                                        {item.scorePercent}% •{" "}
+                                        {item.passed ? "Passed" : "Did Not Pass"}
+                                      </Badge>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ) : null}
                         </>
                       )}
                     </div>
@@ -1224,21 +1496,143 @@ export function CoursePlayerPage() {
                           </LinkButton>
                         </div>
                       ) : activeLesson.type === "assignment" ? (
-                        <div className="flex items-start gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-5 dark:border-indigo-900/50 dark:bg-indigo-950/30">
-                          <ClipboardList
-                            className="mt-0.5 h-5 w-5 shrink-0 text-indigo-600 dark:text-indigo-400"
-                            aria-hidden="true"
-                          />
-                          <div>
-                            <p className="text-sm font-bold text-text-main">
-                              Course Assignment Instructions
-                            </p>
-                            <p className="mt-1 text-xs leading-relaxed text-text-secondary">
-                              Review the assignment brief and downloadable files below. Interactive
-                              assignment uploads and instructor grading unlock cleanly in M2.4.
-                            </p>
+                        assignmentLoading ? (
+                          <p className="text-sm text-text-secondary">Loading assignment brief...</p>
+                        ) : !assignmentView ? (
+                          <div className="flex items-start gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-5 dark:border-indigo-900/50 dark:bg-indigo-950/30">
+                            <ClipboardList
+                              className="mt-0.5 h-5 w-5 shrink-0 text-indigo-600 dark:text-indigo-400"
+                              aria-hidden="true"
+                            />
+                            <div>
+                              <p className="text-sm font-bold text-text-main">
+                                Course Assignment Instructions
+                              </p>
+                              <p className="mt-1 text-xs leading-relaxed text-text-secondary">
+                                Review the lesson overview below. Your instructor has not published
+                                formal submission fields for this lesson yet.
+                              </p>
+                            </div>
                           </div>
-                        </div>
+                        ) : (
+                          <div className="space-y-4 rounded-2xl border border-indigo-200/80 bg-surface-bg p-5 dark:border-indigo-900/60">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="flex items-start gap-3">
+                                <ClipboardList
+                                  className="mt-0.5 h-5 w-5 shrink-0 text-brand-primary"
+                                  aria-hidden="true"
+                                />
+                                <div>
+                                  <p className="text-sm font-bold text-text-main">
+                                    {assignmentView.assignment.title}
+                                  </p>
+                                  <p className="mt-0.5 text-xs text-text-secondary">
+                                    Max points:{" "}
+                                    <strong>{assignmentView.assignment.maxPoints}</strong>
+                                    {assignmentView.assignment.dueAt
+                                      ? ` • Due ${new Date(assignmentView.assignment.dueAt).toLocaleString()}`
+                                      : " • Flexible deadline"}
+                                  </p>
+                                </div>
+                              </div>
+                              <Badge
+                                tone={
+                                  assignmentView.mySubmission?.status === "graded"
+                                    ? "teal"
+                                    : assignmentView.mySubmission?.status === "needs_revision"
+                                      ? "amber"
+                                      : assignmentView.mySubmission?.status === "submitted"
+                                        ? "blue"
+                                        : "neutral"
+                                }
+                              >
+                                {assignmentView.mySubmission?.status === "graded"
+                                  ? `Graded: ${assignmentView.mySubmission.score ?? 0}/${assignmentView.assignment.maxPoints}`
+                                  : assignmentView.mySubmission?.status === "needs_revision"
+                                    ? "Revision Requested"
+                                    : assignmentView.mySubmission?.status === "submitted"
+                                      ? "Submitted for Review"
+                                      : "Not Submitted"}
+                              </Badge>
+                            </div>
+
+                            <div className="rounded-xl border border-border-subtle bg-surface-card p-3.5 text-sm leading-relaxed text-text-main whitespace-pre-line">
+                              {assignmentView.assignment.instructions}
+                            </div>
+
+                            {assignmentView.mySubmission?.feedback ? (
+                              <div className="rounded-xl border border-teal-200 bg-teal-50/70 p-3.5 text-xs text-teal-950 dark:border-teal-900/60 dark:bg-teal-950/30 dark:text-teal-100">
+                                <p className="font-bold">Instructor Feedback</p>
+                                <p className="mt-1 whitespace-pre-line">
+                                  {assignmentView.mySubmission.feedback}
+                                </p>
+                              </div>
+                            ) : null}
+
+                            {assignmentView.mySubmission?.hasAttachment ? (
+                              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-card px-3.5 py-2.5 text-xs">
+                                <span className="font-medium text-text-main">
+                                  Attached file:{" "}
+                                  <strong>{assignmentView.mySubmission.attachmentFilename}</strong>
+                                </span>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={assignmentDownloading}
+                                  onClick={() => void handleDownloadOwnAssignmentFile()}
+                                >
+                                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                                  {assignmentDownloading ? "Downloading..." : "Download Attachment"}
+                                </Button>
+                              </div>
+                            ) : null}
+
+                            {assignmentView.mySubmission?.status !== "graded" ? (
+                              <form
+                                onSubmit={(e) => void handleSubmitAssignment(e)}
+                                className="space-y-3"
+                              >
+                                {assignmentView.assignment.allowTextSubmission ? (
+                                  <Textarea
+                                    label="Written Submission"
+                                    rows={4}
+                                    placeholder="Paste your write-up, architecture summary, or project links..."
+                                    value={assignmentText}
+                                    onChange={(e) => setAssignmentText(e.target.value)}
+                                  />
+                                ) : null}
+
+                                {assignmentView.assignment.allowFileUpload ? (
+                                  <div>
+                                    <label className="mb-1.5 block text-xs font-semibold text-text-main">
+                                      Attach Supporting File (PDF, PNG, JPEG, WEBP • max 10 MB)
+                                    </label>
+                                    <input
+                                      type="file"
+                                      accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp"
+                                      onChange={(e) =>
+                                        setAssignmentFile(e.target.files?.[0] ?? null)
+                                      }
+                                      className="block w-full text-xs text-text-secondary file:mr-3 file:rounded-lg file:border file:border-border-subtle file:bg-surface-card file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-text-main"
+                                    />
+                                  </div>
+                                ) : null}
+
+                                <div className="flex justify-end">
+                                  <Button type="submit" variant="primary" disabled={isBusy}>
+                                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                                    {isBusy
+                                      ? "Submitting..."
+                                      : assignmentView.mySubmission
+                                        ? "Update Submission"
+                                        : "Submit Assignment"}
+                                  </Button>
+                                </div>
+                              </form>
+                            ) : null}
+                          </div>
+                        )
                       ) : activeLesson.mediaAssetKey ? (
                         lessonMediaLoading ? (
                           <div className="flex aspect-video flex-col items-center justify-center rounded-2xl border border-border-subtle bg-slate-900 p-6 text-center text-white">

@@ -525,11 +525,32 @@ export class AiService {
         (input.attemptId ? attempts.find((a) => a.id === input.attemptId) : undefined) ??
         attempts[attempts.length - 1]!;
       const answer = targetAttempt.answers.find((a) => a.questionId === question.questionId);
-      selectedOptionText =
-        answer && question.options[answer.selectedOptionIndex]
-          ? question.options[answer.selectedOptionIndex]!
-          : null;
-      correctOptionText = question.options[question.correctOptionIndex] ?? null;
+      const qType = question.type ?? "single_choice";
+      if (qType === "multiple_select") {
+        selectedOptionText =
+          answer?.selectedOptionIndices && answer.selectedOptionIndices.length > 0
+            ? answer.selectedOptionIndices
+                .map((idx) => question.options[idx])
+                .filter(Boolean)
+                .join(", ") || null
+            : null;
+        correctOptionText =
+          (question.correctOptionIndices ?? [])
+            .map((idx) => question.options[idx])
+            .filter(Boolean)
+            .join(", ") || null;
+      } else if (qType === "short_answer") {
+        selectedOptionText = answer?.shortAnswerText?.trim() || null;
+        correctOptionText = question.acceptedAnswers?.[0] ?? null;
+      } else {
+        selectedOptionText =
+          answer &&
+          typeof answer.selectedOptionIndex === "number" &&
+          question.options[answer.selectedOptionIndex]
+            ? question.options[answer.selectedOptionIndex]!
+            : null;
+        correctOptionText = question.options[question.correctOptionIndex] ?? null;
+      }
       explanation = question.explanation || null;
     }
 

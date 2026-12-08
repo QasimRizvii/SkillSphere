@@ -2,6 +2,9 @@ import crypto from "node:crypto";
 import { COURSE_ENDPOINTS } from "@skillsphere/api-contracts";
 import type {
   AssessmentDto,
+  AssignmentDto,
+  AssignmentSubmissionDto,
+  AssignmentSubmissionStatus,
   CertificateDto,
   CertificateVerificationDto,
   CourseLevel,
@@ -10,13 +13,16 @@ import type {
   LessonProgressDto,
   LessonType,
   ModuleProgressSummaryDto,
+  QuizQuestionType,
   TeacherAssessmentDto,
 } from "@skillsphere/shared-types";
-import type { UpsertAssessmentInput } from "@skillsphere/validation";
+import type { UpsertAssessmentInput, UpsertAssignmentInput } from "@skillsphere/validation";
 import mongoose from "mongoose";
 import {
   AssessmentAttemptModel,
   AssessmentModel,
+  AssignmentModel,
+  AssignmentSubmissionModel,
   CertificateModel,
   CourseModel,
   EnrollmentModel,
@@ -86,6 +92,7 @@ export interface StoredAssessmentRecord {
   description: string;
   passingScorePercent: number;
   maxAttempts: number | null;
+  timeLimitMinutes: number | null;
   questions: StoredAssessmentQuestion[];
   createdAt: Date;
   updatedAt: Date;
@@ -100,7 +107,44 @@ export interface StoredAssessmentAttemptRecord {
   answers: StoredAttemptAnswer[];
   scorePercent: number;
   passed: boolean;
+  startedAt: Date | null;
+  durationSeconds: number | null;
+  timedOut: boolean;
   submittedAt: Date;
+}
+
+export interface StoredAssignmentRecord {
+  id: string;
+  courseId: string;
+  sectionId: string;
+  lessonId: string;
+  title: string;
+  instructions: string;
+  dueAt: Date | null;
+  maxPoints: number;
+  allowFileUpload: boolean;
+  allowTextSubmission: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface StoredAssignmentSubmissionRecord {
+  id: string;
+  courseId: string;
+  assignmentId: string;
+  lessonId: string;
+  userId: string;
+  enrollmentId: string;
+  textResponse: string;
+  attachmentStorageKey: string | null;
+  attachmentFilename: string | null;
+  attachmentMimeType: string | null;
+  status: AssignmentSubmissionStatus;
+  score: number | null;
+  feedback: string;
+  gradedBy: string | null;
+  submittedAt: Date;
+  gradedAt: Date | null;
 }
 
 export interface StoredCertificateRecord {
@@ -240,6 +284,70 @@ function mapMongoProgressDoc(doc: {
   };
 }
 
+function normalizeQuestionType(rawType?: string): QuizQuestionType {
+  if (
+    rawType === "multiple_select" ||
+    rawType === "true_false" ||
+    rawType === "short_answer" ||
+    rawType === "single_choice"
+  ) {
+    return rawType;
+  }
+  return "single_choice";
+}
+
+function normalizeStoredQuestions(
+  questions: Array<{
+    questionId?: string;
+    type?: QuizQuestionType;
+    prompt: string;
+    options?: string[];
+    correctOptionIndex?: number;
+    correctOptionIndices?: number[];
+    acceptedAnswers?: string[];
+    explanation?: string;
+  }>,
+): StoredAssessmentQuestion[] {
+  return questions.map((q) => {
+    const qType = normalizeQuestionType(q.type);
+    const options =
+      qType === "true_false"
+        ? q.options && q.options.length === 2
+          ? [...q.options]
+          : ["True", "False"]
+        : qType === "short_answer"
+          ? []
+          : [...(q.options ?? [])];
+    const correctOptionIndices =
+      qType === "multiple_select"
+        ? [...new Set(q.correctOptionIndices ?? [])].filter(
+            (idx) => idx >= 0 && idx < options.length,
+          )
+        : [];
+    const correctOptionIndex =
+      qType === "multiple_select"
+        ? (correctOptionIndices[0] ?? 0)
+        : qType === "short_answer"
+          ? 0
+          : (q.correctOptionIndex ?? 0);
+    const acceptedAnswers =
+      qType === "short_answer"
+        ? (q.acceptedAnswers ?? []).map((a) => a.trim()).filter(Boolean)
+        : [];
+
+    return {
+      questionId: q.questionId ?? crypto.randomUUID(),
+      type: qType,
+      prompt: q.prompt,
+      options,
+      correctOptionIndex,
+      correctOptionIndices,
+      acceptedAnswers,
+      explanation: q.explanation ?? "",
+    };
+  });
+}
+
 export function toLearnerAssessmentDto(
   record: StoredAssessmentRecord,
   attempts: StoredAssessmentAttemptRecord[],
@@ -256,14 +364,26 @@ export function toLearnerAssessmentDto(
     description: record.description,
     passingScorePercent: record.passingScorePercent,
     maxAttempts: record.maxAttempts,
+    timeLimitMinutes: record.timeLimitMinutes ?? null,
     questions: record.questions.map((q) => ({
       questionId: q.questionId,
+      type: normalizeQuestionType(q.type),
       prompt: q.prompt,
       options: [...q.options],
     })),
     attemptsUsed: attempts.length,
     passed,
     bestScorePercent: bestScore,
+    attemptHistory: [...attempts]
+      .sort((a, b) => b.attemptNumber - a.attemptNumber)
+      .map((a) => ({
+        attemptNumber: a.attemptNumber,
+        scorePercent: a.scorePercent,
+        passed: a.passed,
+        durationSeconds: a.durationSeconds ?? null,
+        timedOut: Boolean(a.timedOut),
+        submittedAt: a.submittedAt.toISOString(),
+      })),
   };
 }
 
@@ -277,15 +397,72 @@ export function toTeacherAssessmentDto(record: StoredAssessmentRecord): TeacherA
     description: record.description,
     passingScorePercent: record.passingScorePercent,
     maxAttempts: record.maxAttempts,
+    timeLimitMinutes: record.timeLimitMinutes ?? null,
     questions: record.questions.map((q) => ({
       questionId: q.questionId,
+      type: normalizeQuestionType(q.type),
       prompt: q.prompt,
       options: [...q.options],
       correctOptionIndex: q.correctOptionIndex,
+      ...(q.correctOptionIndices && q.correctOptionIndices.length > 0
+        ? { correctOptionIndices: [...q.correctOptionIndices] }
+        : {}),
+      ...(q.acceptedAnswers && q.acceptedAnswers.length > 0
+        ? { acceptedAnswers: [...q.acceptedAnswers] }
+        : {}),
       explanation: q.explanation,
     })),
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+export function toAssignmentDto(record: StoredAssignmentRecord): AssignmentDto {
+  return {
+    id: record.id,
+    courseId: record.courseId,
+    sectionId: record.sectionId,
+    lessonId: record.lessonId,
+    title: record.title,
+    instructions: record.instructions,
+    dueAt: record.dueAt ? record.dueAt.toISOString() : null,
+    maxPoints: record.maxPoints,
+    allowFileUpload: record.allowFileUpload,
+    allowTextSubmission: record.allowTextSubmission,
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+export function toAssignmentSubmissionDto(
+  record: StoredAssignmentSubmissionRecord,
+  extra?: {
+    studentName?: string;
+    studentEmail?: string;
+    assignmentTitle?: string;
+    maxPoints?: number;
+  },
+): AssignmentSubmissionDto {
+  return {
+    id: record.id,
+    courseId: record.courseId,
+    assignmentId: record.assignmentId,
+    lessonId: record.lessonId,
+    userId: record.userId,
+    ...(extra?.studentName ? { studentName: extra.studentName } : {}),
+    ...(extra?.studentEmail ? { studentEmail: extra.studentEmail } : {}),
+    ...(extra?.assignmentTitle ? { assignmentTitle: extra.assignmentTitle } : {}),
+    enrollmentId: record.enrollmentId,
+    textResponse: record.textResponse,
+    attachmentFilename: record.attachmentFilename,
+    attachmentMimeType: record.attachmentMimeType,
+    hasAttachment: Boolean(record.attachmentStorageKey),
+    status: record.status,
+    score: record.score,
+    ...(typeof extra?.maxPoints === "number" ? { maxPoints: extra.maxPoints } : {}),
+    feedback: record.feedback,
+    submittedAt: record.submittedAt.toISOString(),
+    gradedAt: record.gradedAt ? record.gradedAt.toISOString() : null,
   };
 }
 
@@ -382,8 +559,55 @@ export interface ILearningRepository {
     answers: StoredAttemptAnswer[];
     scorePercent: number;
     passed: boolean;
+    startedAt?: Date | null;
+    durationSeconds?: number | null;
+    timedOut?: boolean;
     submittedAt: Date;
   }): Promise<StoredAssessmentAttemptRecord>;
+
+  findAssignmentById(id: string): Promise<StoredAssignmentRecord | null>;
+  findAssignmentByLessonId(
+    courseId: string,
+    lessonId: string,
+  ): Promise<StoredAssignmentRecord | null>;
+  listCourseAssignments(courseId: string): Promise<StoredAssignmentRecord[]>;
+  upsertAssignment(input: {
+    courseId: string;
+    sectionId: string;
+    lessonId: string;
+    data: UpsertAssignmentInput;
+  }): Promise<StoredAssignmentRecord>;
+
+  findAssignmentSubmissionById(id: string): Promise<StoredAssignmentSubmissionRecord | null>;
+  findUserAssignmentSubmission(
+    userId: string,
+    assignmentId: string,
+  ): Promise<StoredAssignmentSubmissionRecord | null>;
+  listUserAssignmentSubmissionsForCourses(
+    userId: string,
+    courseIds: string[],
+  ): Promise<StoredAssignmentSubmissionRecord[]>;
+  listCourseAssignmentSubmissions(courseId: string): Promise<StoredAssignmentSubmissionRecord[]>;
+  upsertAssignmentSubmission(input: {
+    courseId: string;
+    assignmentId: string;
+    lessonId: string;
+    userId: string;
+    enrollmentId: string;
+    textResponse: string;
+    attachmentStorageKey: string | null;
+    attachmentFilename: string | null;
+    attachmentMimeType: string | null;
+    submittedAt: Date;
+  }): Promise<StoredAssignmentSubmissionRecord>;
+  gradeAssignmentSubmission(input: {
+    submissionId: string;
+    status: AssignmentSubmissionStatus;
+    score: number | null;
+    feedback: string;
+    gradedBy: string;
+    gradedAt: Date;
+  }): Promise<StoredAssignmentSubmissionRecord | null>;
 
   findCertificateByEnrollmentId(enrollmentId: string): Promise<StoredCertificateRecord | null>;
   findCertificateByNumber(certificateNumber: string): Promise<StoredCertificateRecord | null>;
@@ -408,6 +632,134 @@ export interface ILearningRepository {
     instructorNameSnapshot: string;
     issuedAt: Date;
   }): Promise<StoredCertificateRecord>;
+}
+
+function mapMongoAssessmentDoc(doc: {
+  _id: mongoose.Types.ObjectId;
+  courseId: mongoose.Types.ObjectId;
+  sectionId: string;
+  lessonId: string;
+  title: string;
+  description: string;
+  passingScorePercent: number;
+  maxAttempts: number | null;
+  timeLimitMinutes?: number | null;
+  questions: StoredAssessmentQuestion[];
+  createdAt: Date;
+  updatedAt: Date;
+}): StoredAssessmentRecord {
+  return {
+    id: doc._id.toString(),
+    courseId: doc.courseId.toString(),
+    sectionId: doc.sectionId,
+    lessonId: doc.lessonId,
+    title: doc.title,
+    description: doc.description,
+    passingScorePercent: doc.passingScorePercent,
+    maxAttempts: doc.maxAttempts,
+    timeLimitMinutes: doc.timeLimitMinutes ?? null,
+    questions: normalizeStoredQuestions(doc.questions),
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  };
+}
+
+function mapMongoAttemptDoc(doc: {
+  _id: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId;
+  courseId: mongoose.Types.ObjectId;
+  assessmentId: mongoose.Types.ObjectId;
+  attemptNumber: number;
+  answers: StoredAttemptAnswer[];
+  scorePercent: number;
+  passed: boolean;
+  startedAt?: Date | null;
+  durationSeconds?: number | null;
+  timedOut?: boolean;
+  submittedAt: Date;
+}): StoredAssessmentAttemptRecord {
+  return {
+    id: doc._id.toString(),
+    userId: doc.userId.toString(),
+    courseId: doc.courseId.toString(),
+    assessmentId: doc.assessmentId.toString(),
+    attemptNumber: doc.attemptNumber,
+    answers: doc.answers,
+    scorePercent: doc.scorePercent,
+    passed: doc.passed,
+    startedAt: doc.startedAt ?? null,
+    durationSeconds: doc.durationSeconds ?? null,
+    timedOut: Boolean(doc.timedOut),
+    submittedAt: doc.submittedAt,
+  };
+}
+
+function mapMongoAssignmentDoc(doc: {
+  _id: mongoose.Types.ObjectId;
+  courseId: mongoose.Types.ObjectId;
+  sectionId: string;
+  lessonId: string;
+  title: string;
+  instructions: string;
+  dueAt: Date | null;
+  maxPoints: number;
+  allowFileUpload: boolean;
+  allowTextSubmission: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}): StoredAssignmentRecord {
+  return {
+    id: doc._id.toString(),
+    courseId: doc.courseId.toString(),
+    sectionId: doc.sectionId,
+    lessonId: doc.lessonId,
+    title: doc.title,
+    instructions: doc.instructions,
+    dueAt: doc.dueAt ?? null,
+    maxPoints: doc.maxPoints,
+    allowFileUpload: doc.allowFileUpload,
+    allowTextSubmission: doc.allowTextSubmission,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  };
+}
+
+function mapMongoAssignmentSubmissionDoc(doc: {
+  _id: mongoose.Types.ObjectId;
+  courseId: mongoose.Types.ObjectId;
+  assignmentId: mongoose.Types.ObjectId;
+  lessonId: string;
+  userId: mongoose.Types.ObjectId;
+  enrollmentId: mongoose.Types.ObjectId;
+  textResponse: string;
+  attachmentStorageKey: string | null;
+  attachmentFilename: string | null;
+  attachmentMimeType: string | null;
+  status: AssignmentSubmissionStatus;
+  score: number | null;
+  feedback: string;
+  gradedBy: mongoose.Types.ObjectId | null;
+  submittedAt: Date;
+  gradedAt: Date | null;
+}): StoredAssignmentSubmissionRecord {
+  return {
+    id: doc._id.toString(),
+    courseId: doc.courseId.toString(),
+    assignmentId: doc.assignmentId.toString(),
+    lessonId: doc.lessonId,
+    userId: doc.userId.toString(),
+    enrollmentId: doc.enrollmentId.toString(),
+    textResponse: doc.textResponse,
+    attachmentStorageKey: doc.attachmentStorageKey ?? null,
+    attachmentFilename: doc.attachmentFilename ?? null,
+    attachmentMimeType: doc.attachmentMimeType ?? null,
+    status: doc.status,
+    score: doc.score ?? null,
+    feedback: doc.feedback ?? "",
+    gradedBy: doc.gradedBy ? doc.gradedBy.toString() : null,
+    submittedAt: doc.submittedAt,
+    gradedAt: doc.gradedAt ?? null,
+  };
 }
 
 function isObjectIdString(value: string): boolean {
@@ -674,20 +1026,7 @@ export class MongoLearningRepository implements ILearningRepository {
   public async findAssessmentById(id: string): Promise<StoredAssessmentRecord | null> {
     if (!isObjectIdString(id)) return null;
     const doc = await AssessmentModel.findById(id).lean();
-    if (!doc) return null;
-    return {
-      id: doc._id.toString(),
-      courseId: doc.courseId.toString(),
-      sectionId: doc.sectionId,
-      lessonId: doc.lessonId,
-      title: doc.title,
-      description: doc.description,
-      passingScorePercent: doc.passingScorePercent,
-      maxAttempts: doc.maxAttempts,
-      questions: doc.questions,
-      createdAt: doc.createdAt,
-      updatedAt: doc.updatedAt,
-    };
+    return doc ? mapMongoAssessmentDoc(doc) : null;
   }
 
   public async findAssessmentByLessonId(
@@ -696,38 +1035,13 @@ export class MongoLearningRepository implements ILearningRepository {
   ): Promise<StoredAssessmentRecord | null> {
     if (!isObjectIdString(courseId)) return null;
     const doc = await AssessmentModel.findOne({ courseId, lessonId }).lean();
-    if (!doc) return null;
-    return {
-      id: doc._id.toString(),
-      courseId: doc.courseId.toString(),
-      sectionId: doc.sectionId,
-      lessonId: doc.lessonId,
-      title: doc.title,
-      description: doc.description,
-      passingScorePercent: doc.passingScorePercent,
-      maxAttempts: doc.maxAttempts,
-      questions: doc.questions,
-      createdAt: doc.createdAt,
-      updatedAt: doc.updatedAt,
-    };
+    return doc ? mapMongoAssessmentDoc(doc) : null;
   }
 
   public async listCourseAssessments(courseId: string): Promise<StoredAssessmentRecord[]> {
     if (!isObjectIdString(courseId)) return [];
     const docs = await AssessmentModel.find({ courseId }).lean();
-    return docs.map((doc) => ({
-      id: doc._id.toString(),
-      courseId: doc.courseId.toString(),
-      sectionId: doc.sectionId,
-      lessonId: doc.lessonId,
-      title: doc.title,
-      description: doc.description,
-      passingScorePercent: doc.passingScorePercent,
-      maxAttempts: doc.maxAttempts,
-      questions: doc.questions,
-      createdAt: doc.createdAt,
-      updatedAt: doc.updatedAt,
-    }));
+    return docs.map((doc) => mapMongoAssessmentDoc(doc));
   }
 
   public async upsertAssessment(input: {
@@ -736,13 +1050,7 @@ export class MongoLearningRepository implements ILearningRepository {
     lessonId: string;
     data: UpsertAssessmentInput;
   }): Promise<StoredAssessmentRecord> {
-    const questions: StoredAssessmentQuestion[] = input.data.questions.map((q) => ({
-      questionId: q.questionId ?? crypto.randomUUID(),
-      prompt: q.prompt,
-      options: q.options,
-      correctOptionIndex: q.correctOptionIndex,
-      explanation: q.explanation ?? "",
-    }));
+    const questions = normalizeStoredQuestions(input.data.questions);
 
     const updated = await AssessmentModel.findOneAndUpdate(
       { courseId: input.courseId, lessonId: input.lessonId },
@@ -753,25 +1061,14 @@ export class MongoLearningRepository implements ILearningRepository {
           description: input.data.description ?? "",
           passingScorePercent: input.data.passingScorePercent,
           maxAttempts: input.data.maxAttempts ?? null,
+          timeLimitMinutes: input.data.timeLimitMinutes ?? null,
           questions,
         },
       },
       { upsert: true, new: true },
     ).lean();
 
-    return {
-      id: updated!._id.toString(),
-      courseId: updated!.courseId.toString(),
-      sectionId: updated!.sectionId,
-      lessonId: updated!.lessonId,
-      title: updated!.title,
-      description: updated!.description,
-      passingScorePercent: updated!.passingScorePercent,
-      maxAttempts: updated!.maxAttempts,
-      questions: updated!.questions,
-      createdAt: updated!.createdAt,
-      updatedAt: updated!.updatedAt,
-    };
+    return mapMongoAssessmentDoc(updated!);
   }
 
   public async listUserAttempts(
@@ -782,17 +1079,7 @@ export class MongoLearningRepository implements ILearningRepository {
     const docs = await AssessmentAttemptModel.find({ userId, assessmentId })
       .sort({ attemptNumber: 1 })
       .lean();
-    return docs.map((doc) => ({
-      id: doc._id.toString(),
-      userId: doc.userId.toString(),
-      courseId: doc.courseId.toString(),
-      assessmentId: doc.assessmentId.toString(),
-      attemptNumber: doc.attemptNumber,
-      answers: doc.answers,
-      scorePercent: doc.scorePercent,
-      passed: doc.passed,
-      submittedAt: doc.submittedAt,
-    }));
+    return docs.map((doc) => mapMongoAttemptDoc(doc));
   }
 
   public async listRecentUserProgress(
@@ -816,17 +1103,7 @@ export class MongoLearningRepository implements ILearningRepository {
       .sort({ submittedAt: -1 })
       .limit(limit)
       .lean();
-    return docs.map((doc) => ({
-      id: doc._id.toString(),
-      userId: doc.userId.toString(),
-      courseId: doc.courseId.toString(),
-      assessmentId: doc.assessmentId.toString(),
-      attemptNumber: doc.attemptNumber,
-      answers: doc.answers,
-      scorePercent: doc.scorePercent,
-      passed: doc.passed,
-      submittedAt: doc.submittedAt,
-    }));
+    return docs.map((doc) => mapMongoAttemptDoc(doc));
   }
 
   public async listCourseAttempts(
@@ -840,17 +1117,7 @@ export class MongoLearningRepository implements ILearningRepository {
       filter.userId = userId;
     }
     const docs = await AssessmentAttemptModel.find(filter).lean();
-    return docs.map((doc) => ({
-      id: doc._id.toString(),
-      userId: doc.userId.toString(),
-      courseId: doc.courseId.toString(),
-      assessmentId: doc.assessmentId.toString(),
-      attemptNumber: doc.attemptNumber,
-      answers: doc.answers,
-      scorePercent: doc.scorePercent,
-      passed: doc.passed,
-      submittedAt: doc.submittedAt,
-    }));
+    return docs.map((doc) => mapMongoAttemptDoc(doc));
   }
 
   public async createAttempt(input: {
@@ -861,20 +1128,171 @@ export class MongoLearningRepository implements ILearningRepository {
     answers: StoredAttemptAnswer[];
     scorePercent: number;
     passed: boolean;
+    startedAt?: Date | null;
+    durationSeconds?: number | null;
+    timedOut?: boolean;
     submittedAt: Date;
   }): Promise<StoredAssessmentAttemptRecord> {
-    const created = await AssessmentAttemptModel.create(input);
-    return {
-      id: created._id.toString(),
-      userId: created.userId.toString(),
-      courseId: created.courseId.toString(),
-      assessmentId: created.assessmentId.toString(),
-      attemptNumber: created.attemptNumber,
-      answers: created.answers,
-      scorePercent: created.scorePercent,
-      passed: created.passed,
-      submittedAt: created.submittedAt,
-    };
+    const created = await AssessmentAttemptModel.create({
+      userId: input.userId,
+      courseId: input.courseId,
+      assessmentId: input.assessmentId,
+      attemptNumber: input.attemptNumber,
+      answers: input.answers,
+      scorePercent: input.scorePercent,
+      passed: input.passed,
+      startedAt: input.startedAt ?? null,
+      durationSeconds: input.durationSeconds ?? null,
+      timedOut: Boolean(input.timedOut),
+      submittedAt: input.submittedAt,
+    });
+    return mapMongoAttemptDoc(created);
+  }
+
+  public async findAssignmentById(id: string): Promise<StoredAssignmentRecord | null> {
+    if (!isObjectIdString(id)) return null;
+    const doc = await AssignmentModel.findById(id).lean();
+    return doc ? mapMongoAssignmentDoc(doc) : null;
+  }
+
+  public async findAssignmentByLessonId(
+    courseId: string,
+    lessonId: string,
+  ): Promise<StoredAssignmentRecord | null> {
+    if (!isObjectIdString(courseId)) return null;
+    const doc = await AssignmentModel.findOne({ courseId, lessonId }).lean();
+    return doc ? mapMongoAssignmentDoc(doc) : null;
+  }
+
+  public async listCourseAssignments(courseId: string): Promise<StoredAssignmentRecord[]> {
+    if (!isObjectIdString(courseId)) return [];
+    const docs = await AssignmentModel.find({ courseId }).lean();
+    return docs.map((doc) => mapMongoAssignmentDoc(doc));
+  }
+
+  public async upsertAssignment(input: {
+    courseId: string;
+    sectionId: string;
+    lessonId: string;
+    data: UpsertAssignmentInput;
+  }): Promise<StoredAssignmentRecord> {
+    const updated = await AssignmentModel.findOneAndUpdate(
+      { courseId: input.courseId, lessonId: input.lessonId },
+      {
+        $set: {
+          sectionId: input.sectionId,
+          title: input.data.title,
+          instructions: input.data.instructions,
+          dueAt: input.data.dueAt ? new Date(input.data.dueAt) : null,
+          maxPoints: input.data.maxPoints,
+          allowFileUpload: input.data.allowFileUpload,
+          allowTextSubmission: input.data.allowTextSubmission,
+        },
+      },
+      { upsert: true, new: true },
+    ).lean();
+    return mapMongoAssignmentDoc(updated!);
+  }
+
+  public async findAssignmentSubmissionById(
+    id: string,
+  ): Promise<StoredAssignmentSubmissionRecord | null> {
+    if (!isObjectIdString(id)) return null;
+    const doc = await AssignmentSubmissionModel.findById(id).lean();
+    return doc ? mapMongoAssignmentSubmissionDoc(doc) : null;
+  }
+
+  public async findUserAssignmentSubmission(
+    userId: string,
+    assignmentId: string,
+  ): Promise<StoredAssignmentSubmissionRecord | null> {
+    if (!isObjectIdString(userId) || !isObjectIdString(assignmentId)) return null;
+    const doc = await AssignmentSubmissionModel.findOne({ userId, assignmentId }).lean();
+    return doc ? mapMongoAssignmentSubmissionDoc(doc) : null;
+  }
+
+  public async listUserAssignmentSubmissionsForCourses(
+    userId: string,
+    courseIds: string[],
+  ): Promise<StoredAssignmentSubmissionRecord[]> {
+    const validCourses = courseIds.filter((c) => isObjectIdString(c));
+    if (!isObjectIdString(userId) || validCourses.length === 0) return [];
+    const docs = await AssignmentSubmissionModel.find({
+      userId,
+      courseId: { $in: validCourses },
+    }).lean();
+    return docs.map((doc) => mapMongoAssignmentSubmissionDoc(doc));
+  }
+
+  public async listCourseAssignmentSubmissions(
+    courseId: string,
+  ): Promise<StoredAssignmentSubmissionRecord[]> {
+    if (!isObjectIdString(courseId)) return [];
+    const docs = await AssignmentSubmissionModel.find({ courseId })
+      .sort({ submittedAt: -1 })
+      .lean();
+    return docs.map((doc) => mapMongoAssignmentSubmissionDoc(doc));
+  }
+
+  public async upsertAssignmentSubmission(input: {
+    courseId: string;
+    assignmentId: string;
+    lessonId: string;
+    userId: string;
+    enrollmentId: string;
+    textResponse: string;
+    attachmentStorageKey: string | null;
+    attachmentFilename: string | null;
+    attachmentMimeType: string | null;
+    submittedAt: Date;
+  }): Promise<StoredAssignmentSubmissionRecord> {
+    const updated = await AssignmentSubmissionModel.findOneAndUpdate(
+      { userId: input.userId, assignmentId: input.assignmentId },
+      {
+        $set: {
+          courseId: input.courseId,
+          lessonId: input.lessonId,
+          enrollmentId: input.enrollmentId,
+          textResponse: input.textResponse,
+          attachmentStorageKey: input.attachmentStorageKey,
+          attachmentFilename: input.attachmentFilename,
+          attachmentMimeType: input.attachmentMimeType,
+          status: "submitted",
+          score: null,
+          feedback: "",
+          gradedBy: null,
+          gradedAt: null,
+          submittedAt: input.submittedAt,
+        },
+      },
+      { upsert: true, new: true },
+    ).lean();
+    return mapMongoAssignmentSubmissionDoc(updated!);
+  }
+
+  public async gradeAssignmentSubmission(input: {
+    submissionId: string;
+    status: AssignmentSubmissionStatus;
+    score: number | null;
+    feedback: string;
+    gradedBy: string;
+    gradedAt: Date;
+  }): Promise<StoredAssignmentSubmissionRecord | null> {
+    if (!isObjectIdString(input.submissionId)) return null;
+    const updated = await AssignmentSubmissionModel.findByIdAndUpdate(
+      input.submissionId,
+      {
+        $set: {
+          status: input.status,
+          score: input.score,
+          feedback: input.feedback,
+          gradedBy: input.gradedBy,
+          gradedAt: input.gradedAt,
+        },
+      },
+      { new: true },
+    ).lean();
+    return updated ? mapMongoAssignmentSubmissionDoc(updated) : null;
   }
 
   public async findCertificateByEnrollmentId(
@@ -1062,6 +1480,8 @@ export class InMemoryLearningRepository implements ILearningRepository {
   public readonly progress = new Map<string, StoredLessonProgressRecord>();
   public readonly assessments = new Map<string, StoredAssessmentRecord>();
   public readonly attempts = new Map<string, StoredAssessmentAttemptRecord>();
+  public readonly assignments = new Map<string, StoredAssignmentRecord>();
+  public readonly assignmentSubmissions = new Map<string, StoredAssignmentSubmissionRecord>();
   public readonly certificates = new Map<string, StoredCertificateRecord>();
 
   constructor(private readonly courseRepo: ICourseRepository) {}
@@ -1306,13 +1726,7 @@ export class InMemoryLearningRepository implements ILearningRepository {
   }): Promise<StoredAssessmentRecord> {
     const existing = await this.findAssessmentByLessonId(input.courseId, input.lessonId);
     const now = new Date();
-    const questions: StoredAssessmentQuestion[] = input.data.questions.map((q) => ({
-      questionId: q.questionId ?? crypto.randomUUID(),
-      prompt: q.prompt,
-      options: [...q.options],
-      correctOptionIndex: q.correctOptionIndex,
-      explanation: q.explanation ?? "",
-    }));
+    const questions = normalizeStoredQuestions(input.data.questions);
 
     const record: StoredAssessmentRecord = {
       id: existing?.id ?? new mongoose.Types.ObjectId().toString(),
@@ -1323,6 +1737,7 @@ export class InMemoryLearningRepository implements ILearningRepository {
       description: input.data.description ?? "",
       passingScorePercent: input.data.passingScorePercent,
       maxAttempts: input.data.maxAttempts ?? null,
+      timeLimitMinutes: input.data.timeLimitMinutes ?? null,
       questions,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
@@ -1372,6 +1787,9 @@ export class InMemoryLearningRepository implements ILearningRepository {
     answers: StoredAttemptAnswer[];
     scorePercent: number;
     passed: boolean;
+    startedAt?: Date | null;
+    durationSeconds?: number | null;
+    timedOut?: boolean;
     submittedAt: Date;
   }): Promise<StoredAssessmentAttemptRecord> {
     const record: StoredAssessmentAttemptRecord = {
@@ -1383,10 +1801,153 @@ export class InMemoryLearningRepository implements ILearningRepository {
       answers: input.answers.map((a) => ({ ...a })),
       scorePercent: input.scorePercent,
       passed: input.passed,
+      startedAt: input.startedAt ?? null,
+      durationSeconds: input.durationSeconds ?? null,
+      timedOut: Boolean(input.timedOut),
       submittedAt: input.submittedAt,
     };
     this.attempts.set(record.id, record);
     return { ...record };
+  }
+
+  public async findAssignmentById(id: string): Promise<StoredAssignmentRecord | null> {
+    const found = this.assignments.get(id);
+    return found ? { ...found } : null;
+  }
+
+  public async findAssignmentByLessonId(
+    courseId: string,
+    lessonId: string,
+  ): Promise<StoredAssignmentRecord | null> {
+    for (const a of this.assignments.values()) {
+      if (a.courseId === courseId && a.lessonId === lessonId) {
+        return { ...a };
+      }
+    }
+    return null;
+  }
+
+  public async listCourseAssignments(courseId: string): Promise<StoredAssignmentRecord[]> {
+    return [...this.assignments.values()]
+      .filter((a) => a.courseId === courseId)
+      .map((a) => ({ ...a }));
+  }
+
+  public async upsertAssignment(input: {
+    courseId: string;
+    sectionId: string;
+    lessonId: string;
+    data: UpsertAssignmentInput;
+  }): Promise<StoredAssignmentRecord> {
+    const existing = await this.findAssignmentByLessonId(input.courseId, input.lessonId);
+    const now = new Date();
+    const record: StoredAssignmentRecord = {
+      id: existing?.id ?? new mongoose.Types.ObjectId().toString(),
+      courseId: input.courseId,
+      sectionId: input.sectionId,
+      lessonId: input.lessonId,
+      title: input.data.title,
+      instructions: input.data.instructions,
+      dueAt: input.data.dueAt ? new Date(input.data.dueAt) : null,
+      maxPoints: input.data.maxPoints,
+      allowFileUpload: input.data.allowFileUpload,
+      allowTextSubmission: input.data.allowTextSubmission,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+    this.assignments.set(record.id, record);
+    return { ...record };
+  }
+
+  public async findAssignmentSubmissionById(
+    id: string,
+  ): Promise<StoredAssignmentSubmissionRecord | null> {
+    const found = this.assignmentSubmissions.get(id);
+    return found ? { ...found } : null;
+  }
+
+  public async findUserAssignmentSubmission(
+    userId: string,
+    assignmentId: string,
+  ): Promise<StoredAssignmentSubmissionRecord | null> {
+    for (const sub of this.assignmentSubmissions.values()) {
+      if (sub.userId === userId && sub.assignmentId === assignmentId) {
+        return { ...sub };
+      }
+    }
+    return null;
+  }
+
+  public async listUserAssignmentSubmissionsForCourses(
+    userId: string,
+    courseIds: string[],
+  ): Promise<StoredAssignmentSubmissionRecord[]> {
+    const set = new Set(courseIds);
+    return [...this.assignmentSubmissions.values()]
+      .filter((s) => s.userId === userId && set.has(s.courseId))
+      .map((s) => ({ ...s }));
+  }
+
+  public async listCourseAssignmentSubmissions(
+    courseId: string,
+  ): Promise<StoredAssignmentSubmissionRecord[]> {
+    return [...this.assignmentSubmissions.values()]
+      .filter((s) => s.courseId === courseId)
+      .sort((a, b) => b.submittedAt.getTime() - a.submittedAt.getTime())
+      .map((s) => ({ ...s }));
+  }
+
+  public async upsertAssignmentSubmission(input: {
+    courseId: string;
+    assignmentId: string;
+    lessonId: string;
+    userId: string;
+    enrollmentId: string;
+    textResponse: string;
+    attachmentStorageKey: string | null;
+    attachmentFilename: string | null;
+    attachmentMimeType: string | null;
+    submittedAt: Date;
+  }): Promise<StoredAssignmentSubmissionRecord> {
+    const existing = await this.findUserAssignmentSubmission(input.userId, input.assignmentId);
+    const record: StoredAssignmentSubmissionRecord = {
+      id: existing?.id ?? new mongoose.Types.ObjectId().toString(),
+      courseId: input.courseId,
+      assignmentId: input.assignmentId,
+      lessonId: input.lessonId,
+      userId: input.userId,
+      enrollmentId: input.enrollmentId,
+      textResponse: input.textResponse,
+      attachmentStorageKey: input.attachmentStorageKey,
+      attachmentFilename: input.attachmentFilename,
+      attachmentMimeType: input.attachmentMimeType,
+      status: "submitted",
+      score: null,
+      feedback: "",
+      gradedBy: null,
+      submittedAt: input.submittedAt,
+      gradedAt: null,
+    };
+    this.assignmentSubmissions.set(record.id, record);
+    return { ...record };
+  }
+
+  public async gradeAssignmentSubmission(input: {
+    submissionId: string;
+    status: AssignmentSubmissionStatus;
+    score: number | null;
+    feedback: string;
+    gradedBy: string;
+    gradedAt: Date;
+  }): Promise<StoredAssignmentSubmissionRecord | null> {
+    const existing = this.assignmentSubmissions.get(input.submissionId);
+    if (!existing) return null;
+    existing.status = input.status;
+    existing.score = input.score;
+    existing.feedback = input.feedback;
+    existing.gradedBy = input.gradedBy;
+    existing.gradedAt = input.gradedAt;
+    return { ...existing };
   }
 
   public async findCertificateByEnrollmentId(

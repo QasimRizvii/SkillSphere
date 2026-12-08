@@ -28,6 +28,7 @@ import {
   updateUserRoleSchema,
   updateUserStatusSchema,
   upsertAssessmentSchema,
+  upsertAssignmentSchema,
 } from "@skillsphere/validation";
 import type { Request, Response } from "express";
 import { sendSuccess } from "../../utils/apiResponse.js";
@@ -197,6 +198,34 @@ export class AdminController {
       statusCode: 200,
       message: "Lesson quiz saved",
       data: { assessment },
+    });
+  };
+
+  public getAssignment = async (req: Request, res: Response): Promise<void> => {
+    const courseId = String(req.params.courseId ?? "").trim();
+    const lessonId = String(req.params.lessonId ?? "").trim();
+    const assignment = await this.adminService.getAssignmentDirect(courseId, lessonId);
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "Lesson assignment retrieved",
+      data: { assignment },
+    });
+  };
+
+  public upsertAssignment = async (req: Request, res: Response): Promise<void> => {
+    const courseId = String(req.params.courseId ?? "").trim();
+    const lessonId = String(req.params.lessonId ?? "").trim();
+    const input = upsertAssignmentSchema.parse(req.body);
+    const assignment = await this.adminService.upsertAssignmentDirect(
+      req.auth!.userId,
+      courseId,
+      lessonId,
+      input,
+    );
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "Lesson assignment saved",
+      data: { assignment },
     });
   };
 

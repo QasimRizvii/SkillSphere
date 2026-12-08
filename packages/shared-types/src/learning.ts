@@ -69,15 +69,29 @@ export interface CourseProgressSummaryDto {
   lessonProgress: LessonProgressDto[];
 }
 
+export type QuizQuestionType = "single_choice" | "multiple_select" | "true_false" | "short_answer";
+
 export interface QuizQuestionDto {
   questionId: string;
+  type?: QuizQuestionType;
   prompt: string;
   options: string[];
 }
 
 export interface TeacherQuizQuestionDto extends QuizQuestionDto {
   correctOptionIndex: number;
+  correctOptionIndices?: number[];
+  acceptedAnswers?: string[];
   explanation?: string;
+}
+
+export interface AssessmentAttemptSummaryDto {
+  attemptNumber: number;
+  scorePercent: number;
+  passed: boolean;
+  durationSeconds?: number | null;
+  timedOut?: boolean;
+  submittedAt: string;
 }
 
 export interface AssessmentDto {
@@ -89,10 +103,12 @@ export interface AssessmentDto {
   description: string;
   passingScorePercent: number;
   maxAttempts: number | null;
+  timeLimitMinutes?: number | null;
   questions: QuizQuestionDto[];
   attemptsUsed: number;
   passed: boolean;
   bestScorePercent: number | null;
+  attemptHistory?: AssessmentAttemptSummaryDto[];
 }
 
 export interface TeacherAssessmentDto {
@@ -104,6 +120,7 @@ export interface TeacherAssessmentDto {
   description: string;
   passingScorePercent: number;
   maxAttempts: number | null;
+  timeLimitMinutes?: number | null;
   questions: TeacherQuizQuestionDto[];
   createdAt: string;
   updatedAt: string;
@@ -111,9 +128,14 @@ export interface TeacherAssessmentDto {
 
 export interface AssessmentAttemptFeedbackDto {
   questionId: string;
+  type?: QuizQuestionType;
   selectedOptionIndex: number;
+  selectedOptionIndices?: number[];
+  shortAnswerText?: string | null;
   isCorrect: boolean;
   correctOptionIndex: number;
+  correctOptionIndices?: number[];
+  acceptedAnswers?: string[];
   explanation?: string;
 }
 
@@ -151,6 +173,8 @@ export interface AssessmentAttemptResultDto {
   scorePercent: number;
   passed: boolean;
   passingScorePercent: number;
+  durationSeconds?: number | null;
+  timedOut?: boolean;
   submittedAt: string;
   feedback: AssessmentAttemptFeedbackDto[];
   enrollment: EnrollmentDto;
@@ -210,14 +234,61 @@ export interface RecentQuizResultDto {
   submittedAt: string;
 }
 
+export type AssignmentSubmissionStatus = "submitted" | "graded" | "needs_revision";
+
+export interface AssignmentDto {
+  id: string;
+  courseId: string;
+  sectionId: string;
+  lessonId: string;
+  title: string;
+  instructions: string;
+  dueAt: string | null;
+  maxPoints: number;
+  allowFileUpload: boolean;
+  allowTextSubmission: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AssignmentSubmissionDto {
+  id: string;
+  courseId: string;
+  assignmentId: string;
+  lessonId: string;
+  userId: string;
+  studentName?: string;
+  studentEmail?: string;
+  assignmentTitle?: string;
+  enrollmentId: string;
+  textResponse: string;
+  attachmentFilename: string | null;
+  attachmentMimeType: string | null;
+  hasAttachment: boolean;
+  status: AssignmentSubmissionStatus;
+  score: number | null;
+  maxPoints?: number;
+  feedback: string;
+  submittedAt: string;
+  gradedAt: string | null;
+}
+
+export interface LearnerAssignmentViewDto {
+  assignment: AssignmentDto;
+  mySubmission: AssignmentSubmissionDto | null;
+}
+
 export interface PendingAssignmentSummaryDto {
   assignmentId: string;
+  lessonId?: string;
   title: string;
   courseId: string;
   courseSlug: string;
   courseTitle: string;
   dueAt: string | null;
-  status: "pending" | "submitted" | "graded";
+  maxPoints?: number;
+  score?: number | null;
+  status: "pending" | AssignmentSubmissionStatus;
 }
 
 export interface StudentLearningDashboardDto {

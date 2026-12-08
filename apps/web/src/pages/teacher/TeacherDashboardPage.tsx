@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type {
+  AssignmentSubmissionDto,
+  AssignmentSubmissionStatus,
   CourseStatus,
   CourseSummaryDto,
   LiveAttendanceDto,
@@ -20,6 +22,7 @@ import {
   CalendarClock,
   CheckCircle2,
   ClipboardCheck,
+  Download,
   Edit3,
   ExternalLink,
   FileText,
@@ -46,7 +49,12 @@ import {
   updateTeacherLiveSessionStatus,
 } from "@/services/communityService";
 import { listTeacherCourses } from "@/services/courseService";
-import { getTeacherCourseEngagement } from "@/services/learningService";
+import {
+  downloadTeacherSubmissionAttachment,
+  getTeacherCourseEngagement,
+  gradeTeacherAssignmentSubmission,
+  listTeacherAssignmentSubmissions,
+} from "@/services/learningService";
 import { getMyTeacherProfile } from "@/services/teacherService";
 import { useAuthStore } from "@/store/authStore";
 import { formatCoursePrice, formatDuration } from "@/utils/courseFormat";
@@ -114,6 +122,17 @@ export function TeacherDashboardPage() {
   const [earnings, setEarnings] = useState<TeacherEarningsSummaryDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [assignmentSubmissions, setAssignmentSubmissions] = useState<AssignmentSubmissionDto[]>([]);
+  const [submissionsLoading, setSubmissionsLoading] = useState(false);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const [submissionNotice, setSubmissionNotice] = useState<string | null>(null);
+  const [gradingSubmission, setGradingSubmission] = useState<AssignmentSubmissionDto | null>(null);
+  const [gradeStatus, setGradeStatus] =
+    useState<Exclude<AssignmentSubmissionStatus, "submitted">>("graded");
+  const [gradeScore, setGradeScore] = useState("");
+  const [gradeFeedback, setGradeFeedback] = useState("");
+  const [gradeBusy, setGradeBusy] = useState(false);
 
   const setTab = (nextTab: TeacherTab) => {
     const next = new URLSearchParams(searchParams);
@@ -188,6 +207,74 @@ export function TeacherDashboardPage() {
       active = false;
     };
   }, [selectedAnalyticsCourseId, activeTab]);
+
+  useEffect(() => {
+    if (!selectedAnalyticsCourseId || activeTab !== "assignments") {
+      return;
+    }
+    let active = true;
+    setSubmissionsLoading(true);
+    setSubmissionError(null);
+    listTeacherAssignmentSubmissions(selectedAnalyticsCourseId)
+      .then((items) => {
+        if (active) setAssignmentSubmissions(items);
+      })
+      .catch((err) => {
+        if (active) {
+          setSubmissionError(
+            err instanceof ApiClientError ? err.message : "Could not load submissions.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setSubmissionsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedAnalyticsCourseId, activeTab]);
+
+  const openGradeModal = (sub: AssignmentSubmissionDto) => {
+    setSubmissionError(null);
+    setSubmissionNotice(null);
+    setGradingSubmission(sub);
+    setGradeStatus(sub.status === "needs_revision" ? "needs_revision" : "graded");
+    setGradeScore(sub.score !== null ? String(sub.score) : String(sub.maxPoints ?? 100));
+    setGradeFeedback(sub.feedback ?? "");
+  };
+
+  const handleSaveGrade = async () => {
+    if (!gradingSubmission) return;
+    setSubmissionError(null);
+    setSubmissionNotice(null);
+    setGradeBusy(true);
+    try {
+      const updated = await gradeTeacherAssignmentSubmission(
+        gradingSubmission.courseId,
+        gradingSubmission.id,
+        {
+          status: gradeStatus,
+          score: gradeStatus === "graded" ? Number(gradeScore) : null,
+          feedback: gradeFeedback.trim(),
+        },
+      );
+      setAssignmentSubmissions((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      setGradingSubmission(null);
+      setSubmissionNotice(
+        gradeStatus === "graded"
+          ? `Graded submission for ${updated.studentName ?? "student"}.`
+          : `Requested revision from ${updated.studentName ?? "student"}.`,
+      );
+    } catch (err) {
+      setSubmissionError(
+        err instanceof ApiClientError ? err.message : "Could not save assignment grade.",
+      );
+    } finally {
+      setGradeBusy(false);
+    }
+  };
 
   const handleOpenCourseEngagement = async (courseId: string) => {
     setEngagementError(null);
@@ -834,57 +921,258 @@ export function TeacherDashboardPage() {
         {activeTab === "earnings" ? renderEarningsCard() : null}
 
         {activeTab === "assignments" ? (
-          <Card>
-            <CardContent className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-primary/10 text-brand-primary">
-                    <ClipboardCheck className="h-5 w-5" aria-hidden="true" />
+          <div className="space-y-6">
+            <Card>
+              <CardContent className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-primary/10 text-brand-primary">
+                      <ClipboardCheck className="h-5 w-5" aria-hidden="true" />
+                    </div>
+                    <div>
+                      <h2 className="text-lg font-bold text-text-main">
+                        Assessments, Quizzes &amp; Completion Rules
+                      </h2>
+                      <p className="text-xs text-text-secondary">
+                        Configure server-graded quizzes, assignment briefs, and passing rules per
+                        course inside Course Studio.
+                      </p>
+                    </div>
                   </div>
+                  <LinkButton to="/teacher/courses/new" variant="outline" size="sm">
+                    Create Course Quiz
+                  </LinkButton>
+                </div>
+                {courses.length === 0 ? (
+                  <p className="text-sm text-text-secondary">
+                    Create a course first to add lesson quizzes and assignment briefs.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-border-subtle rounded-xl border border-border-subtle">
+                    {courses.map((course) => (
+                      <div
+                        key={course.id}
+                        className="flex flex-wrap items-center justify-between gap-3 p-4 text-xs"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-text-main">{course.title}</p>
+                          <p className="mt-0.5 text-text-secondary">
+                            {course.totalLessons} lessons • {course.status.replace("_", " ")}
+                          </p>
+                        </div>
+                        <LinkButton
+                          to={`/teacher/courses/${course.id}/edit`}
+                          variant="outline"
+                          size="sm"
+                        >
+                          Manage Quizzes &amp; Rules
+                        </LinkButton>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardContent className="space-y-4">
+                <div className="flex flex-wrap items-end justify-between gap-3">
                   <div>
-                    <h2 className="text-lg font-bold text-text-main">
-                      Assessments, Quizzes &amp; Completion Rules
-                    </h2>
+                    <h3 className="text-base font-bold text-text-main">
+                      Student Assignment Submissions Queue
+                    </h3>
                     <p className="text-xs text-text-secondary">
-                      Configure server-graded quizzes and mandatory passing thresholds per course
-                      inside Course Studio.
+                      Review uploaded files and written responses, award scores, or request
+                      revisions.
                     </p>
                   </div>
-                </div>
-                <LinkButton to="/teacher/courses/new" variant="outline" size="sm">
-                  Create Course Quiz
-                </LinkButton>
-              </div>
-              {courses.length === 0 ? (
-                <p className="text-sm text-text-secondary">
-                  Create a course first to add lesson quizzes and completion requirements.
-                </p>
-              ) : (
-                <div className="divide-y divide-border-subtle rounded-xl border border-border-subtle">
-                  {courses.map((course) => (
-                    <div
-                      key={course.id}
-                      className="flex flex-wrap items-center justify-between gap-3 p-4 text-xs"
-                    >
-                      <div>
-                        <p className="text-sm font-bold text-text-main">{course.title}</p>
-                        <p className="mt-0.5 text-text-secondary">
-                          {course.totalLessons} lessons • {course.status.replace("_", " ")}
-                        </p>
-                      </div>
-                      <LinkButton
-                        to={`/teacher/courses/${course.id}/edit`}
-                        variant="outline"
-                        size="sm"
+                  {courses.length > 0 ? (
+                    <div className="w-full sm:w-72">
+                      <Select
+                        label="Filter Submissions by Course"
+                        value={selectedAnalyticsCourseId}
+                        onChange={(e) => setSelectedAnalyticsCourseId(e.target.value)}
                       >
-                        Manage Quizzes &amp; Rules
-                      </LinkButton>
+                        {courses.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.title}
+                          </option>
+                        ))}
+                      </Select>
                     </div>
-                  ))}
+                  ) : null}
                 </div>
-              )}
-            </CardContent>
-          </Card>
+
+                {submissionNotice ? (
+                  <div
+                    role="status"
+                    className="rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-900"
+                  >
+                    {submissionNotice}
+                  </div>
+                ) : null}
+                {submissionError ? (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"
+                  >
+                    {submissionError}
+                  </div>
+                ) : null}
+
+                {submissionsLoading ? (
+                  <p className="text-xs text-text-secondary">Loading submissions...</p>
+                ) : assignmentSubmissions.length === 0 ? (
+                  <p className="rounded-xl border border-border-subtle bg-surface-bg px-4 py-6 text-center text-xs text-text-secondary">
+                    No student assignment submissions received for this course yet.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {assignmentSubmissions.map((sub) => (
+                      <div
+                        key={sub.id}
+                        className="space-y-2.5 rounded-xl border border-border-subtle bg-surface-bg p-4 text-xs"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-bold text-text-main">
+                              {sub.assignmentTitle ?? "Course Assignment"}
+                            </p>
+                            <p className="mt-0.5 text-text-secondary">
+                              Student: <strong>{sub.studentName ?? sub.userId}</strong>
+                              {sub.studentEmail ? ` (${sub.studentEmail})` : ""} • Submitted{" "}
+                              {formatDateTime(sub.submittedAt)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Badge
+                              tone={
+                                sub.status === "graded"
+                                  ? "teal"
+                                  : sub.status === "needs_revision"
+                                    ? "amber"
+                                    : "blue"
+                              }
+                            >
+                              {sub.status === "graded"
+                                ? `Graded (${sub.score ?? 0}/${sub.maxPoints ?? 100})`
+                                : sub.status === "needs_revision"
+                                  ? "Needs Revision"
+                                  : "Pending Review"}
+                            </Badge>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => openGradeModal(sub)}
+                            >
+                              {sub.status === "graded" ? "Edit Grade" : "Review & Grade"}
+                            </Button>
+                          </div>
+                        </div>
+
+                        {sub.textResponse ? (
+                          <p className="rounded-lg border border-border-subtle bg-surface-card p-3 text-xs leading-relaxed text-text-main whitespace-pre-line">
+                            {sub.textResponse}
+                          </p>
+                        ) : null}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          {sub.hasAttachment && sub.attachmentFilename ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                void downloadTeacherSubmissionAttachment(
+                                  sub.courseId,
+                                  sub.id,
+                                  sub.attachmentFilename!,
+                                )
+                              }
+                            >
+                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                              Download: {sub.attachmentFilename}
+                            </Button>
+                          ) : (
+                            <span className="text-[11px] text-text-secondary">
+                              No file attached
+                            </span>
+                          )}
+                          {sub.feedback ? (
+                            <span className="text-[11px] text-text-secondary">
+                              Feedback: {sub.feedback}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Modal
+              open={Boolean(gradingSubmission)}
+              onClose={() => setGradingSubmission(null)}
+              title={`Grade Submission: ${gradingSubmission?.assignmentTitle ?? "Assignment"}`}
+              description={`Reviewing work from ${gradingSubmission?.studentName ?? "student"}.`}
+            >
+              <div className="space-y-4">
+                <Select
+                  label="Review Decision"
+                  value={gradeStatus}
+                  onChange={(e) =>
+                    setGradeStatus(
+                      e.target.value as Exclude<AssignmentSubmissionStatus, "submitted">,
+                    )
+                  }
+                >
+                  <option value="graded">Graded (Mark Complete)</option>
+                  <option value="needs_revision">Request Revision</option>
+                </Select>
+
+                {gradeStatus === "graded" ? (
+                  <Input
+                    label={`Score (out of ${gradingSubmission?.maxPoints ?? 100})`}
+                    type="number"
+                    min={0}
+                    max={gradingSubmission?.maxPoints ?? 100}
+                    value={gradeScore}
+                    onChange={(e) => setGradeScore(e.target.value)}
+                  />
+                ) : null}
+
+                <Textarea
+                  label="Instructor Feedback"
+                  rows={4}
+                  placeholder="Share constructive notes, strengths, and next steps..."
+                  value={gradeFeedback}
+                  onChange={(e) => setGradeFeedback(e.target.value)}
+                />
+
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setGradingSubmission(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    disabled={gradeBusy}
+                    onClick={() => void handleSaveGrade()}
+                  >
+                    {gradeBusy ? "Saving..." : "Save Grade & Feedback"}
+                  </Button>
+                </div>
+              </div>
+            </Modal>
+          </div>
         ) : null}
 
         {activeTab === "students" || activeTab === "analytics" ? (

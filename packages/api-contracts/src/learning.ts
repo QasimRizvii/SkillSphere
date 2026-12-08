@@ -2,10 +2,13 @@ import type {
   ApiResponse,
   AssessmentAttemptResultDto,
   AssessmentDto,
+  AssignmentDto,
+  AssignmentSubmissionDto,
   CertificateDto,
   CertificateVerificationDto,
   CourseDetailDto,
   EnrollmentDto,
+  LearnerAssignmentViewDto,
   LessonProgressDto,
   StudentLearningDashboardDto,
   TeacherAssessmentDto,
@@ -29,11 +32,25 @@ export const LEARNING_ENDPOINTS = {
     `${API_V1_PREFIX}/learning/courses/${courseId}/lessons/${lessonId}/assessment`,
   lessonAssessmentAttempts: (courseId: string, lessonId: string) =>
     `${API_V1_PREFIX}/learning/courses/${courseId}/lessons/${lessonId}/assessment/attempts`,
+  lessonAssignment: (courseId: string, lessonId: string) =>
+    `${API_V1_PREFIX}/learning/courses/${courseId}/lessons/${lessonId}/assignment`,
+  lessonAssignmentSubmit: (courseId: string, lessonId: string) =>
+    `${API_V1_PREFIX}/learning/courses/${courseId}/lessons/${lessonId}/assignment/submit`,
+  lessonAssignmentAttachment: (courseId: string, lessonId: string) =>
+    `${API_V1_PREFIX}/learning/courses/${courseId}/lessons/${lessonId}/assignment/submission/attachment`,
 } as const;
 
 export const TEACHER_LEARNING_ENDPOINTS = {
   lessonAssessment: (courseId: string, lessonId: string) =>
     `${API_V1_PREFIX}/teacher/courses/${courseId}/lessons/${lessonId}/assessment`,
+  lessonAssignment: (courseId: string, lessonId: string) =>
+    `${API_V1_PREFIX}/teacher/courses/${courseId}/lessons/${lessonId}/assignment`,
+  courseAssignmentSubmissions: (courseId: string) =>
+    `${API_V1_PREFIX}/teacher/courses/${courseId}/assignments/submissions`,
+  gradeAssignmentSubmission: (courseId: string, submissionId: string) =>
+    `${API_V1_PREFIX}/teacher/courses/${courseId}/assignments/submissions/${submissionId}/grade`,
+  assignmentSubmissionAttachment: (courseId: string, submissionId: string) =>
+    `${API_V1_PREFIX}/teacher/courses/${courseId}/assignments/submissions/${submissionId}/attachment`,
   courseEngagement: (courseId: string) => `${API_V1_PREFIX}/teacher/courses/${courseId}/engagement`,
 } as const;
 
@@ -67,3 +84,9 @@ export type TeacherEngagementApiResponse = ApiResponse<{
   engagement: TeacherCourseEngagementDto;
 }>;
 export type StudentDashboardApiResponse = ApiResponse<StudentLearningDashboardDto>;
+export type LearnerAssignmentApiResponse = ApiResponse<LearnerAssignmentViewDto>;
+export type TeacherAssignmentApiResponse = ApiResponse<{ assignment: AssignmentDto }>;
+export type AssignmentSubmissionApiResponse = ApiResponse<{ submission: AssignmentSubmissionDto }>;
+export type TeacherAssignmentSubmissionsApiResponse = ApiResponse<{
+  submissions: AssignmentSubmissionDto[];
+}>;

@@ -13,6 +13,7 @@ import {
   type AdminTeacherDirectoryItemDto,
   type AdminUserDetailDto,
   type AdminUserSummaryDto,
+  type AssignmentDto,
   type CertificateVerificationDto,
   type ContactSubmissionDto,
   type CouponDto,
@@ -54,6 +55,7 @@ import type {
   UpdateUserRoleInput,
   UpdateUserStatusInput,
   UpsertAssessmentInput,
+  UpsertAssignmentInput,
 } from "@skillsphere/validation";
 import mongoose from "mongoose";
 import { AppError } from "../../utils/appError.js";
@@ -80,6 +82,7 @@ import {
 } from "../courses/course.repository.js";
 import {
   type ILearningRepository,
+  toAssignmentDto,
   toTeacherAssessmentDto,
 } from "../learning/learning.repository.js";
 import type { AdminRepository } from "./admin.repository.js";
@@ -375,6 +378,54 @@ export class AdminService {
       metadata: { lessonId },
     });
     return toTeacherAssessmentDto(saved);
+  }
+
+  public async getAssignmentDirect(courseId: string, lessonId: string): Promise<AssignmentDto> {
+    const assignment = await this.learningRepo.findAssignmentByLessonId(courseId, lessonId);
+    if (!assignment) {
+      throw new AppError("Assignment not found for this lesson", 404, "ASSIGNMENT_NOT_FOUND");
+    }
+    return toAssignmentDto(assignment);
+  }
+
+  public async upsertAssignmentDirect(
+    actorId: string,
+    courseId: string,
+    lessonId: string,
+    input: UpsertAssignmentInput,
+  ): Promise<AssignmentDto> {
+    const course = await this.courseRepo.findCourseById(courseId);
+    if (!course) throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
+    let sectionId: string | null = null;
+    for (const sec of course.sections) {
+      const les = sec.lessons.find((l) => l.lessonId === lessonId);
+      if (les) {
+        if (les.type !== "assignment") {
+          throw new AppError(
+            "Assignments can only be configured for assignment-type lessons",
+            400,
+            "INVALID_LESSON_TYPE",
+          );
+        }
+        sectionId = sec.sectionId;
+        break;
+      }
+    }
+    if (!sectionId) throw new AppError("Lesson not found in course", 404, "LESSON_NOT_FOUND");
+    const saved = await this.learningRepo.upsertAssignment({
+      courseId,
+      sectionId,
+      lessonId,
+      data: input,
+    });
+    await recordAuditEvent({
+      actorId,
+      action: "admin.course_assignment_updated",
+      targetType: "course",
+      targetId: courseId,
+      metadata: { lessonId },
+    });
+    return toAssignmentDto(saved);
   }
 
   public async publishCourseDirect(actorId: string, courseId: string): Promise<CourseDetailDto> {

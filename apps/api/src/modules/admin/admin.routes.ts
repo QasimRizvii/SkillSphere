@@ -85,6 +85,16 @@ export function createAdminRouter(options: {
     guardCourses,
     options.controller.upsertAssessment,
   );
+  router.get(
+    "/courses/:courseId/lessons/:lessonId/assignment",
+    guardCourses,
+    options.controller.getAssignment,
+  );
+  router.put(
+    "/courses/:courseId/lessons/:lessonId/assignment",
+    guardCourses,
+    options.controller.upsertAssignment,
+  );
   router.post("/courses/:courseId/publish", guardCourses, options.controller.publishCourse);
   router.post("/courses/:courseId/unpublish", guardCourses, options.controller.unpublishCourse);
   router.post("/courses/:courseId/archive", guardCourses, options.controller.archiveCourse);

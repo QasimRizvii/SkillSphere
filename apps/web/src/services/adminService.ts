@@ -9,6 +9,7 @@ import type {
   AdminUserDetailDto,
   AdminUserSummaryDto,
   ApiResponse,
+  AssignmentDto,
   CertificateVerificationDto,
   ContactSubmissionDto,
   CouponDto,
@@ -46,6 +47,7 @@ import type {
   UpdateUserRoleInput,
   UpdateUserStatusInput,
   UpsertAssessmentInput,
+  UpsertAssignmentInput,
 } from "@skillsphere/validation";
 import { apiClient } from "@/services/apiClient";
 
@@ -203,6 +205,30 @@ export async function upsertAdminAssessment(
   );
   if (!res.data.data?.assessment) throw new Error("Failed to save quiz");
   return res.data.data.assessment;
+}
+
+export async function getAdminAssignment(
+  courseId: string,
+  lessonId: string,
+): Promise<AssignmentDto> {
+  const res = await apiClient.get<ApiResponse<{ assignment: AssignmentDto }>>(
+    `/admin/courses/${courseId}/lessons/${lessonId}/assignment`,
+  );
+  if (!res.data.data?.assignment) throw new Error("Assignment not found");
+  return res.data.data.assignment;
+}
+
+export async function upsertAdminAssignment(
+  courseId: string,
+  lessonId: string,
+  input: UpsertAssignmentInput,
+): Promise<AssignmentDto> {
+  const res = await apiClient.put<ApiResponse<{ assignment: AssignmentDto }>>(
+    `/admin/courses/${courseId}/lessons/${lessonId}/assignment`,
+    input,
+  );
+  if (!res.data.data?.assignment) throw new Error("Failed to save assignment");
+  return res.data.data.assignment;
 }
 
 export async function publishAdminCourse(courseId: string): Promise<CourseDetailDto> {

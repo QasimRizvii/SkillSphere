@@ -8,6 +8,7 @@ export const MAX_VERIFICATION_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
 export const MAX_DOCUMENTS_PER_APPLICATION = 5;
 export const MAX_COURSE_THUMBNAIL_BYTES = 5 * 1024 * 1024; // 5 MB
 export const MAX_COURSE_MEDIA_BYTES = 25 * 1024 * 1024; // 25 MB
+export const MAX_ASSIGNMENT_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 export const ALLOWED_DOCUMENT_MIME_TYPES = [
   "application/pdf",
@@ -168,6 +169,52 @@ export function validateUploadedDocument(file: {
   ) {
     throw new AppError(
       "Uploaded file MIME type does not match verified file content",
+      400,
+      "MIME_MISMATCH",
+    );
+  }
+
+  return {
+    detectedMimeType,
+    extension: MIME_TO_EXTENSION[detectedMimeType],
+    sanitizedOriginalName: sanitizeFilename(file.originalname),
+  };
+}
+
+export function validateUploadedAssignmentFile(file: {
+  originalname: string;
+  mimetype: string;
+  size: number;
+  buffer: Buffer;
+}): {
+  detectedMimeType: AllowedDocumentMimeType;
+  extension: string;
+  sanitizedOriginalName: string;
+} {
+  if (file.size <= 0 || file.buffer.length === 0) {
+    throw new AppError("Uploaded assignment file must not be empty", 400, "EMPTY_FILE");
+  }
+
+  if (file.size > MAX_ASSIGNMENT_FILE_BYTES) {
+    throw new AppError("Assignment file size must not exceed 10 MB", 400, "FILE_TOO_LARGE");
+  }
+
+  const detectedMimeType = detectMagicMimeType(file.buffer);
+  if (!detectedMimeType) {
+    throw new AppError(
+      "Unsupported assignment file format. Allowed formats: PDF, PNG, JPEG, WEBP",
+      400,
+      "INVALID_FILE_TYPE",
+    );
+  }
+
+  const declaredMime = file.mimetype === "image/jpg" ? "image/jpeg" : file.mimetype;
+  if (
+    !ALLOWED_DOCUMENT_MIME_TYPES.includes(declaredMime as AllowedDocumentMimeType) ||
+    declaredMime !== detectedMimeType
+  ) {
+    throw new AppError(
+      "Uploaded assignment file MIME type does not match verified content",
       400,
       "MIME_MISMATCH",
     );
