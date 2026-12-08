@@ -315,6 +315,9 @@ export function StudentLearningWorkspace() {
                   {continueEnrollment.lastLessonTitle
                     ? ` • Last lesson: ${continueEnrollment.lastLessonTitle}`
                     : ""}
+                  {(continueEnrollment.lastPositionSeconds ?? 0) > 0
+                    ? ` (${formatPlaybackSeconds(continueEnrollment.lastPositionSeconds!)})`
+                    : ""}
                 </p>
               </div>
             </div>
@@ -528,7 +531,11 @@ export function StudentLearningWorkspace() {
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                         <span className="text-[11px] text-text-secondary">
                           {item.lastLessonTitle
-                            ? `Stopped at: ${item.lastLessonTitle}`
+                            ? `Stopped at: ${item.lastLessonTitle}${
+                                (item.lastPositionSeconds ?? 0) > 0
+                                  ? ` (${formatPlaybackSeconds(item.lastPositionSeconds!)})`
+                                  : ""
+                              }`
                             : "Ready to start"}
                         </span>
                         <div className="flex gap-2">

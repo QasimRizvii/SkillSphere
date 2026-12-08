@@ -240,22 +240,27 @@ describe("SkillSphere M5 LMS: Dashboard, Player, Quizzes & Certificates UI", () 
       enrollment: { ...ACTIVE_ENROLLMENT, progressPercent: 0, completedLessonsCount: 0 },
       lessonProgress: [],
     });
-    vi.spyOn(learningService, "updateLessonProgress").mockResolvedValue({
-      progress: {
-        id: "prog-1",
-        userId: "learner-1",
-        courseId: "course-1",
-        enrollmentId: "enr-1",
-        lessonId: "les-1",
-        isCompleted: true,
-        lastPositionSeconds: 0,
-        totalWatchedSeconds: 0,
-        completedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-      enrollment: ACTIVE_ENROLLMENT,
-      certificateIssued: null,
-    });
+    vi.spyOn(learningService, "updateLessonProgress").mockImplementation(
+      async (_courseId, lessonId, input) => ({
+        progress: {
+          id: "prog-1",
+          userId: "learner-1",
+          courseId: "course-1",
+          enrollmentId: "enr-1",
+          lessonId,
+          isCompleted: Boolean(input.markCompleted),
+          lastPositionSeconds: input.lastPositionSeconds ?? 0,
+          videoDurationSeconds: input.videoDurationSeconds ?? null,
+          watchPercent: 0,
+          startedAt: new Date().toISOString(),
+          totalWatchedSeconds: input.watchedSecondsDelta ?? 0,
+          completedAt: input.markCompleted ? new Date().toISOString() : null,
+          updatedAt: new Date().toISOString(),
+        },
+        enrollment: ACTIVE_ENROLLMENT,
+        certificateIssued: null,
+      }),
+    );
     vi.spyOn(learningService, "getLearnerAssessment").mockResolvedValue(quizDto);
     const submitSpy = vi.spyOn(learningService, "submitAssessmentAttempt").mockResolvedValue({
       id: "att-1",
@@ -473,6 +478,38 @@ describe("SkillSphere M5 LMS: Dashboard, Player, Quizzes & Certificates UI", () 
       expect(screen.getByRole("button", { name: /Disable captions/i })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Enter fullscreen/i })).toBeInTheDocument();
       playerView.unmount();
+
+      // 3. M2.3: /my-learning shows paused timestamp on Continue Learning & module progress in Player
+      vi.spyOn(learningService, "getStudentLearningDashboard").mockResolvedValue({
+        enrollments: [
+          {
+            ...ACTIVE_ENROLLMENT,
+            lastLessonId: "les-1",
+            lastLessonTitle: "Intro Video",
+            lastPositionSeconds: 140,
+            moduleProgress: [
+              {
+                sectionId: "sec-1",
+                title: "Foundations",
+                totalLessons: 2,
+                completedLessons: 1,
+                requiredLessons: 2,
+                completedRequiredLessons: 1,
+                progressPercent: 50,
+                isCompleted: false,
+              },
+            ],
+          },
+        ],
+        recentLessons: [],
+        recentQuizResults: [],
+        pendingAssignments: [],
+        certificates: [],
+      });
+      const myLearningResumeView = renderAt("/my-learning");
+      expect(await screen.findByText(/Stopped at: Intro Video \(2:20\)/i)).toBeInTheDocument();
+      expect(screen.getAllByText(/\(2:20\)/i).length).toBeGreaterThanOrEqual(2);
+      myLearningResumeView.unmount();
     } finally {
       URL.createObjectURL = origCreateObjectUrl;
       URL.revokeObjectURL = origRevokeObjectUrl;

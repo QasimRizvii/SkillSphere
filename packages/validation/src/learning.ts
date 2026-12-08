@@ -5,6 +5,7 @@ export const enrollCourseSchema = z.object({}).strict();
 export const updateLessonProgressSchema = z
   .object({
     lastPositionSeconds: z.coerce.number().int().min(0).max(86400).optional(),
+    videoDurationSeconds: z.coerce.number().int().min(1).max(86400).optional(),
     watchedSecondsDelta: z.coerce.number().int().min(0).max(3600).optional(),
     markCompleted: z.boolean().optional(),
   })

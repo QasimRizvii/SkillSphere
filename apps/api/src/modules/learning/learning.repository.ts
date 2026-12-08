@@ -9,6 +9,7 @@ import type {
   EnrollmentStatus,
   LessonProgressDto,
   LessonType,
+  ModuleProgressSummaryDto,
   TeacherAssessmentDto,
 } from "@skillsphere/shared-types";
 import type { UpsertAssessmentInput } from "@skillsphere/validation";
@@ -42,6 +43,7 @@ export interface StoredEnrollmentRecord {
   lastLessonId: string | null;
   lastLessonTitle?: string | null;
   lastLessonType?: LessonType | null;
+  lastPositionSeconds?: number;
   progressPercent: number;
   completedLessonsCount: number;
   totalLessonsSnapshot: number;
@@ -50,6 +52,7 @@ export interface StoredEnrollmentRecord {
   remainingRequiredLessonsCount?: number;
   completedModulesCount?: number;
   totalModulesCount?: number;
+  moduleProgress?: ModuleProgressSummaryDto[];
   mandatoryQuizzesCount?: number;
   passedMandatoryQuizzesCount?: number;
   certificateEligible?: boolean;
@@ -66,7 +69,10 @@ export interface StoredLessonProgressRecord {
   lessonId: string;
   isCompleted: boolean;
   lastPositionSeconds: number;
+  videoDurationSeconds?: number | null;
+  watchPercent?: number;
   totalWatchedSeconds: number;
+  startedAt?: Date | null;
   completedAt: Date | null;
   updatedAt: Date;
 }
@@ -133,6 +139,9 @@ export function toEnrollmentDto(record: StoredEnrollmentRecord): EnrollmentDto {
     lastLessonId: record.lastLessonId,
     ...(record.lastLessonTitle !== undefined ? { lastLessonTitle: record.lastLessonTitle } : {}),
     ...(record.lastLessonType !== undefined ? { lastLessonType: record.lastLessonType } : {}),
+    ...(record.lastPositionSeconds !== undefined
+      ? { lastPositionSeconds: record.lastPositionSeconds }
+      : {}),
     progressPercent: record.progressPercent,
     completedLessonsCount: record.completedLessonsCount,
     totalLessonsSnapshot: record.totalLessonsSnapshot,
@@ -151,6 +160,7 @@ export function toEnrollmentDto(record: StoredEnrollmentRecord): EnrollmentDto {
     ...(record.totalModulesCount !== undefined
       ? { totalModulesCount: record.totalModulesCount }
       : {}),
+    ...(record.moduleProgress !== undefined ? { moduleProgress: record.moduleProgress } : {}),
     ...(record.mandatoryQuizzesCount !== undefined
       ? { mandatoryQuizzesCount: record.mandatoryQuizzesCount }
       : {}),
@@ -177,9 +187,56 @@ export function toLessonProgressDto(record: StoredLessonProgressRecord): LessonP
     lessonId: record.lessonId,
     isCompleted: record.isCompleted,
     lastPositionSeconds: record.lastPositionSeconds,
+    videoDurationSeconds: record.videoDurationSeconds ?? null,
+    watchPercent: record.watchPercent ?? (record.isCompleted ? 100 : 0),
     totalWatchedSeconds: record.totalWatchedSeconds,
+    startedAt: record.startedAt ? record.startedAt.toISOString() : null,
     completedAt: record.completedAt ? record.completedAt.toISOString() : null,
     updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+function computeWatchPercent(
+  isCompleted: boolean,
+  lastPositionSeconds: number,
+  videoDurationSeconds: number | null,
+): number {
+  if (isCompleted) return 100;
+  if (!videoDurationSeconds || videoDurationSeconds <= 0) return 0;
+  return Math.min(100, Math.round((lastPositionSeconds / videoDurationSeconds) * 100));
+}
+
+function mapMongoProgressDoc(doc: {
+  _id: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId;
+  courseId: mongoose.Types.ObjectId;
+  enrollmentId: mongoose.Types.ObjectId;
+  lessonId: string;
+  isCompleted: boolean;
+  lastPositionSeconds: number;
+  videoDurationSeconds?: number | null;
+  watchPercent?: number;
+  totalWatchedSeconds: number;
+  startedAt?: Date | null;
+  completedAt: Date | null;
+  updatedAt: Date;
+}): StoredLessonProgressRecord {
+  const duration = doc.videoDurationSeconds ?? null;
+  return {
+    id: doc._id.toString(),
+    userId: doc.userId.toString(),
+    courseId: doc.courseId.toString(),
+    enrollmentId: doc.enrollmentId.toString(),
+    lessonId: doc.lessonId,
+    isCompleted: doc.isCompleted,
+    lastPositionSeconds: doc.lastPositionSeconds,
+    videoDurationSeconds: duration,
+    watchPercent:
+      doc.watchPercent ?? computeWatchPercent(doc.isCompleted, doc.lastPositionSeconds, duration),
+    totalWatchedSeconds: doc.totalWatchedSeconds,
+    startedAt: doc.startedAt ?? doc.updatedAt,
+    completedAt: doc.completedAt,
+    updatedAt: doc.updatedAt,
   };
 }
 
@@ -296,6 +353,7 @@ export interface ILearningRepository {
     enrollmentId: string;
     lessonId: string;
     lastPositionSeconds?: number;
+    videoDurationSeconds?: number;
     watchedSecondsDelta?: number;
     markCompleted?: boolean;
   }): Promise<StoredLessonProgressRecord>;
@@ -524,18 +582,7 @@ export class MongoLearningRepository implements ILearningRepository {
   ): Promise<StoredLessonProgressRecord[]> {
     if (!isObjectIdString(userId) || !isObjectIdString(courseId)) return [];
     const docs = await LearningProgressModel.find({ userId, courseId }).lean();
-    return docs.map((doc) => ({
-      id: doc._id.toString(),
-      userId: doc.userId.toString(),
-      courseId: doc.courseId.toString(),
-      enrollmentId: doc.enrollmentId.toString(),
-      lessonId: doc.lessonId,
-      isCompleted: doc.isCompleted,
-      lastPositionSeconds: doc.lastPositionSeconds,
-      totalWatchedSeconds: doc.totalWatchedSeconds,
-      completedAt: doc.completedAt,
-      updatedAt: doc.updatedAt,
-    }));
+    return docs.map((doc) => mapMongoProgressDoc(doc));
   }
 
   public async listAllCourseProgressForCourse(
@@ -543,18 +590,7 @@ export class MongoLearningRepository implements ILearningRepository {
   ): Promise<StoredLessonProgressRecord[]> {
     if (!isObjectIdString(courseId)) return [];
     const docs = await LearningProgressModel.find({ courseId }).lean();
-    return docs.map((doc) => ({
-      id: doc._id.toString(),
-      userId: doc.userId.toString(),
-      courseId: doc.courseId.toString(),
-      enrollmentId: doc.enrollmentId.toString(),
-      lessonId: doc.lessonId,
-      isCompleted: doc.isCompleted,
-      lastPositionSeconds: doc.lastPositionSeconds,
-      totalWatchedSeconds: doc.totalWatchedSeconds,
-      completedAt: doc.completedAt,
-      updatedAt: doc.updatedAt,
-    }));
+    return docs.map((doc) => mapMongoProgressDoc(doc));
   }
 
   public async upsertLessonProgress(input: {
@@ -563,6 +599,7 @@ export class MongoLearningRepository implements ILearningRepository {
     enrollmentId: string;
     lessonId: string;
     lastPositionSeconds?: number;
+    videoDurationSeconds?: number;
     watchedSecondsDelta?: number;
     markCompleted?: boolean;
   }): Promise<StoredLessonProgressRecord> {
@@ -579,35 +616,59 @@ export class MongoLearningRepository implements ILearningRepository {
       input.lastPositionSeconds !== undefined
         ? input.lastPositionSeconds
         : (existing?.lastPositionSeconds ?? 0);
+    const videoDurationSeconds =
+      input.videoDurationSeconds !== undefined
+        ? input.videoDurationSeconds
+        : (existing?.videoDurationSeconds ?? null);
+    const watchPercent = computeWatchPercent(
+      isCompleted,
+      lastPositionSeconds,
+      videoDurationSeconds,
+    );
     const totalWatchedSeconds =
       (existing?.totalWatchedSeconds ?? 0) + (input.watchedSecondsDelta ?? 0);
 
-    const updated = await LearningProgressModel.findOneAndUpdate(
-      { userId: input.userId, courseId: input.courseId, lessonId: input.lessonId },
-      {
-        $set: {
-          enrollmentId: input.enrollmentId,
-          isCompleted,
-          lastPositionSeconds,
-          totalWatchedSeconds,
-          completedAt,
+    try {
+      const updated = await LearningProgressModel.findOneAndUpdate(
+        { userId: input.userId, courseId: input.courseId, lessonId: input.lessonId },
+        {
+          $setOnInsert: { startedAt: now },
+          $set: {
+            enrollmentId: input.enrollmentId,
+            isCompleted,
+            lastPositionSeconds,
+            videoDurationSeconds,
+            watchPercent,
+            totalWatchedSeconds,
+            completedAt,
+          },
         },
-      },
-      { upsert: true, new: true },
-    ).lean();
+        { upsert: true, new: true },
+      ).lean();
 
-    return {
-      id: updated!._id.toString(),
-      userId: updated!.userId.toString(),
-      courseId: updated!.courseId.toString(),
-      enrollmentId: updated!.enrollmentId.toString(),
-      lessonId: updated!.lessonId,
-      isCompleted: updated!.isCompleted,
-      lastPositionSeconds: updated!.lastPositionSeconds,
-      totalWatchedSeconds: updated!.totalWatchedSeconds,
-      completedAt: updated!.completedAt,
-      updatedAt: updated!.updatedAt,
-    };
+      return mapMongoProgressDoc(updated!);
+    } catch (err) {
+      // Retry safely once on concurrent first-insert unique index race (E11000)
+      if ((err as { code?: number })?.code === 11000) {
+        const retried = await LearningProgressModel.findOneAndUpdate(
+          { userId: input.userId, courseId: input.courseId, lessonId: input.lessonId },
+          {
+            $set: {
+              enrollmentId: input.enrollmentId,
+              isCompleted,
+              lastPositionSeconds,
+              videoDurationSeconds,
+              watchPercent,
+              completedAt,
+            },
+            $inc: { totalWatchedSeconds: input.watchedSecondsDelta ?? 0 },
+          },
+          { new: true },
+        ).lean();
+        if (retried) return mapMongoProgressDoc(retried);
+      }
+      throw err;
+    }
   }
 
   public async findAssessmentById(id: string): Promise<StoredAssessmentRecord | null> {
@@ -743,18 +804,7 @@ export class MongoLearningRepository implements ILearningRepository {
       .sort({ updatedAt: -1 })
       .limit(limit)
       .lean();
-    return docs.map((doc) => ({
-      id: doc._id.toString(),
-      userId: doc.userId.toString(),
-      courseId: doc.courseId.toString(),
-      enrollmentId: doc.enrollmentId.toString(),
-      lessonId: doc.lessonId,
-      isCompleted: doc.isCompleted,
-      lastPositionSeconds: doc.lastPositionSeconds,
-      totalWatchedSeconds: doc.totalWatchedSeconds,
-      completedAt: doc.completedAt,
-      updatedAt: doc.updatedAt,
-    }));
+    return docs.map((doc) => mapMongoProgressDoc(doc));
   }
 
   public async listRecentUserAttempts(
@@ -1182,6 +1232,7 @@ export class InMemoryLearningRepository implements ILearningRepository {
     enrollmentId: string;
     lessonId: string;
     lastPositionSeconds?: number;
+    videoDurationSeconds?: number;
     watchedSecondsDelta?: number;
     markCompleted?: boolean;
   }): Promise<StoredLessonProgressRecord> {
@@ -1189,6 +1240,14 @@ export class InMemoryLearningRepository implements ILearningRepository {
     const existing = this.progress.get(key);
     const now = new Date();
     const isCompleted = Boolean(existing?.isCompleted) || Boolean(input.markCompleted);
+    const lastPositionSeconds =
+      input.lastPositionSeconds !== undefined
+        ? input.lastPositionSeconds
+        : (existing?.lastPositionSeconds ?? 0);
+    const videoDurationSeconds =
+      input.videoDurationSeconds !== undefined
+        ? input.videoDurationSeconds
+        : (existing?.videoDurationSeconds ?? null);
 
     const record: StoredLessonProgressRecord = {
       id: existing?.id ?? new mongoose.Types.ObjectId().toString(),
@@ -1197,11 +1256,11 @@ export class InMemoryLearningRepository implements ILearningRepository {
       enrollmentId: input.enrollmentId,
       lessonId: input.lessonId,
       isCompleted,
-      lastPositionSeconds:
-        input.lastPositionSeconds !== undefined
-          ? input.lastPositionSeconds
-          : (existing?.lastPositionSeconds ?? 0),
+      lastPositionSeconds,
+      videoDurationSeconds,
+      watchPercent: computeWatchPercent(isCompleted, lastPositionSeconds, videoDurationSeconds),
       totalWatchedSeconds: (existing?.totalWatchedSeconds ?? 0) + (input.watchedSecondsDelta ?? 0),
+      startedAt: existing?.startedAt ?? now,
       completedAt: isCompleted ? (existing?.completedAt ?? now) : null,
       updatedAt: now,
     };

@@ -23,7 +23,11 @@ interface CourseVideoPlayerProps {
   captionsVtt?: string | null;
   initialPositionSeconds: number;
   onRetryMedia?: () => void;
-  onCheckpoint?: (positionSeconds: number, watchedDeltaSeconds: number) => void;
+  onCheckpoint?: (
+    positionSeconds: number,
+    watchedDeltaSeconds: number,
+    durationSeconds?: number,
+  ) => void;
   onEnded?: () => void;
   videoRef?: React.RefObject<HTMLVideoElement | null>;
 }
@@ -121,10 +125,13 @@ export function CourseVideoPlayer({
   const flushCheckpoint = (forcePosition?: number) => {
     if (!onCheckpoint || !videoRef.current) return;
     const sec = Math.round(forcePosition ?? videoRef.current.currentTime ?? 0);
+    const total = Number.isFinite(videoRef.current.duration)
+      ? Math.round(videoRef.current.duration)
+      : 0;
     const delta = Math.max(0, sec - lastSavedSecRef.current);
-    if (delta >= 5) {
+    if (delta >= 5 || sec !== lastSavedSecRef.current) {
       lastSavedSecRef.current = sec;
-      onCheckpoint(sec, delta);
+      onCheckpoint(sec, delta, total > 0 ? total : undefined);
     }
   };
 

@@ -2,6 +2,17 @@ import type { CourseLevel, LessonType } from "./course.js";
 
 export type EnrollmentStatus = "active" | "completed" | "revoked";
 
+export interface ModuleProgressSummaryDto {
+  sectionId: string;
+  title: string;
+  totalLessons: number;
+  completedLessons: number;
+  requiredLessons: number;
+  completedRequiredLessons: number;
+  progressPercent: number;
+  isCompleted: boolean;
+}
+
 export interface EnrollmentDto {
   id: string;
   userId: string;
@@ -19,6 +30,7 @@ export interface EnrollmentDto {
   lastLessonId: string | null;
   lastLessonTitle?: string | null;
   lastLessonType?: LessonType | null;
+  lastPositionSeconds?: number;
   progressPercent: number;
   completedLessonsCount: number;
   totalLessonsSnapshot: number;
@@ -27,6 +39,7 @@ export interface EnrollmentDto {
   remainingRequiredLessonsCount?: number;
   completedModulesCount?: number;
   totalModulesCount?: number;
+  moduleProgress?: ModuleProgressSummaryDto[];
   mandatoryQuizzesCount?: number;
   passedMandatoryQuizzesCount?: number;
   certificateEligible?: boolean;
@@ -43,7 +56,10 @@ export interface LessonProgressDto {
   lessonId: string;
   isCompleted: boolean;
   lastPositionSeconds: number;
+  videoDurationSeconds?: number | null;
+  watchPercent?: number;
   totalWatchedSeconds: number;
+  startedAt?: string | null;
   completedAt: string | null;
   updatedAt: string;
 }

@@ -7,7 +7,10 @@ export interface LearningProgressDocument {
   lessonId: string;
   isCompleted: boolean;
   lastPositionSeconds: number;
+  videoDurationSeconds: number | null;
+  watchPercent: number;
   totalWatchedSeconds: number;
+  startedAt: Date;
   completedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -23,7 +26,10 @@ const learningProgressSchema = new Schema<LearningProgressDocument>(
     lessonId: { type: String, required: true, index: true },
     isCompleted: { type: Boolean, required: true, default: false },
     lastPositionSeconds: { type: Number, required: true, min: 0, default: 0 },
+    videoDurationSeconds: { type: Number, min: 1, default: null },
+    watchPercent: { type: Number, required: true, min: 0, max: 100, default: 0 },
     totalWatchedSeconds: { type: Number, required: true, min: 0, default: 0 },
+    startedAt: { type: Date, required: true, default: Date.now },
     completedAt: { type: Date, default: null },
   },
   {

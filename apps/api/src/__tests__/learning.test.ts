@@ -328,7 +328,38 @@ describe("M5 LMS: Enrollment, Player, Protected Media, Progress, Quizzes & Certi
       .set("Authorization", `Bearer ${learner.token}`);
     expect(enrolledMedia.status).toBe(200);
 
-    // 5. Server-side progress tracking + quiz gating
+    // 5. Server-side progress tracking, checkpoints, IDOR block, & quiz gating
+    const idorProgress = await request(harness.app)
+      .patch(`/api/v1/learning/courses/${freeCourseId}/lessons/${videoLessonId}/progress`)
+      .set("Authorization", `Bearer ${bystander.token}`)
+      .send({ lastPositionSeconds: 45, videoDurationSeconds: 120 });
+    expect(idorProgress.status).toBe(403);
+
+    const startLessonRes = await request(harness.app)
+      .patch(`/api/v1/learning/courses/${freeCourseId}/lessons/${videoLessonId}/progress`)
+      .set("Authorization", `Bearer ${learner.token}`)
+      .send({ lastPositionSeconds: 60, videoDurationSeconds: 120, watchedSecondsDelta: 60 });
+    expect(startLessonRes.status).toBe(200);
+    expect(startLessonRes.body.data.progress.startedAt).toBeTruthy();
+    expect(startLessonRes.body.data.progress.isCompleted).toBe(false);
+    expect(startLessonRes.body.data.progress.watchPercent).toBe(50);
+    expect(startLessonRes.body.data.enrollment.lastLessonId).toBe(videoLessonId);
+    expect(startLessonRes.body.data.enrollment.lastPositionSeconds).toBe(60);
+    expect(startLessonRes.body.data.enrollment.moduleProgress).toHaveLength(1);
+    expect(startLessonRes.body.data.enrollment.moduleProgress[0].progressPercent).toBe(0);
+
+    // Reaching >= 90% of video duration auto-completes the lesson cleanly without duplicate records
+    const autoCompleteRes = await request(harness.app)
+      .patch(`/api/v1/learning/courses/${freeCourseId}/lessons/${videoLessonId}/progress`)
+      .set("Authorization", `Bearer ${learner.token}`)
+      .send({ lastPositionSeconds: 110, videoDurationSeconds: 120, watchedSecondsDelta: 50 });
+    expect(autoCompleteRes.status).toBe(200);
+    expect(autoCompleteRes.body.data.progress.isCompleted).toBe(true);
+    expect(autoCompleteRes.body.data.progress.watchPercent).toBe(100);
+    expect(autoCompleteRes.body.data.progress.startedAt).toBe(
+      startLessonRes.body.data.progress.startedAt,
+    );
+
     const fakeQuizComplete = await request(harness.app)
       .patch(`/api/v1/learning/courses/${freeCourseId}/lessons/${quizLessonId}/progress`)
       .set("Authorization", `Bearer ${learner.token}`)
@@ -339,7 +370,7 @@ describe("M5 LMS: Enrollment, Player, Protected Media, Progress, Quizzes & Certi
     const prog1 = await request(harness.app)
       .patch(`/api/v1/learning/courses/${freeCourseId}/lessons/${videoLessonId}/progress`)
       .set("Authorization", `Bearer ${learner.token}`)
-      .send({ lastPositionSeconds: 180, watchedSecondsDelta: 180, markCompleted: true });
+      .send({ lastPositionSeconds: 180, watchedSecondsDelta: 70, markCompleted: true });
     expect(prog1.status).toBe(200);
     expect(prog1.body.data.enrollment.progressPercent).toBe(33);
     expect(prog1.body.data.progress.lastPositionSeconds).toBe(180);

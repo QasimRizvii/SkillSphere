@@ -79,6 +79,14 @@ export function CoursePlayerPage() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({});
   const [mediaRetryNonce, setMediaRetryNonce] = useState(0);
+  const [syncStatus, setSyncStatus] = useState<"idle" | "saving" | "saved" | "queued">("idle");
+  const pendingCheckpointRef = useRef<{
+    courseId: string;
+    lessonId: string;
+    positionSeconds: number;
+    deltaSeconds: number;
+    videoDurationSeconds?: number;
+  } | null>(null);
 
   const [assessment, setAssessment] = useState<AssessmentDto | null>(null);
   const [quizLoading, setQuizLoading] = useState(false);
@@ -152,6 +160,24 @@ export function CoursePlayerPage() {
         payload.course.sections[0];
       if (activeSec) {
         setExpandedModules({ [activeSec.sectionId]: true });
+      }
+      if (
+        resumeLesson &&
+        payload.course.sections.some((s) => s.lessons.some((l) => l.lessonId === resumeLesson)) &&
+        (!map[resumeLesson] || payload.enrollment.lastLessonId !== resumeLesson)
+      ) {
+        updateLessonProgress(payload.course.id, resumeLesson, {})
+          .then((res) => {
+            if (!res?.progress) return;
+            setProgressMap((prev) => ({
+              ...prev,
+              [res.progress.lessonId]: res.progress,
+            }));
+            if (res.enrollment) {
+              setEnrollment(res.enrollment);
+            }
+          })
+          .catch(() => {});
       }
       listCourseDiscussions(payload.course.id)
         .then(setThreads)
@@ -276,6 +302,21 @@ export function CoursePlayerPage() {
     }
   };
 
+  const recordLessonOpened = useCallback((targetCourseId: string, lessonId: string) => {
+    updateLessonProgress(targetCourseId, lessonId, {})
+      .then((res) => {
+        if (!res?.progress) return;
+        setProgressMap((prev) => ({
+          ...prev,
+          [res.progress.lessonId]: res.progress,
+        }));
+        if (res.enrollment) {
+          setEnrollment(res.enrollment);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const selectLesson = (lessonId: string, opts?: { preserveNotice?: boolean }) => {
     setActiveLessonId(lessonId);
     if (!opts?.preserveNotice) {
@@ -285,6 +326,9 @@ export function CoursePlayerPage() {
     setAiDrawerError(null);
     setAssistMap({});
     setSearchParams({ lesson: lessonId }, { replace: true });
+    if (course && !opts?.preserveNotice) {
+      recordLessonOpened(course.id, lessonId);
+    }
   };
 
   const activeAiMessages = activeLesson ? (aiMessagesByLesson[activeLesson.lessonId] ?? []) : [];
@@ -406,24 +450,93 @@ export function CoursePlayerPage() {
   };
 
   const handleSilentCheckpoint = useCallback(
-    async (positionSeconds: number, deltaSeconds: number) => {
+    async (positionSeconds: number, deltaSeconds: number, videoDurationSeconds?: number) => {
       if (!course || !activeLesson) return;
+      setSyncStatus("saving");
       try {
         const res = await updateLessonProgress(course.id, activeLesson.lessonId, {
           lastPositionSeconds: positionSeconds,
-          watchedSecondsDelta: deltaSeconds,
+          ...(deltaSeconds > 0 ? { watchedSecondsDelta: deltaSeconds } : {}),
+          ...(videoDurationSeconds && videoDurationSeconds > 0 ? { videoDurationSeconds } : {}),
         });
-        setProgressMap((prev) => ({
-          ...prev,
-          [res.progress.lessonId]: res.progress,
-        }));
-        setEnrollment(res.enrollment);
+        pendingCheckpointRef.current = null;
+        if (res?.progress) {
+          setProgressMap((prev) => ({
+            ...prev,
+            [res.progress.lessonId]: res.progress,
+          }));
+        }
+        if (res?.enrollment) {
+          setEnrollment(res.enrollment);
+        }
+        if (res?.certificateIssued) {
+          setCelebrationCert(res.certificateIssued);
+        }
+        setSyncStatus("saved");
       } catch {
-        // Ignore transient background checkpoint errors during active playback
+        // Queue checkpoint for automatic retry once connectivity returns
+        pendingCheckpointRef.current = {
+          courseId: course.id,
+          lessonId: activeLesson.lessonId,
+          positionSeconds,
+          deltaSeconds,
+          videoDurationSeconds,
+        };
+        setSyncStatus("queued");
       }
     },
     [course, activeLesson],
   );
+
+  useEffect(() => {
+    const flushQueued = () => {
+      const pending = pendingCheckpointRef.current;
+      if (!pending) return;
+      void updateLessonProgress(pending.courseId, pending.lessonId, {
+        lastPositionSeconds: pending.positionSeconds,
+        ...(pending.deltaSeconds > 0 ? { watchedSecondsDelta: pending.deltaSeconds } : {}),
+        ...(pending.videoDurationSeconds && pending.videoDurationSeconds > 0
+          ? { videoDurationSeconds: pending.videoDurationSeconds }
+          : {}),
+      })
+        .then((res) => {
+          pendingCheckpointRef.current = null;
+          if (res?.progress) {
+            setProgressMap((prev) => ({
+              ...prev,
+              [res.progress.lessonId]: res.progress,
+            }));
+          }
+          if (res?.enrollment) {
+            setEnrollment(res.enrollment);
+          }
+          setSyncStatus("saved");
+        })
+        .catch(() => {});
+    };
+
+    const handlePageHide = () => {
+      if (!course || !activeLesson || !videoRef.current) return;
+      const el = videoRef.current;
+      const currentSec = Math.round(el.currentTime ?? 0);
+      const prevSec = progressMap[activeLesson.lessonId]?.lastPositionSeconds ?? 0;
+      if (Math.abs(currentSec - prevSec) < 2) return;
+      const durSec = Number.isFinite(el.duration) ? Math.round(el.duration) : 0;
+      const delta = currentSec > prevSec ? currentSec - prevSec : 0;
+      void updateLessonProgress(course.id, activeLesson.lessonId, {
+        lastPositionSeconds: currentSec,
+        ...(delta > 0 ? { watchedSecondsDelta: delta } : {}),
+        ...(durSec > 0 ? { videoDurationSeconds: durSec } : {}),
+      }).catch(() => {});
+    };
+
+    window.addEventListener("online", flushQueued);
+    window.addEventListener("pagehide", handlePageHide);
+    return () => {
+      window.removeEventListener("online", flushQueued);
+      window.removeEventListener("pagehide", handlePageHide);
+    };
+  }, [course, activeLesson, progressMap]);
 
   const handleSaveProgress = async (opts: { markCompleted?: boolean; deltaSeconds?: number }) => {
     if (!course || !activeLesson) return;
@@ -433,12 +546,17 @@ export function CoursePlayerPage() {
 
     const prevPos = progressMap[activeLesson.lessonId]?.lastPositionSeconds ?? 0;
     const nextPos = prevPos + (opts.deltaSeconds ?? 0);
+    const durSec =
+      videoRef.current && Number.isFinite(videoRef.current.duration)
+        ? Math.round(videoRef.current.duration)
+        : 0;
 
     try {
       const res = await updateLessonProgress(course.id, activeLesson.lessonId, {
         ...(opts.deltaSeconds
           ? { lastPositionSeconds: nextPos, watchedSecondsDelta: opts.deltaSeconds }
           : {}),
+        ...(durSec > 0 ? { videoDurationSeconds: durSec } : {}),
         ...(opts.markCompleted !== undefined ? { markCompleted: opts.markCompleted } : {}),
       });
 
@@ -578,6 +696,13 @@ export function CoursePlayerPage() {
               <p className="text-xs text-text-secondary">
                 {enrollment.completedLessonsCount} of {enrollment.totalLessonsSnapshot} lessons
                 completed • {enrollment.progressPercent}%
+                {syncStatus === "saving"
+                  ? " • Saving progress..."
+                  : syncStatus === "queued"
+                    ? " • Offline sync queued"
+                    : syncStatus === "saved"
+                      ? " • Progress synced"
+                      : ""}
               </p>
             </div>
           </div>
@@ -740,11 +865,19 @@ export function CoursePlayerPage() {
 
                   <div className="space-y-2.5">
                     {course.sections.map((section) => {
-                      const modDoneCount = section.lessons.filter(
-                        (les) => progressMap[les.lessonId]?.isCompleted,
-                      ).length;
-                      const modTotal = section.lessons.length;
-                      const isModuleComplete = modTotal > 0 && modDoneCount === modTotal;
+                      const modSummary = enrollment.moduleProgress?.find(
+                        (m) => m.sectionId === section.sectionId,
+                      );
+                      const modDoneCount =
+                        modSummary?.completedLessons ??
+                        section.lessons.filter((les) => progressMap[les.lessonId]?.isCompleted)
+                          .length;
+                      const modTotal = modSummary?.totalLessons ?? section.lessons.length;
+                      const modPercent =
+                        modSummary?.progressPercent ??
+                        (modTotal > 0 ? Math.round((modDoneCount / modTotal) * 100) : 0);
+                      const isModuleComplete =
+                        modSummary?.isCompleted ?? (modTotal > 0 && modDoneCount === modTotal);
                       const containsActive = section.lessons.some(
                         (l) => l.lessonId === activeLesson?.lessonId,
                       );
@@ -777,7 +910,7 @@ export function CoursePlayerPage() {
                                 <span className="truncate">{section.title}</span>
                               </p>
                               <p className="mt-0.5 pl-5 text-[11px] text-text-secondary">
-                                {modDoneCount}/{modTotal} completed
+                                {modDoneCount}/{modTotal} completed • {modPercent}%
                               </p>
                             </div>
                             {isModuleComplete ? (
@@ -790,8 +923,10 @@ export function CoursePlayerPage() {
                           {isExpanded ? (
                             <ul className="space-y-1 border-t border-border-subtle bg-surface-card p-1.5">
                               {section.lessons.map((lesson) => {
-                                const done = Boolean(progressMap[lesson.lessonId]?.isCompleted);
+                                const lesProgress = progressMap[lesson.lessonId];
+                                const done = Boolean(lesProgress?.isCompleted);
                                 const isActive = activeLesson?.lessonId === lesson.lessonId;
+                                const watchPct = lesProgress?.watchPercent ?? 0;
                                 return (
                                   <li key={lesson.lessonId}>
                                     <button
@@ -825,6 +960,11 @@ export function CoursePlayerPage() {
                                         <span className="truncate">{lesson.title}</span>
                                       </span>
                                       <span className="shrink-0 text-[11px] text-text-secondary">
+                                        {!done && watchPct > 0
+                                          ? `${watchPct}% • `
+                                          : !done && lesProgress?.startedAt
+                                            ? "Started • "
+                                            : ""}
                                         {lesson.durationMinutes}m
                                       </span>
                                     </button>
@@ -1055,8 +1195,8 @@ export function CoursePlayerPage() {
                           initialPositionSeconds={activeProgress?.lastPositionSeconds ?? 0}
                           videoRef={videoRef}
                           onRetryMedia={() => setMediaRetryNonce((n) => n + 1)}
-                          onCheckpoint={(posSec, deltaSec) => {
-                            void handleSilentCheckpoint(posSec, deltaSec);
+                          onCheckpoint={(posSec, deltaSec, durSec) => {
+                            void handleSilentCheckpoint(posSec, deltaSec, durSec);
                           }}
                           onEnded={() => {
                             if (!activeProgress?.isCompleted) {

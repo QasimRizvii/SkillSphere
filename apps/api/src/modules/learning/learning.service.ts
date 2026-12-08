@@ -8,6 +8,7 @@ import type {
   CourseDetailDto,
   EnrollmentDto,
   LessonProgressDto,
+  ModuleProgressSummaryDto,
   RecentLessonActivityDto,
   RecentQuizResultDto,
   StudentLearningDashboardDto,
@@ -62,6 +63,7 @@ interface CompletionMetrics {
   remainingRequiredLessonsCount: number;
   completedModulesCount: number;
   totalModulesCount: number;
+  moduleProgress: ModuleProgressSummaryDto[];
   mandatoryQuizzesCount: number;
   passedMandatoryQuizzesCount: number;
   certificateEligible: boolean;
@@ -146,15 +148,30 @@ function computeCourseCompletionMetrics(
     isQuizPassed(settings.finalAssessmentLessonId);
 
   let completedModulesCount = 0;
-  for (const section of course.sections) {
-    if (section.lessons.length === 0) continue;
+  const moduleProgress: ModuleProgressSummaryDto[] = [];
+  for (const section of [...course.sections].sort((a, b) => a.order - b.order)) {
+    const sectionTotal = section.lessons.length;
+    const sectionDone = section.lessons.filter((les) => isLessonSatisfied(les)).length;
     const sectionReq = section.lessons.filter((les) =>
       requiredLessons.some((r) => r.lesson.lessonId === les.lessonId),
     );
     const targets = sectionReq.length > 0 ? sectionReq : section.lessons;
-    if (targets.every((les) => isLessonSatisfied(les))) {
+    const sectionReqDone = targets.filter((les) => isLessonSatisfied(les)).length;
+    const isModDone = targets.length > 0 && sectionReqDone === targets.length;
+    if (isModDone) {
       completedModulesCount += 1;
     }
+    moduleProgress.push({
+      sectionId: section.sectionId,
+      title: section.title,
+      totalLessons: sectionTotal,
+      completedLessons: sectionDone,
+      requiredLessons: targets.length,
+      completedRequiredLessons: sectionReqDone,
+      progressPercent:
+        targets.length > 0 ? Math.min(100, Math.round((sectionReqDone / targets.length) * 100)) : 0,
+      isCompleted: isModDone,
+    });
   }
 
   const certificateEligible =
@@ -172,6 +189,7 @@ function computeCourseCompletionMetrics(
     remainingRequiredLessonsCount,
     completedModulesCount,
     totalModulesCount: course.sections.length,
+    moduleProgress,
     mandatoryQuizzesCount,
     passedMandatoryQuizzesCount,
     certificateEligible,
@@ -286,6 +304,9 @@ export class LearningService {
           (item) => item.lesson.lessonId === enrollment.lastLessonId,
         )?.lesson
       : undefined;
+    const lastProgress = enrollment.lastLessonId
+      ? progressRecords.find((p) => p.lessonId === enrollment.lastLessonId)
+      : undefined;
 
     return toEnrollmentDto({
       ...enrollment,
@@ -293,11 +314,13 @@ export class LearningService {
       totalDurationMinutes: resolvedCourse.totalDurationMinutes,
       lastLessonTitle: resolvedLastLesson?.title ?? null,
       lastLessonType: resolvedLastLesson?.type ?? null,
+      lastPositionSeconds: lastProgress?.lastPositionSeconds ?? 0,
       requiredLessonsCount: metrics.requiredLessonsCount,
       completedRequiredLessonsCount: metrics.completedRequiredLessonsCount,
       remainingRequiredLessonsCount: metrics.remainingRequiredLessonsCount,
       completedModulesCount: metrics.completedModulesCount,
       totalModulesCount: metrics.totalModulesCount,
+      moduleProgress: metrics.moduleProgress,
       mandatoryQuizzesCount: metrics.mandatoryQuizzesCount,
       passedMandatoryQuizzesCount: metrics.passedMandatoryQuizzesCount,
       certificateEligible: metrics.certificateEligible,
@@ -648,8 +671,17 @@ export class LearningService {
       throw new AppError("Lesson not found in course", 404, "LESSON_NOT_FOUND");
     }
 
+    // Automatically complete non-quiz video lessons once learner reaches >= 90% of real video duration
+    const shouldAutoCompleteVideo =
+      targetLesson.lesson.type === "video" &&
+      Boolean(input.videoDurationSeconds && input.videoDurationSeconds > 0) &&
+      input.lastPositionSeconds !== undefined &&
+      input.lastPositionSeconds >= Math.floor(input.videoDurationSeconds! * 0.9);
+    const effectiveMarkCompleted =
+      input.markCompleted ?? (shouldAutoCompleteVideo ? true : undefined);
+
     // Prevent arbitrary quiz lesson completion without passing its assessment
-    if (input.markCompleted && targetLesson.lesson.type === "quiz") {
+    if (effectiveMarkCompleted && targetLesson.lesson.type === "quiz") {
       const assessment = await this.learningRepo.findAssessmentByLessonId(course.id, lessonId);
       if (assessment) {
         const attempts = await this.learningRepo.listUserAttempts(userId, assessment.id);
@@ -671,10 +703,13 @@ export class LearningService {
       ...(input.lastPositionSeconds !== undefined
         ? { lastPositionSeconds: input.lastPositionSeconds }
         : {}),
+      ...(input.videoDurationSeconds !== undefined
+        ? { videoDurationSeconds: input.videoDurationSeconds }
+        : {}),
       ...(input.watchedSecondsDelta !== undefined
         ? { watchedSecondsDelta: input.watchedSecondsDelta }
         : {}),
-      ...(input.markCompleted !== undefined ? { markCompleted: input.markCompleted } : {}),
+      ...(effectiveMarkCompleted !== undefined ? { markCompleted: effectiveMarkCompleted } : {}),
     });
 
     const summary = await this.recalculateAndMaybeIssueCertificate(
@@ -686,7 +721,7 @@ export class LearningService {
 
     return {
       progress: toLessonProgressDto(savedProgress),
-      enrollment: toEnrollmentDto(summary.enrollment),
+      enrollment: await this.decorateEnrollmentDto(summary.enrollment, course),
       certificateIssued: summary.certificateIssued,
     };
   }
