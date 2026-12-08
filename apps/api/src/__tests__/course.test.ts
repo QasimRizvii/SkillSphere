@@ -288,6 +288,7 @@ describe("M4 Course Marketplace, Authoring Studio & Admin Moderation API", () =>
                 durationMinutes: 8,
                 isFreePreview: true,
                 mediaAssetKey: "preview-welcome.mp4",
+                captionsVtt: "WEBVTT\n\n00:00.000 --> 00:03.000\nSystem architecture overview",
                 order: 0,
               },
               {
@@ -298,13 +299,30 @@ describe("M4 Course Marketplace, Authoring Studio & Admin Moderation API", () =>
                 mediaAssetKey: "secret-paid-lesson-2.mp4",
                 order: 1,
               },
+              {
+                title: "Retrieval Pipeline Assignment",
+                type: "assignment",
+                durationMinutes: 20,
+                isFreePreview: false,
+                order: 2,
+              },
+              {
+                title: "Live Q&A Clinic",
+                type: "live",
+                durationMinutes: 15,
+                isFreePreview: false,
+                order: 3,
+              },
             ],
           },
         ],
       });
     expect(curriculumRes.status).toBe(200);
-    expect(curriculumRes.body.data.course.totalLessons).toBe(2);
-    expect(curriculumRes.body.data.course.totalDurationMinutes).toBe(30);
+    expect(curriculumRes.body.data.course.totalLessons).toBe(4);
+    expect(curriculumRes.body.data.course.totalDurationMinutes).toBe(65);
+    expect(curriculumRes.body.data.course.sections[0].lessons[0].captionsVtt).toContain("WEBVTT");
+    expect(curriculumRes.body.data.course.sections[0].lessons[2].type).toBe("assignment");
+    expect(curriculumRes.body.data.course.sections[0].lessons[3].type).toBe("live");
 
     // Submit course A -> pending_review
     const submitRes = await request(harness.app)

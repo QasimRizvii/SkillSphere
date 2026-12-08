@@ -3,7 +3,7 @@ export type CourseStatus =
 
 export type CourseLevel = "beginner" | "intermediate" | "advanced" | "all_levels";
 
-export type LessonType = "video" | "article" | "quiz" | "resource";
+export type LessonType = "video" | "article" | "quiz" | "resource" | "assignment" | "live";
 
 export type CourseCurrency = "INR" | "USD";
 
@@ -55,6 +55,7 @@ export interface CourseLessonDto {
   isFreePreview: boolean;
   isMandatory?: boolean;
   mediaAssetKey?: string | null;
+  captionsVtt?: string | null;
   order: number;
 }
 

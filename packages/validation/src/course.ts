@@ -2,7 +2,14 @@ import { z } from "zod";
 import { paginationQuerySchema } from "./common.js";
 
 export const courseLevelSchema = z.enum(["beginner", "intermediate", "advanced", "all_levels"]);
-export const lessonTypeSchema = z.enum(["video", "article", "quiz", "resource"]);
+export const lessonTypeSchema = z.enum([
+  "video",
+  "article",
+  "quiz",
+  "resource",
+  "assignment",
+  "live",
+]);
 export const courseCurrencySchema = z.enum(["INR", "USD"]);
 
 export const coursePricingSchema = z
@@ -82,6 +89,7 @@ export const courseLessonInputSchema = z
     isFreePreview: z.boolean().default(false),
     isMandatory: z.boolean().optional().default(true),
     mediaAssetKey: z.string().trim().max(255).nullable().optional().default(null),
+    captionsVtt: z.string().trim().max(20000).nullable().optional().default(null),
     order: z.coerce.number().int().min(0).max(500),
   })
   .strict();

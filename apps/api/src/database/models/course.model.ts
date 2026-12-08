@@ -17,6 +17,7 @@ export interface EmbeddedCourseLesson {
   isFreePreview: boolean;
   isMandatory: boolean;
   mediaAssetKey: string | null;
+  captionsVtt?: string | null;
   order: number;
 }
 
@@ -76,13 +77,14 @@ const courseLessonSchema = new Schema<EmbeddedCourseLesson>(
     description: { type: String, trim: true, maxlength: 1000, default: "" },
     type: {
       type: String,
-      enum: ["video", "article", "quiz", "resource"],
+      enum: ["video", "article", "quiz", "resource", "assignment", "live"],
       required: true,
     },
     durationMinutes: { type: Number, required: true, min: 1, max: 600 },
     isFreePreview: { type: Boolean, required: true, default: false },
     isMandatory: { type: Boolean, required: true, default: true },
     mediaAssetKey: { type: String, default: null },
+    captionsVtt: { type: String, default: null, maxlength: 20000 },
     order: { type: Number, required: true, min: 0 },
   },
   { _id: false },

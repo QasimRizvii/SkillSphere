@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  ClipboardList,
   Clock,
   Eye,
   FileText,
@@ -25,6 +26,7 @@ import {
   Lock,
   MessageSquare,
   PlayCircle,
+  Radio,
   ShieldCheck,
   Star,
   Users,
@@ -69,6 +71,12 @@ function LessonTypeIcon({ type }: { type: LessonType }) {
   }
   if (type === "resource") {
     return <FolderDown className="h-4 w-4 shrink-0 text-teal-600" aria-hidden="true" />;
+  }
+  if (type === "assignment") {
+    return <ClipboardList className="h-4 w-4 shrink-0 text-indigo-600" aria-hidden="true" />;
+  }
+  if (type === "live") {
+    return <Radio className="h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />;
   }
   return <FileText className="h-4 w-4 shrink-0 text-brand-secondary" aria-hidden="true" />;
 }

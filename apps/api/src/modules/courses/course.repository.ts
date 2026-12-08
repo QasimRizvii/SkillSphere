@@ -133,6 +133,50 @@ export function computeCurriculumMetrics(sections: EmbeddedCourseSection[]): {
   return { totalDurationMinutes, totalLessons };
 }
 
+export function normalizeCurriculumSections(
+  sections: Array<{
+    sectionId?: string;
+    title: string;
+    description?: string;
+    order: number;
+    lessons: Array<{
+      lessonId?: string;
+      title: string;
+      description?: string;
+      type: EmbeddedCourseSection["lessons"][number]["type"];
+      durationMinutes: number;
+      isFreePreview: boolean;
+      isMandatory?: boolean;
+      mediaAssetKey?: string | null;
+      captionsVtt?: string | null;
+      order: number;
+    }>;
+  }>,
+): EmbeddedCourseSection[] {
+  return [...sections]
+    .sort((a, b) => a.order - b.order)
+    .map((section, sectionIdx) => ({
+      sectionId: section.sectionId ?? crypto.randomUUID(),
+      title: section.title,
+      description: section.description ?? "",
+      order: sectionIdx,
+      lessons: [...section.lessons]
+        .sort((a, b) => a.order - b.order)
+        .map((lesson, lessonIdx) => ({
+          lessonId: lesson.lessonId ?? crypto.randomUUID(),
+          title: lesson.title,
+          description: lesson.description ?? "",
+          type: lesson.type,
+          durationMinutes: lesson.durationMinutes,
+          isFreePreview: lesson.isFreePreview,
+          isMandatory: lesson.isMandatory ?? true,
+          mediaAssetKey: lesson.mediaAssetKey ?? null,
+          captionsVtt: lesson.captionsVtt ?? null,
+          order: lessonIdx,
+        })),
+    }));
+}
+
 export function toCategoryDto(record: StoredCategoryRecord): CategoryDto {
   return {
     id: record.id,
@@ -228,6 +272,7 @@ export function toCourseDetailDto(
               ? lesson.mediaAssetKey
               : null
             : lesson.mediaAssetKey,
+          captionsVtt: lesson.captionsVtt ?? null,
           order: lesson.order,
         })),
     }));

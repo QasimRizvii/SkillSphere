@@ -404,4 +404,78 @@ describe("SkillSphere M5 LMS: Dashboard, Player, Quizzes & Certificates UI", () 
       await user.click(expandAll);
     }
   });
+
+  it("renders honest video-unavailable state, custom player controls when media is loaded, and module progress indicators", async () => {
+    const origCreateObjectUrl = URL.createObjectURL;
+    const origRevokeObjectUrl = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:http://localhost/mock-video");
+    URL.revokeObjectURL = vi.fn();
+
+    try {
+      // 1. Video lesson with NO mediaAssetKey -> honest unavailable state (no fake player)
+      vi.spyOn(learningService, "getCoursePlayer").mockResolvedValue({
+        course: {
+          ...SAMPLE_COURSE,
+          sections: [
+            {
+              ...SAMPLE_COURSE.sections[0]!,
+              lessons: [
+                {
+                  ...SAMPLE_COURSE.sections[0]!.lessons[0]!,
+                  mediaAssetKey: null,
+                },
+                SAMPLE_COURSE.sections[0]!.lessons[1]!,
+              ],
+            },
+          ],
+        },
+        enrollment: ACTIVE_ENROLLMENT,
+        lessonProgress: [],
+      });
+
+      const unavailableView = renderAt("/learn/typescript-systems");
+      expect(await screen.findByText(/Video not available for this lesson/i)).toBeInTheDocument();
+      expect(screen.getByText(/0\/2 completed/i)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Previous Lesson/i })).toBeDisabled();
+      expect(screen.getByRole("button", { name: /Next Lesson/i })).toBeEnabled();
+      unavailableView.unmount();
+
+      // 2. Video lesson WITH mediaAssetKey & captionsVtt -> renders custom video player controls
+      vi.spyOn(learningService, "getCoursePlayer").mockResolvedValue({
+        course: {
+          ...SAMPLE_COURSE,
+          sections: [
+            {
+              ...SAMPLE_COURSE.sections[0]!,
+              lessons: [
+                {
+                  ...SAMPLE_COURSE.sections[0]!.lessons[0]!,
+                  mediaAssetKey: "courses/c1/lesson1.mp4",
+                  captionsVtt: "WEBVTT\n\n00:00.000 --> 00:04.000\nStrict TypeScript intro",
+                },
+                SAMPLE_COURSE.sections[0]!.lessons[1]!,
+              ],
+            },
+          ],
+        },
+        enrollment: ACTIVE_ENROLLMENT,
+        lessonProgress: [],
+      });
+      vi.spyOn(learningService, "fetchLessonMediaBlob").mockResolvedValue({
+        blob: new Blob(["mock-mp4"], { type: "video/mp4" }),
+        mimeType: "video/mp4",
+      });
+
+      const playerView = renderAt("/learn/typescript-systems");
+      expect(await screen.findByRole("button", { name: /Play video/i })).toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: /Playback speed/i })).toBeInTheDocument();
+      expect(screen.getByRole("slider", { name: /Volume/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Disable captions/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Enter fullscreen/i })).toBeInTheDocument();
+      playerView.unmount();
+    } finally {
+      URL.createObjectURL = origCreateObjectUrl;
+      URL.revokeObjectURL = origRevokeObjectUrl;
+    }
+  });
 });

@@ -72,7 +72,13 @@ interface DraftLesson {
   isFreePreview: boolean;
   isMandatory: boolean;
   mediaAssetKey: string;
+  captionsVtt: string;
 }
+
+type PendingCurriculumRemoval =
+  | { kind: "section"; sectionIndex: number; title: string; lessonCount: number }
+  | { kind: "lesson"; sectionIndex: number; lessonIndex: number; title: string }
+  | null;
 
 interface DraftSection {
   sectionId?: string;
@@ -138,10 +144,12 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
           isFreePreview: true,
           isMandatory: true,
           mediaAssetKey: "",
+          captionsVtt: "",
         },
       ],
     },
   ]);
+  const [pendingRemoval, setPendingRemoval] = useState<PendingCurriculumRemoval>(null);
 
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -345,6 +353,7 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
             isFreePreview: les.isFreePreview,
             isMandatory: les.isMandatory !== false,
             mediaAssetKey: les.mediaAssetKey ?? "",
+            captionsVtt: les.captionsVtt ?? "",
           })),
         })),
       );
@@ -552,6 +561,7 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
           isFreePreview: les.isFreePreview,
           isMandatory: les.isMandatory,
           mediaAssetKey: les.mediaAssetKey.trim() || null,
+          captionsVtt: les.captionsVtt.trim() || null,
           order: lIdx,
         })),
       })),
@@ -660,6 +670,40 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
       next[target] = temp;
       return next;
     });
+  };
+
+  const moveLesson = (sectionIndex: number, lessonIndex: number, delta: -1 | 1) => {
+    setSections((prev) =>
+      prev.map((sec, si) => {
+        if (si !== sectionIndex) return sec;
+        const target = lessonIndex + delta;
+        if (target < 0 || target >= sec.lessons.length) return sec;
+        const nextLessons = [...sec.lessons];
+        const temp = nextLessons[lessonIndex]!;
+        nextLessons[lessonIndex] = nextLessons[target]!;
+        nextLessons[target] = temp;
+        return { ...sec, lessons: nextLessons };
+      }),
+    );
+  };
+
+  const handleConfirmRemoval = () => {
+    if (!pendingRemoval) return;
+    if (pendingRemoval.kind === "section") {
+      setSections((prev) => prev.filter((_, idx) => idx !== pendingRemoval.sectionIndex));
+    } else {
+      setSections((prev) =>
+        prev.map((sec, si) =>
+          si === pendingRemoval.sectionIndex
+            ? {
+                ...sec,
+                lessons: sec.lessons.filter((_, li) => li !== pendingRemoval.lessonIndex),
+              }
+            : sec,
+        ),
+      );
+    }
+    setPendingRemoval(null);
   };
 
   return (
@@ -1085,54 +1129,80 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                         key={`sec-${sIdx}`}
                         className="space-y-3 rounded-xl border border-border-subtle bg-surface-bg p-4"
                       >
-                        <div className="flex flex-wrap items-end justify-between gap-3">
-                          <div className="flex-1">
-                            <Input
-                              label={`Section ${sIdx + 1} Title`}
-                              disabled={!isEditable}
-                              value={section.title}
-                              onChange={(e) =>
-                                setSections((prev) =>
-                                  prev.map((item, idx) =>
-                                    idx === sIdx ? { ...item, title: e.target.value } : item,
-                                  ),
-                                )
-                              }
-                            />
-                          </div>
-                          {isEditable ? (
-                            <div className="flex items-center gap-1">
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                aria-label="Move section up"
-                                onClick={() => moveSection(sIdx, -1)}
-                              >
-                                <ArrowUp className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                aria-label="Move section down"
-                                onClick={() => moveSection(sIdx, 1)}
-                              >
-                                <ArrowDown className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                aria-label="Remove section"
-                                onClick={() =>
-                                  setSections((prev) => prev.filter((_, idx) => idx !== sIdx))
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-end justify-between gap-3">
+                            <div className="flex-1">
+                              <Input
+                                label={`Section ${sIdx + 1} Title`}
+                                disabled={!isEditable}
+                                value={section.title}
+                                onChange={(e) =>
+                                  setSections((prev) =>
+                                    prev.map((item, idx) =>
+                                      idx === sIdx ? { ...item, title: e.target.value } : item,
+                                    ),
+                                  )
                                 }
-                              >
-                                <Trash2 className="h-4 w-4 text-red-600" />
-                              </Button>
+                              />
                             </div>
-                          ) : null}
+                            {isEditable ? (
+                              <div className="flex items-center gap-1">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label="Move section up"
+                                  disabled={sIdx === 0}
+                                  onClick={() => moveSection(sIdx, -1)}
+                                >
+                                  <ArrowUp className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label="Move section down"
+                                  disabled={sIdx === sections.length - 1}
+                                  onClick={() => moveSection(sIdx, 1)}
+                                >
+                                  <ArrowDown className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label="Remove section"
+                                  onClick={() => {
+                                    if (section.sectionId || section.lessons.length > 0) {
+                                      setPendingRemoval({
+                                        kind: "section",
+                                        sectionIndex: sIdx,
+                                        title: section.title || `Module ${sIdx + 1}`,
+                                        lessonCount: section.lessons.length,
+                                      });
+                                    } else {
+                                      setSections((prev) => prev.filter((_, idx) => idx !== sIdx));
+                                    }
+                                  }}
+                                >
+                                  <Trash2 className="h-4 w-4 text-red-600" />
+                                </Button>
+                              </div>
+                            ) : null}
+                          </div>
+                          <Input
+                            label="Module Description (optional)"
+                            disabled={!isEditable}
+                            placeholder="Summarize what students master in this module..."
+                            value={section.description}
+                            onChange={(e) =>
+                              setSections((prev) =>
+                                prev.map((item, idx) =>
+                                  idx === sIdx ? { ...item, description: e.target.value } : item,
+                                ),
+                              )
+                            }
+                          />
                         </div>
 
                         <div className="space-y-2 pl-2">
@@ -1184,10 +1254,12 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                                     )
                                   }
                                 >
-                                  <option value="video">Video</option>
-                                  <option value="article">Article</option>
+                                  <option value="video">Video Lesson</option>
+                                  <option value="article">Text / Article Lesson</option>
+                                  <option value="resource">PDF / Resource Lesson</option>
                                   <option value="quiz">Quiz</option>
-                                  <option value="resource">Resource</option>
+                                  <option value="assignment">Assignment</option>
+                                  <option value="live">Live Class</option>
                                 </Select>
                               </div>
                               <div className="sm:col-span-2">
@@ -1281,28 +1353,61 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                                   </Button>
                                 ) : null}
                               </div>
-                              <div className="sm:col-span-1">
+                              <div className="sm:col-span-1 flex items-center justify-end gap-0.5">
                                 {isEditable ? (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    aria-label="Remove lesson"
-                                    onClick={() =>
-                                      setSections((prev) =>
-                                        prev.map((s, si) =>
-                                          si === sIdx
-                                            ? {
-                                                ...s,
-                                                lessons: s.lessons.filter((_, li) => li !== lIdx),
-                                              }
-                                            : s,
-                                        ),
-                                      )
-                                    }
-                                  >
-                                    <Trash2 className="h-4 w-4 text-red-600" />
-                                  </Button>
+                                  <>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      aria-label={`Move ${lesson.title || "lesson"} up`}
+                                      disabled={lIdx === 0}
+                                      onClick={() => moveLesson(sIdx, lIdx, -1)}
+                                    >
+                                      <ArrowUp className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      aria-label={`Move ${lesson.title || "lesson"} down`}
+                                      disabled={lIdx === section.lessons.length - 1}
+                                      onClick={() => moveLesson(sIdx, lIdx, 1)}
+                                    >
+                                      <ArrowDown className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      aria-label="Remove lesson"
+                                      onClick={() => {
+                                        if (lesson.lessonId || lesson.mediaAssetKey) {
+                                          setPendingRemoval({
+                                            kind: "lesson",
+                                            sectionIndex: sIdx,
+                                            lessonIndex: lIdx,
+                                            title: lesson.title || `Lesson ${lIdx + 1}`,
+                                          });
+                                        } else {
+                                          setSections((prev) =>
+                                            prev.map((s, si) =>
+                                              si === sIdx
+                                                ? {
+                                                    ...s,
+                                                    lessons: s.lessons.filter(
+                                                      (_, li) => li !== lIdx,
+                                                    ),
+                                                  }
+                                                : s,
+                                            ),
+                                          );
+                                        }
+                                      }}
+                                    >
+                                      <Trash2 className="h-4 w-4 text-red-600" />
+                                    </Button>
+                                  </>
                                 ) : null}
                               </div>
                               <div className="sm:col-span-7">
@@ -1376,6 +1481,35 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                                   </p>
                                 )}
                               </div>
+                              {lesson.type === "video" ? (
+                                <div className="sm:col-span-12">
+                                  <Textarea
+                                    label="Subtitles / Captions (Optional WebVTT)"
+                                    rows={2}
+                                    disabled={!isEditable}
+                                    placeholder={
+                                      "WEBVTT\n\n00:00.000 --> 00:05.000\nWelcome to this lesson..."
+                                    }
+                                    value={lesson.captionsVtt}
+                                    onChange={(e) =>
+                                      setSections((prev) =>
+                                        prev.map((s, si) =>
+                                          si === sIdx
+                                            ? {
+                                                ...s,
+                                                lessons: s.lessons.map((l, li) =>
+                                                  li === lIdx
+                                                    ? { ...l, captionsVtt: e.target.value }
+                                                    : l,
+                                                ),
+                                              }
+                                            : s,
+                                        ),
+                                      )
+                                    }
+                                  />
+                                </div>
+                              ) : null}
                             </div>
                           ))}
 
@@ -1400,6 +1534,7 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                                               isFreePreview: false,
                                               isMandatory: true,
                                               mediaAssetKey: "",
+                                              captionsVtt: "",
                                             },
                                           ],
                                         }
@@ -1656,6 +1791,48 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
             </div>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(pendingRemoval)}
+        onClose={() => setPendingRemoval(null)}
+        title={
+          pendingRemoval?.kind === "section" ? "Confirm Module Removal" : "Confirm Lesson Removal"
+        }
+        description="Safely review before removing existing curriculum content."
+      >
+        {pendingRemoval ? (
+          <div className="space-y-4">
+            <p className="text-sm text-text-secondary">
+              {pendingRemoval.kind === "section" ? (
+                <>
+                  Remove module <strong className="text-text-main">{pendingRemoval.title}</strong>{" "}
+                  and its <strong>{pendingRemoval.lessonCount}</strong> lesson(s)? Remember to click
+                  Save Curriculum to apply changes.
+                </>
+              ) : (
+                <>
+                  Remove lesson <strong className="text-text-main">{pendingRemoval.title}</strong>?
+                  Any uploaded media or quiz link on this lesson will be detached once you save the
+                  curriculum.
+                </>
+              )}
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => setPendingRemoval(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                className="bg-red-600 hover:bg-red-700"
+                onClick={handleConfirmRemoval}
+              >
+                Remove
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </Modal>
     </div>
   );

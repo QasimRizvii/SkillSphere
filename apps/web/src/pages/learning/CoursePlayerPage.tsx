@@ -16,23 +16,28 @@ import {
   Award,
   Bot,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
   Clock,
   Download,
   FileText,
   Flag,
+  FolderDown,
   HelpCircle,
   Lightbulb,
   MessageSquare,
+  NotebookPen,
   PanelLeftClose,
   PanelLeftOpen,
-  Play,
+  Radio,
   Send,
   Sparkles,
   Video,
   X,
 } from "lucide-react";
+import { CourseVideoPlayer } from "@/components/learning/CourseVideoPlayer";
 import { PageMeta } from "@/components/common/PageMeta";
 import { ErrorState } from "@/components/common/StateFeedback";
 import { Badge } from "@/components/ui/Badge";
@@ -72,6 +77,8 @@ export function CoursePlayerPage() {
   const [progressMap, setProgressMap] = useState<Record<string, LessonProgressDto>>({});
   const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({});
+  const [mediaRetryNonce, setMediaRetryNonce] = useState(0);
 
   const [assessment, setAssessment] = useState<AssessmentDto | null>(null);
   const [quizLoading, setQuizLoading] = useState(false);
@@ -140,6 +147,12 @@ export function CoursePlayerPage() {
       const firstLesson = payload.course.sections[0]?.lessons[0]?.lessonId ?? null;
       const resumeLesson = requestedLesson ?? payload.enrollment.lastLessonId ?? firstLesson;
       setActiveLessonId(resumeLesson);
+      const activeSec =
+        payload.course.sections.find((s) => s.lessons.some((l) => l.lessonId === resumeLesson)) ??
+        payload.course.sections[0];
+      if (activeSec) {
+        setExpandedModules({ [activeSec.sectionId]: true });
+      }
       listCourseDiscussions(payload.course.id)
         .then(setThreads)
         .catch(() => {});
@@ -247,7 +260,7 @@ export function CoursePlayerPage() {
       active = false;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [activeLesson, course]);
+  }, [activeLesson, course, mediaRetryNonce]);
 
   const handleDownloadCertificatePdf = async (certNumber: string) => {
     setActionError(null);
@@ -391,6 +404,26 @@ export function CoursePlayerPage() {
       setDiscussionBusy(false);
     }
   };
+
+  const handleSilentCheckpoint = useCallback(
+    async (positionSeconds: number, deltaSeconds: number) => {
+      if (!course || !activeLesson) return;
+      try {
+        const res = await updateLessonProgress(course.id, activeLesson.lessonId, {
+          lastPositionSeconds: positionSeconds,
+          watchedSecondsDelta: deltaSeconds,
+        });
+        setProgressMap((prev) => ({
+          ...prev,
+          [res.progress.lessonId]: res.progress,
+        }));
+        setEnrollment(res.enrollment);
+      } catch {
+        // Ignore transient background checkpoint errors during active playback
+      }
+    },
+    [course, activeLesson],
+  );
 
   const handleSaveProgress = async (opts: { markCompleted?: boolean; deltaSeconds?: number }) => {
     if (!course || !activeLesson) return;
@@ -604,19 +637,20 @@ export function CoursePlayerPage() {
                 View Certificate
               </LinkButton>
             ) : null}
-            <LinkButton to="/dashboard" variant="outline" size="sm">
-              Learner Dashboard
+            <LinkButton to="/my-learning" variant="outline" size="sm">
+              My Learning
+            </LinkButton>
+            <LinkButton to="/dashboard" variant="ghost" size="sm">
+              Dashboard
             </LinkButton>
           </div>
         </div>
 
+        {/* Two-Column Player Layout: LEFT = Stage & Notes, RIGHT = Curriculum Sidebar */}
         <div className="grid gap-6 lg:grid-cols-12">
-          {/* Collapsible Curriculum Sidebar (shown below player on mobile, left column on desktop) */}
+          {/* Collapsible Curriculum Sidebar (RIGHT column on desktop) */}
           {sidebarOpen ? (
-            <aside
-              aria-label="Course syllabus"
-              className="order-2 space-y-3 lg:order-1 lg:col-span-4"
-            >
+            <aside aria-label="Course syllabus" className="order-2 space-y-3 lg:col-span-4">
               <Card>
                 <CardContent className="space-y-4">
                   <div className="flex items-center justify-between">
@@ -704,60 +738,112 @@ export function CoursePlayerPage() {
                     );
                   })()}
 
-                  <div className="space-y-3">
-                    {course.sections.map((section) => (
-                      <div key={section.sectionId} className="space-y-1.5">
-                        <p className="text-xs font-bold uppercase tracking-wide text-text-secondary">
-                          {section.title}
-                        </p>
-                        <ul className="space-y-1">
-                          {section.lessons.map((lesson) => {
-                            const done = Boolean(progressMap[lesson.lessonId]?.isCompleted);
-                            const isActive = activeLesson?.lessonId === lesson.lessonId;
-                            return (
-                              <li key={lesson.lessonId}>
-                                <button
-                                  type="button"
-                                  onClick={() => selectLesson(lesson.lessonId)}
-                                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs transition ${
-                                    isActive
-                                      ? "bg-brand-primary/10 font-semibold text-brand-primary"
-                                      : "text-text-main hover:bg-surface-bg"
-                                  }`}
-                                >
-                                  <span className="flex items-center gap-2 truncate">
-                                    {done ? (
-                                      <CheckCircle2
-                                        className="h-3.5 w-3.5 shrink-0 text-teal-600"
-                                        aria-label="Completed"
-                                      />
-                                    ) : lesson.type === "quiz" ? (
-                                      <HelpCircle className="h-3.5 w-3.5 shrink-0 text-brand-secondary" />
-                                    ) : lesson.type === "video" ? (
-                                      <Video className="h-3.5 w-3.5 shrink-0 text-brand-primary" />
-                                    ) : (
-                                      <FileText className="h-3.5 w-3.5 shrink-0 text-text-secondary" />
-                                    )}
-                                    <span className="truncate">{lesson.title}</span>
-                                  </span>
-                                  <span className="shrink-0 text-[11px] text-text-secondary">
-                                    {lesson.durationMinutes}m
-                                  </span>
-                                </button>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </div>
-                    ))}
+                  <div className="space-y-2.5">
+                    {course.sections.map((section) => {
+                      const modDoneCount = section.lessons.filter(
+                        (les) => progressMap[les.lessonId]?.isCompleted,
+                      ).length;
+                      const modTotal = section.lessons.length;
+                      const isModuleComplete = modTotal > 0 && modDoneCount === modTotal;
+                      const containsActive = section.lessons.some(
+                        (l) => l.lessonId === activeLesson?.lessonId,
+                      );
+                      const isExpanded =
+                        expandedModules[section.sectionId] ?? (containsActive || modTotal <= 5);
+
+                      return (
+                        <div
+                          key={section.sectionId}
+                          className="overflow-hidden rounded-xl border border-border-subtle bg-surface-bg"
+                        >
+                          <button
+                            type="button"
+                            aria-expanded={isExpanded}
+                            onClick={() =>
+                              setExpandedModules((prev) => ({
+                                ...prev,
+                                [section.sectionId]: !isExpanded,
+                              }))
+                            }
+                            className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-surface-muted"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="flex items-center gap-1.5 truncate text-xs font-bold text-text-main">
+                                {isExpanded ? (
+                                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-text-secondary" />
+                                ) : (
+                                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-text-secondary" />
+                                )}
+                                <span className="truncate">{section.title}</span>
+                              </p>
+                              <p className="mt-0.5 pl-5 text-[11px] text-text-secondary">
+                                {modDoneCount}/{modTotal} completed
+                              </p>
+                            </div>
+                            {isModuleComplete ? (
+                              <Badge tone="teal" className="shrink-0">
+                                Done
+                              </Badge>
+                            ) : null}
+                          </button>
+
+                          {isExpanded ? (
+                            <ul className="space-y-1 border-t border-border-subtle bg-surface-card p-1.5">
+                              {section.lessons.map((lesson) => {
+                                const done = Boolean(progressMap[lesson.lessonId]?.isCompleted);
+                                const isActive = activeLesson?.lessonId === lesson.lessonId;
+                                return (
+                                  <li key={lesson.lessonId}>
+                                    <button
+                                      type="button"
+                                      onClick={() => selectLesson(lesson.lessonId)}
+                                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                                        isActive
+                                          ? "bg-brand-primary/10 font-semibold text-brand-primary ring-1 ring-brand-primary/25"
+                                          : "text-text-main hover:bg-surface-bg"
+                                      }`}
+                                    >
+                                      <span className="flex min-w-0 items-center gap-2">
+                                        {done ? (
+                                          <CheckCircle2
+                                            className="h-3.5 w-3.5 shrink-0 text-teal-600"
+                                            aria-label="Completed"
+                                          />
+                                        ) : lesson.type === "quiz" ? (
+                                          <HelpCircle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                                        ) : lesson.type === "video" ? (
+                                          <Video className="h-3.5 w-3.5 shrink-0 text-brand-primary" />
+                                        ) : lesson.type === "resource" ? (
+                                          <FolderDown className="h-3.5 w-3.5 shrink-0 text-teal-600" />
+                                        ) : lesson.type === "assignment" ? (
+                                          <ClipboardList className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
+                                        ) : lesson.type === "live" ? (
+                                          <Radio className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                                        ) : (
+                                          <FileText className="h-3.5 w-3.5 shrink-0 text-text-secondary" />
+                                        )}
+                                        <span className="truncate">{lesson.title}</span>
+                                      </span>
+                                      <span className="shrink-0 text-[11px] text-text-secondary">
+                                        {lesson.durationMinutes}m
+                                      </span>
+                                    </button>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          ) : null}
+                        </div>
+                      );
+                    })}
                   </div>
                 </CardContent>
               </Card>
             </aside>
           ) : null}
 
-          {/* Lesson Player Main Stage */}
-          <div className={sidebarOpen ? "order-1 lg:order-2 lg:col-span-8" : "lg:col-span-12"}>
+          {/* Lesson Player Main Stage (LEFT column on desktop) */}
+          <div className={sidebarOpen ? "order-1 lg:col-span-8" : "lg:col-span-12"}>
             {activeLesson ? (
               <Card>
                 <CardContent className="space-y-5">
@@ -956,35 +1042,80 @@ export function CoursePlayerPage() {
                       )}
                     </div>
                   ) : (
-                    <div className="space-y-4">
-                      {activeLesson.mediaAssetKey ? (
+                    <div className="space-y-5">
+                      {activeLesson.type === "video" ? (
+                        <CourseVideoPlayer
+                          title={activeLesson.title}
+                          mediaUrl={lessonMediaUrl}
+                          mediaMime={lessonMediaMime}
+                          mediaAssetKey={activeLesson.mediaAssetKey}
+                          isLoading={lessonMediaLoading}
+                          error={lessonMediaError}
+                          captionsVtt={activeLesson.captionsVtt}
+                          initialPositionSeconds={activeProgress?.lastPositionSeconds ?? 0}
+                          videoRef={videoRef}
+                          onRetryMedia={() => setMediaRetryNonce((n) => n + 1)}
+                          onCheckpoint={(posSec, deltaSec) => {
+                            void handleSilentCheckpoint(posSec, deltaSec);
+                          }}
+                          onEnded={() => {
+                            if (!activeProgress?.isCompleted) {
+                              void handleSaveProgress({ markCompleted: true });
+                            }
+                          }}
+                        />
+                      ) : activeLesson.type === "live" ? (
+                        <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-rose-200 bg-rose-50/70 p-5 dark:border-rose-900/50 dark:bg-rose-950/30 sm:flex-row sm:items-center">
+                          <div className="flex items-start gap-3">
+                            <Radio
+                              className="mt-0.5 h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400"
+                              aria-hidden="true"
+                            />
+                            <div>
+                              <p className="text-sm font-bold text-text-main">Live Class Session</p>
+                              <p className="mt-1 text-xs text-text-secondary">
+                                Join interactive live sessions scheduled for this course inside the
+                                Live Classes Lobby.
+                              </p>
+                            </div>
+                          </div>
+                          <LinkButton to="/live-classes" variant="primary" size="sm">
+                            Open Live Lobby
+                          </LinkButton>
+                        </div>
+                      ) : activeLesson.type === "assignment" ? (
+                        <div className="flex items-start gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-5 dark:border-indigo-900/50 dark:bg-indigo-950/30">
+                          <ClipboardList
+                            className="mt-0.5 h-5 w-5 shrink-0 text-indigo-600 dark:text-indigo-400"
+                            aria-hidden="true"
+                          />
+                          <div>
+                            <p className="text-sm font-bold text-text-main">
+                              Course Assignment Instructions
+                            </p>
+                            <p className="mt-1 text-xs leading-relaxed text-text-secondary">
+                              Review the assignment brief and downloadable files below. Interactive
+                              assignment uploads and instructor grading unlock cleanly in M2.4.
+                            </p>
+                          </div>
+                        </div>
+                      ) : activeLesson.mediaAssetKey ? (
                         lessonMediaLoading ? (
                           <div className="flex aspect-video flex-col items-center justify-center rounded-2xl border border-border-subtle bg-slate-900 p-6 text-center text-white">
-                            <Play className="h-10 w-10 text-brand-accent" aria-hidden="true" />
-                            <p className="mt-3 text-sm font-semibold">{activeLesson.title}</p>
-                            <p className="mt-1 text-xs text-slate-300">Loading lesson media...</p>
+                            <p className="text-sm font-semibold">{activeLesson.title}</p>
+                            <p className="mt-1 text-xs text-slate-300">
+                              Loading lesson material...
+                            </p>
                           </div>
                         ) : lessonMediaError ? (
                           <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-xs text-red-700">
                             {lessonMediaError}
                           </div>
-                        ) : lessonMediaUrl && lessonMediaMime?.startsWith("video/") ? (
-                          <video
-                            ref={videoRef}
-                            src={lessonMediaUrl}
-                            controls
-                            className="aspect-video w-full rounded-2xl border border-border-subtle bg-black"
-                            onEnded={() => {
-                              if (!activeProgress?.isCompleted) {
-                                void handleSaveProgress({ markCompleted: true });
-                              }
-                            }}
-                          />
                         ) : lessonMediaUrl && lessonMediaMime?.startsWith("image/") ? (
                           <img
                             src={lessonMediaUrl}
                             alt={activeLesson.title}
-                            className="max-h-[480px] w-full rounded-2xl border border-border-subtle object-contain bg-surface-bg"
+                            className="max-h-[480px] w-full rounded-2xl border border-border-subtle bg-surface-bg object-contain"
                           />
                         ) : lessonMediaUrl ? (
                           <div className="space-y-2">
@@ -993,35 +1124,73 @@ export function CoursePlayerPage() {
                               title={activeLesson.title}
                               className="h-[460px] w-full rounded-2xl border border-border-subtle bg-white"
                             />
-                            <div className="flex justify-end">
-                              <a
-                                href={lessonMediaUrl}
-                                download={`${activeLesson.title}.${lessonMediaMime?.split("/")[1]?.replace("jpeg", "jpg") || "pdf"}`}
-                                className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-primary hover:underline"
-                              >
-                                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                                Download Lesson Material
-                              </a>
-                            </div>
                           </div>
                         ) : null
                       ) : (
-                        <div className="flex aspect-video flex-col items-center justify-center rounded-2xl border border-border-subtle bg-slate-900 p-6 text-center text-white">
-                          <Play className="h-10 w-10 text-brand-accent" aria-hidden="true" />
-                          <p className="mt-3 text-sm font-semibold">{activeLesson.title}</p>
-                          <p className="mt-1 text-xs text-slate-300">
-                            {activeLesson.type === "video"
-                              ? `Resume position: ${activeProgress?.lastPositionSeconds ?? 0}s (instructor notes below)`
-                              : "Structured reading & study lesson"}
+                        <div className="rounded-2xl border border-border-subtle bg-surface-bg p-5">
+                          <p className="text-xs font-bold uppercase tracking-wide text-text-secondary">
+                            Reading &amp; Study Module
+                          </p>
+                          <p className="mt-1 text-sm text-text-main">
+                            Review the study guide below and mark complete when finished.
                           </p>
                         </div>
                       )}
 
-                      {activeLesson.description ? (
+                      {/* Lesson Description */}
+                      <div className="space-y-2">
+                        <h3 className="text-sm font-bold text-text-main">Lesson Overview</h3>
                         <p className="whitespace-pre-line text-sm leading-relaxed text-text-secondary">
-                          {activeLesson.description}
+                          {activeLesson.description ||
+                            "Study this module carefully and use the Ask SkillSphere AI Tutor if you want examples or practice exercises."}
                         </p>
-                      ) : null}
+                      </div>
+
+                      {/* Learning Resources & Notes Panels */}
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-2 rounded-xl border border-border-subtle bg-surface-bg p-4">
+                          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-text-main">
+                            <FolderDown className="h-3.5 w-3.5 text-teal-600" aria-hidden="true" />
+                            Learning Resources
+                          </p>
+                          {activeLesson.mediaAssetKey &&
+                          lessonMediaUrl &&
+                          !lessonMediaMime?.startsWith("video/") ? (
+                            <a
+                              href={lessonMediaUrl}
+                              download={`${activeLesson.title}.${lessonMediaMime?.split("/")[1]?.replace("jpeg", "jpg") || "pdf"}`}
+                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-primary hover:underline"
+                            >
+                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                              Download Lesson Material
+                            </a>
+                          ) : activeLesson.mediaAssetKey && activeLesson.type === "video" ? (
+                            <p className="text-xs text-text-secondary">
+                              Streaming video lesson attached.
+                              {activeLesson.captionsVtt ? " Subtitles (CC) available." : ""}
+                            </p>
+                          ) : (
+                            <p className="text-xs text-text-secondary">
+                              No downloadable files attached to this lesson.
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="space-y-2 rounded-xl border border-border-subtle bg-surface-bg p-4">
+                          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-text-main">
+                            <NotebookPen
+                              className="h-3.5 w-3.5 text-brand-primary"
+                              aria-hidden="true"
+                            />
+                            Study Notes &amp; Checkpoints
+                          </p>
+                          <p className="text-xs text-text-secondary">
+                            {activeProgress?.lastPositionSeconds
+                              ? `Last saved timestamp: ${activeProgress.lastPositionSeconds}s.`
+                              : "Use Save Timestamp or Ask SkillSphere to capture concepts cleanly."}
+                          </p>
+                        </div>
+                      </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
                         {activeLesson.type === "video" ? (
@@ -1072,7 +1241,7 @@ export function CoursePlayerPage() {
                       }}
                     >
                       <ChevronLeft className="h-4 w-4" />
-                      Previous
+                      Previous Lesson
                     </Button>
                     <Button
                       type="button"
@@ -1084,7 +1253,7 @@ export function CoursePlayerPage() {
                         if (next) selectLesson(next.lesson.lessonId);
                       }}
                     >
-                      Next
+                      Next Lesson
                       <ChevronRight className="h-4 w-4" />
                     </Button>
                   </div>

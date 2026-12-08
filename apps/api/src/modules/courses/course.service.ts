@@ -32,6 +32,7 @@ import type { NotificationDispatcher } from "../../utils/notificationDispatcher.
 import {
   computeCurriculumMetrics,
   type ICourseRepository,
+  normalizeCurriculumSections,
   slugifyText,
   toCategoryDto,
   toCourseDetailDto,
@@ -450,27 +451,7 @@ export class CourseService {
       );
     }
 
-    const normalizedSections = [...input.sections]
-      .sort((a, b) => a.order - b.order)
-      .map((section, sectionIdx) => ({
-        sectionId: section.sectionId ?? crypto.randomUUID(),
-        title: section.title,
-        description: section.description ?? "",
-        order: sectionIdx,
-        lessons: [...section.lessons]
-          .sort((a, b) => a.order - b.order)
-          .map((lesson, lessonIdx) => ({
-            lessonId: lesson.lessonId ?? crypto.randomUUID(),
-            title: lesson.title,
-            description: lesson.description ?? "",
-            type: lesson.type,
-            durationMinutes: lesson.durationMinutes,
-            isFreePreview: lesson.isFreePreview,
-            isMandatory: lesson.isMandatory ?? true,
-            mediaAssetKey: lesson.mediaAssetKey ?? null,
-            order: lessonIdx,
-          })),
-      }));
+    const normalizedSections = normalizeCurriculumSections(input.sections);
 
     const { totalDurationMinutes, totalLessons } = computeCurriculumMetrics(normalizedSections);
     const updated = await this.courseRepo.updateCourseCurriculum(

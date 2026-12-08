@@ -74,6 +74,7 @@ import {
   type ICourseRepository,
   type StoredCourseRecord,
   computeCurriculumMetrics,
+  normalizeCurriculumSections,
   slugifyText,
   toCourseDetailDto,
 } from "../courses/course.repository.js";
@@ -247,28 +248,7 @@ export class AdminService {
     const existing = await this.courseRepo.findCourseById(courseId);
     if (!existing) throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
 
-    const cryptoMod = await import("node:crypto");
-    const sections = [...input.sections]
-      .sort((a, b) => a.order - b.order)
-      .map((section, sIdx) => ({
-        sectionId: section.sectionId ?? cryptoMod.randomUUID(),
-        title: section.title,
-        description: section.description ?? "",
-        order: sIdx,
-        lessons: [...section.lessons]
-          .sort((a, b) => a.order - b.order)
-          .map((lesson, lIdx) => ({
-            lessonId: lesson.lessonId ?? cryptoMod.randomUUID(),
-            title: lesson.title,
-            description: lesson.description ?? "",
-            type: lesson.type,
-            durationMinutes: lesson.durationMinutes,
-            isFreePreview: lesson.isFreePreview,
-            isMandatory: lesson.isMandatory ?? true,
-            mediaAssetKey: lesson.mediaAssetKey ?? null,
-            order: lIdx,
-          })),
-      }));
+    const sections = normalizeCurriculumSections(input.sections);
 
     const metrics = computeCurriculumMetrics(sections);
     const updated = await this.courseRepo.updateCourseCurriculum(
