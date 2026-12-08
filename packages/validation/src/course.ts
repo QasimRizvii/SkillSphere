@@ -51,7 +51,7 @@ export const createCourseSchema = z
     subtitle: z.string().trim().min(10, "Subtitle must be at least 10 characters").max(240),
     description: z.string().trim().min(30, "Description must be at least 30 characters").max(5000),
     categoryId: z.string().trim().min(1, "Category is required").max(80),
-    level: courseLevelSchema.default("all_levels"),
+    level: courseLevelSchema.default("beginner"),
     language: z.string().trim().min(2, "Language is required").max(40).default("English"),
     pricing: coursePricingSchema,
     certificateSettings: courseCertificateSettingsSchema.optional(),
@@ -116,12 +116,19 @@ export const adminCreateCategorySchema = z
       .optional(),
     description: z.string().trim().min(5, "Description is required").max(400),
     icon: z.string().trim().min(1).max(40).optional().default("BookOpen"),
+    parentId: z.string().trim().max(80).nullable().optional().default(null),
     isActive: z.boolean().optional().default(true),
     displayOrder: z.coerce.number().int().min(0).max(500).optional().default(0),
   })
   .strict();
 
 export const adminUpdateCategorySchema = adminCreateCategorySchema.partial().strict();
+
+export const adminDeleteCategoryQuerySchema = z
+  .object({
+    reassignToId: z.string().trim().min(1).max(80).optional(),
+  })
+  .strict();
 
 export const adminCoursesQuerySchema = paginationQuerySchema
   .extend({
@@ -186,6 +193,7 @@ export type UpdateCourseInput = z.infer<typeof updateCourseSchema>;
 export type UpdateCourseCurriculumInput = z.infer<typeof updateCourseCurriculumSchema>;
 export type AdminCreateCategoryInput = z.infer<typeof adminCreateCategorySchema>;
 export type AdminUpdateCategoryInput = z.infer<typeof adminUpdateCategorySchema>;
+export type AdminDeleteCategoryQuery = z.infer<typeof adminDeleteCategoryQuerySchema>;
 export type AdminCoursesQuery = z.infer<typeof adminCoursesQuerySchema>;
 export type AdminCourseModerationInput = z.infer<typeof adminCourseModerationSchema>;
 export type CreateCourseReportInput = z.infer<typeof createCourseReportSchema>;

@@ -29,6 +29,9 @@ export interface CategoryDto {
   slug: string;
   description: string;
   icon: string;
+  parentId?: string | null;
+  parentName?: string | null;
+  courseCount?: number;
   isActive: boolean;
   displayOrder: number;
   createdAt: string;

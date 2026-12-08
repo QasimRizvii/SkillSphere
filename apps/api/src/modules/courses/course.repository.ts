@@ -48,6 +48,9 @@ export interface StoredCategoryRecord {
   slug: string;
   description: string;
   icon: string;
+  parentId: string | null;
+  parentName?: string | null;
+  courseCount?: number;
   isActive: boolean;
   displayOrder: number;
   createdAt: Date;
@@ -137,6 +140,9 @@ export function toCategoryDto(record: StoredCategoryRecord): CategoryDto {
     slug: record.slug,
     description: record.description,
     icon: record.icon,
+    parentId: record.parentId ?? null,
+    parentName: record.parentName ?? null,
+    courseCount: record.courseCount ?? 0,
     isActive: record.isActive,
     displayOrder: record.displayOrder,
     createdAt: record.createdAt.toISOString(),
@@ -275,8 +281,16 @@ export interface ICourseRepository {
   listCategories(activeOnly: boolean): Promise<StoredCategoryRecord[]>;
   findCategoryById(id: string): Promise<StoredCategoryRecord | null>;
   findCategoryBySlug(slug: string): Promise<StoredCategoryRecord | null>;
-  createCategory(input: AdminCreateCategoryInput & { slug: string }): Promise<StoredCategoryRecord>;
+  countCoursesInCategory(id: string): Promise<{ total: number; published: number }>;
+  countChildCategories(id: string): Promise<number>;
+  createCategory(
+    input: Omit<AdminCreateCategoryInput, "parentId"> & { slug: string; parentId?: string | null },
+  ): Promise<StoredCategoryRecord>;
   updateCategory(id: string, input: AdminUpdateCategoryInput): Promise<StoredCategoryRecord | null>;
+  deleteCategory(
+    id: string,
+    reassignToId?: string,
+  ): Promise<{ deletedId: string; reassignedCoursesCount: number } | null>;
 
   createCourse(input: {
     teacherId: string;
@@ -355,6 +369,7 @@ function mapMongoCategory(doc: {
   slug: string;
   description: string;
   icon: string;
+  parentId?: mongoose.Types.ObjectId | null;
   isActive: boolean;
   displayOrder: number;
   createdAt: Date;
@@ -366,6 +381,7 @@ function mapMongoCategory(doc: {
     slug: doc.slug,
     description: doc.description,
     icon: doc.icon,
+    parentId: doc.parentId ? doc.parentId.toString() : null,
     isActive: doc.isActive,
     displayOrder: doc.displayOrder,
     createdAt: doc.createdAt,
@@ -484,8 +500,26 @@ export class MongoCourseRepository implements ICourseRepository {
 
   public async listCategories(activeOnly: boolean): Promise<StoredCategoryRecord[]> {
     const filter = activeOnly ? { isActive: true } : {};
-    const docs = await CategoryModel.find(filter).sort({ displayOrder: 1, name: 1 }).lean();
-    return docs.map(mapMongoCategory);
+    const [docs, allDocs, courseCounts] = await Promise.all([
+      CategoryModel.find(filter).sort({ displayOrder: 1, name: 1 }).lean(),
+      CategoryModel.find().select("_id name").lean(),
+      CourseModel.aggregate<{ _id: mongoose.Types.ObjectId; count: number }>([
+        { $match: activeOnly ? { status: "published" } : { status: { $ne: "archived" } } },
+        { $group: { _id: "$categoryId", count: { $sum: 1 } } },
+      ]),
+    ]);
+    const nameMap = new Map(allDocs.map((d) => [d._id.toString(), d.name]));
+    const countMap = new Map(
+      courseCounts.filter((c) => c._id).map((c) => [c._id.toString(), c.count]),
+    );
+    return docs.map((doc) => {
+      const mapped = mapMongoCategory(doc);
+      return {
+        ...mapped,
+        parentName: mapped.parentId ? (nameMap.get(mapped.parentId) ?? null) : null,
+        courseCount: countMap.get(mapped.id) ?? 0,
+      };
+    });
   }
 
   public async findCategoryById(id: string): Promise<StoredCategoryRecord | null> {
@@ -499,18 +533,39 @@ export class MongoCourseRepository implements ICourseRepository {
     return doc ? mapMongoCategory(doc) : null;
   }
 
+  public async countCoursesInCategory(id: string): Promise<{ total: number; published: number }> {
+    if (!isObjectIdString(id)) return { total: 0, published: 0 };
+    const [total, published] = await Promise.all([
+      CourseModel.countDocuments({ categoryId: id }),
+      CourseModel.countDocuments({ categoryId: id, status: "published" }),
+    ]);
+    return { total, published };
+  }
+
+  public async countChildCategories(id: string): Promise<number> {
+    if (!isObjectIdString(id)) return 0;
+    return CategoryModel.countDocuments({ parentId: id });
+  }
+
   public async createCategory(
-    input: AdminCreateCategoryInput & { slug: string },
+    input: Omit<AdminCreateCategoryInput, "parentId"> & { slug: string; parentId?: string | null },
   ): Promise<StoredCategoryRecord> {
     const created = await CategoryModel.create({
       name: input.name,
       slug: input.slug,
       description: input.description,
       icon: input.icon ?? "BookOpen",
+      parentId: input.parentId ? new mongoose.Types.ObjectId(input.parentId) : null,
       isActive: input.isActive ?? true,
       displayOrder: input.displayOrder ?? 0,
     });
-    return mapMongoCategory(created.toObject());
+    const mapped = mapMongoCategory(created.toObject());
+    const parent = mapped.parentId ? await CategoryModel.findById(mapped.parentId).lean() : null;
+    return {
+      ...mapped,
+      parentName: parent?.name ?? null,
+      courseCount: 0,
+    };
   }
 
   public async updateCategory(
@@ -518,12 +573,45 @@ export class MongoCourseRepository implements ICourseRepository {
     input: AdminUpdateCategoryInput,
   ): Promise<StoredCategoryRecord | null> {
     if (!isObjectIdString(id)) return null;
+    const updateDoc: Record<string, unknown> = { ...input };
+    if (Object.prototype.hasOwnProperty.call(input, "parentId")) {
+      updateDoc.parentId = input.parentId ? new mongoose.Types.ObjectId(input.parentId) : null;
+    }
     const updated = await CategoryModel.findByIdAndUpdate(
       id,
-      { $set: input },
+      { $set: updateDoc },
       { new: true },
     ).lean();
-    return updated ? mapMongoCategory(updated) : null;
+    if (!updated) return null;
+    const mapped = mapMongoCategory(updated);
+    const [parent, counts] = await Promise.all([
+      mapped.parentId ? CategoryModel.findById(mapped.parentId).lean() : null,
+      this.countCoursesInCategory(mapped.id),
+    ]);
+    return {
+      ...mapped,
+      parentName: parent?.name ?? null,
+      courseCount: counts.total,
+    };
+  }
+
+  public async deleteCategory(
+    id: string,
+    reassignToId?: string,
+  ): Promise<{ deletedId: string; reassignedCoursesCount: number } | null> {
+    if (!isObjectIdString(id)) return null;
+    let reassignedCoursesCount = 0;
+    if (reassignToId) {
+      if (!isObjectIdString(reassignToId)) return null;
+      const moveRes = await CourseModel.updateMany(
+        { categoryId: id },
+        { $set: { categoryId: new mongoose.Types.ObjectId(reassignToId) } },
+      );
+      reassignedCoursesCount = moveRes.modifiedCount ?? 0;
+    }
+    const deleted = await CategoryModel.findByIdAndDelete(id).lean();
+    if (!deleted) return null;
+    return { deletedId: id, reassignedCoursesCount };
   }
 
   public async createCourse(input: {
@@ -663,7 +751,11 @@ export class MongoCourseRepository implements ICourseRepository {
           },
         };
       }
-      filter.categoryId = cat._id;
+      const childCats = await CategoryModel.find({ parentId: cat._id, isActive: true })
+        .select("_id")
+        .lean();
+      filter.categoryId =
+        childCats.length > 0 ? { $in: [cat._id, ...childCats.map((c) => c._id)] } : cat._id;
     }
 
     if (query.level !== "all") {
@@ -1044,10 +1136,20 @@ export class InMemoryCourseRepository implements ICourseRepository {
   }
 
   public async listCategories(activeOnly: boolean): Promise<StoredCategoryRecord[]> {
+    const counts = new Map<string, number>();
+    for (const c of this.courses.values()) {
+      if (activeOnly ? c.status === "published" : c.status !== "archived") {
+        counts.set(c.categoryId, (counts.get(c.categoryId) ?? 0) + 1);
+      }
+    }
     return [...this.categories.values()]
       .filter((c) => (activeOnly ? c.isActive : true))
       .sort((a, b) => a.displayOrder - b.displayOrder || a.name.localeCompare(b.name))
-      .map((c) => ({ ...c }));
+      .map((c) => ({
+        ...c,
+        parentName: c.parentId ? (this.categories.get(c.parentId)?.name ?? null) : null,
+        courseCount: counts.get(c.id) ?? 0,
+      }));
   }
 
   public async findCategoryById(id: string): Promise<StoredCategoryRecord | null> {
@@ -1063,8 +1165,28 @@ export class InMemoryCourseRepository implements ICourseRepository {
     return null;
   }
 
+  public async countCoursesInCategory(id: string): Promise<{ total: number; published: number }> {
+    let total = 0;
+    let published = 0;
+    for (const course of this.courses.values()) {
+      if (course.categoryId === id) {
+        total += 1;
+        if (course.status === "published") published += 1;
+      }
+    }
+    return { total, published };
+  }
+
+  public async countChildCategories(id: string): Promise<number> {
+    let children = 0;
+    for (const cat of this.categories.values()) {
+      if (cat.parentId === id) children += 1;
+    }
+    return children;
+  }
+
   public async createCategory(
-    input: AdminCreateCategoryInput & { slug: string },
+    input: Omit<AdminCreateCategoryInput, "parentId"> & { slug: string; parentId?: string | null },
   ): Promise<StoredCategoryRecord> {
     const now = new Date();
     const record: StoredCategoryRecord = {
@@ -1073,6 +1195,9 @@ export class InMemoryCourseRepository implements ICourseRepository {
       slug: input.slug,
       description: input.description,
       icon: input.icon ?? "BookOpen",
+      parentId: input.parentId ?? null,
+      parentName: input.parentId ? (this.categories.get(input.parentId)?.name ?? null) : null,
+      courseCount: 0,
       isActive: input.isActive ?? true,
       displayOrder: input.displayOrder ?? 0,
       createdAt: now,
@@ -1088,13 +1213,40 @@ export class InMemoryCourseRepository implements ICourseRepository {
   ): Promise<StoredCategoryRecord | null> {
     const existing = this.categories.get(id);
     if (!existing) return null;
+    const nextParentId = Object.prototype.hasOwnProperty.call(input, "parentId")
+      ? (input.parentId ?? null)
+      : existing.parentId;
     const updated: StoredCategoryRecord = {
       ...existing,
       ...input,
+      parentId: nextParentId,
+      parentName: nextParentId ? (this.categories.get(nextParentId)?.name ?? null) : null,
       updatedAt: new Date(),
     };
     this.categories.set(id, updated);
     return { ...updated };
+  }
+
+  public async deleteCategory(
+    id: string,
+    reassignToId?: string,
+  ): Promise<{ deletedId: string; reassignedCoursesCount: number } | null> {
+    if (!this.categories.has(id)) return null;
+    let reassignedCoursesCount = 0;
+    if (reassignToId) {
+      for (const [courseId, course] of this.courses.entries()) {
+        if (course.categoryId === id) {
+          this.courses.set(courseId, {
+            ...course,
+            categoryId: reassignToId,
+            updatedAt: new Date(),
+          });
+          reassignedCoursesCount += 1;
+        }
+      }
+    }
+    this.categories.delete(id);
+    return { deletedId: id, reassignedCoursesCount };
   }
 
   public async createCourse(input: {
@@ -1244,12 +1396,17 @@ export class InMemoryCourseRepository implements ICourseRepository {
     const filtered = all
       .filter((course) => {
         if (course.status !== "published") return false;
-        if (
-          query.category !== "all" &&
-          course.categorySlug !== query.category.toLowerCase() &&
-          course.categoryId !== query.category
-        ) {
-          return false;
+        if (query.category !== "all") {
+          const catParam = query.category.toLowerCase();
+          const directMatch =
+            course.categorySlug === catParam || course.categoryId === query.category;
+          const courseCat = this.categories.get(course.categoryId);
+          const parentCat = courseCat?.parentId ? this.categories.get(courseCat.parentId) : null;
+          const parentMatch =
+            parentCat && (parentCat.slug === catParam || parentCat.id === query.category);
+          if (!directMatch && !parentMatch) {
+            return false;
+          }
         }
         if (query.level !== "all" && course.level !== query.level) return false;
         if (

@@ -24,7 +24,12 @@ import {
 import { CheckoutModal, type CheckoutTarget } from "@/components/billing/CheckoutModal";
 import { PageMeta } from "@/components/common/PageMeta";
 import { ErrorState } from "@/components/common/StateFeedback";
-import { formatCoursePrice, formatDuration, resolveThumbnailSrc } from "@/utils/courseFormat";
+import {
+  formatCourseLevel,
+  formatCoursePrice,
+  formatDuration,
+  resolveThumbnailSrc,
+} from "@/utils/courseFormat";
 import { CourseThumbnail } from "@/components/courses/CourseThumbnail";
 import { Badge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
@@ -289,7 +294,7 @@ export function CourseDetailPage() {
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 {course.categoryName ? <Badge tone="blue">{course.categoryName}</Badge> : null}
-                <Badge tone="neutral">{course.level.replace("_", " ")}</Badge>
+                <Badge tone="neutral">{formatCourseLevel(course.level)}</Badge>
                 <Badge tone="teal">{course.language}</Badge>
               </div>
               <h1 className="text-3xl font-extrabold tracking-tight text-text-main sm:text-4xl">

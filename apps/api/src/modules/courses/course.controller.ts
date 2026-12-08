@@ -3,6 +3,7 @@ import {
   adminCourseReportsQuerySchema,
   adminCoursesQuerySchema,
   adminCreateCategorySchema,
+  adminDeleteCategoryQuerySchema,
   adminResolveCourseReportSchema,
   adminUpdateCategorySchema,
   courseCatalogQuerySchema,
@@ -56,6 +57,22 @@ export class CourseController {
       statusCode: 200,
       message: "Category updated",
       data: { category },
+    });
+  };
+
+  public deleteCategoryAdmin = async (req: Request, res: Response): Promise<void> => {
+    const id = String(req.params.id ?? "").trim();
+    if (!id) throw new AppError("Category ID is required", 400, "VALIDATION_ERROR");
+    const query = adminDeleteCategoryQuerySchema.parse(req.query);
+    const result = await this.courseService.deleteCategoryAdmin(
+      id,
+      req.auth!.userId,
+      query.reassignToId,
+    );
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "Category deleted",
+      data: result,
     });
   };
 

@@ -1,5 +1,6 @@
 import { ALL_ADMIN_PERMISSIONS } from "@skillsphere/shared-types";
 import mongoose from "mongoose";
+import { seedDefaultCategories } from "../database/defaultCategories.js";
 import {
   CourseModel,
   DEFAULT_FEATURE_FLAGS,
@@ -16,6 +17,7 @@ export async function runDatabaseMigrations(): Promise<{
   legacyOwnersMigrated: number;
   coursesBackfilled: number;
   featureFlagsSeeded: number;
+  categoriesSeeded: number;
   indexesSynced: number;
 }> {
   const userRes = await UserModel.updateMany(
@@ -101,6 +103,8 @@ export async function runDatabaseMigrations(): Promise<{
     featureFlagsSeeded += upserted.upsertedCount ?? 0;
   }
 
+  const categoriesSeeded = await seedDefaultCategories();
+
   const models = Object.values(mongoose.models);
   await Promise.all(models.map((m) => m.syncIndexes()));
 
@@ -109,12 +113,22 @@ export async function runDatabaseMigrations(): Promise<{
     legacyOwnersMigrated: legacyOwnerRes.modifiedCount ?? 0,
     coursesBackfilled: courseCertRes.modifiedCount ?? 0,
     featureFlagsSeeded,
+    categoriesSeeded,
     indexesSynced: models.length,
   };
 }
 
 async function main() {
-  await connectToDatabase();
+  const isPreview = process.argv.includes("--preview");
+  const connected = isPreview
+    ? await connectToDatabase(
+        "mongodb://127.0.0.1:27018/skillsphere_preview",
+        "skillsphere_preview",
+      )
+    : await connectToDatabase();
+  if (!connected) {
+    throw new Error("Could not connect to MongoDB for migrations");
+  }
   try {
     const summary = await runDatabaseMigrations();
     console.info("[SkillSphere] Migration completed safely:", summary);

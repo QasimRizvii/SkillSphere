@@ -32,6 +32,7 @@ export const ADMIN_COURSE_ENDPOINTS = {
   categoriesList: `${API_V1_PREFIX}/admin/categories`,
   categoryCreate: `${API_V1_PREFIX}/admin/categories`,
   categoryUpdate: (id: string) => `${API_V1_PREFIX}/admin/categories/${id}`,
+  categoryDelete: (id: string) => `${API_V1_PREFIX}/admin/categories/${id}`,
   coursesList: `${API_V1_PREFIX}/admin/courses`,
   courseDetail: (courseId: string) => `${API_V1_PREFIX}/admin/courses/${courseId}`,
   courseModerate: (courseId: string) => `${API_V1_PREFIX}/admin/courses/${courseId}/moderate`,
@@ -41,6 +42,11 @@ export const ADMIN_COURSE_ENDPOINTS = {
 
 export type CategoriesListApiResponse = ApiResponse<{ categories: CategoryDto[] }>;
 export type CategoryApiResponse = ApiResponse<{ category: CategoryDto }>;
+export type CategoryDeleteApiResponse = ApiResponse<{
+  deletedId: string;
+  reassignedCoursesCount: number;
+  reassignedToId: string | null;
+}>;
 export type CourseCatalogApiResponse = ApiResponse<PaginatedResult<CourseSummaryDto>>;
 export type CourseDetailApiResponse = ApiResponse<{ course: CourseDetailDto }>;
 export type CourseReportApiResponse = ApiResponse<{ report: CourseReportDto }>;

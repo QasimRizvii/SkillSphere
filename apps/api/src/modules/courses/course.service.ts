@@ -106,6 +106,20 @@ export class CourseService {
       throw new AppError("A category with this slug already exists", 409, "CATEGORY_EXISTS");
     }
 
+    if (input.parentId) {
+      const parent = await this.courseRepo.findCategoryById(input.parentId);
+      if (!parent) {
+        throw new AppError("Parent category not found", 404, "CATEGORY_NOT_FOUND");
+      }
+      if (parent.parentId) {
+        throw new AppError(
+          "Subcategories cannot be nested more than two levels deep",
+          400,
+          "INVALID_PARENT_CATEGORY",
+        );
+      }
+    }
+
     const created = await this.courseRepo.createCategory({
       ...input,
       slug: baseSlug,
@@ -116,7 +130,7 @@ export class CourseService {
       action: "category.created",
       targetType: "category",
       targetId: created.id,
-      metadata: { name: created.name, slug: created.slug },
+      metadata: { name: created.name, slug: created.slug, parentId: created.parentId },
     });
 
     return toCategoryDto(created);
@@ -140,6 +154,27 @@ export class CourseService {
       }
     }
 
+    if (Object.prototype.hasOwnProperty.call(input, "parentId") && input.parentId) {
+      if (input.parentId === categoryId) {
+        throw new AppError(
+          "A category cannot be set as its own parent",
+          400,
+          "INVALID_PARENT_CATEGORY",
+        );
+      }
+      const parent = await this.courseRepo.findCategoryById(input.parentId);
+      if (!parent) {
+        throw new AppError("Parent category not found", 404, "CATEGORY_NOT_FOUND");
+      }
+      if (parent.parentId) {
+        throw new AppError(
+          "Subcategories cannot be nested more than two levels deep",
+          400,
+          "INVALID_PARENT_CATEGORY",
+        );
+      }
+    }
+
     const updated = await this.courseRepo.updateCategory(categoryId, {
       ...input,
       ...(nextSlug ? { slug: nextSlug } : {}),
@@ -154,10 +189,90 @@ export class CourseService {
       action: "category.updated",
       targetType: "category",
       targetId: updated.id,
-      metadata: { isActive: updated.isActive },
+      metadata: { isActive: updated.isActive, name: updated.name, parentId: updated.parentId },
     });
 
     return toCategoryDto(updated);
+  }
+
+  public async deleteCategoryAdmin(
+    categoryId: string,
+    adminId: string,
+    reassignToId?: string,
+  ): Promise<{
+    deletedId: string;
+    reassignedCoursesCount: number;
+    reassignedToId: string | null;
+  }> {
+    const existing = await this.courseRepo.findCategoryById(categoryId);
+    if (!existing) {
+      throw new AppError("Category not found", 404, "CATEGORY_NOT_FOUND");
+    }
+
+    const childCount = await this.courseRepo.countChildCategories(categoryId);
+    if (childCount > 0) {
+      throw new AppError(
+        `This category has ${childCount} subcategory(ies). Reassign or remove subcategories first.`,
+        409,
+        "SUBCATEGORIES_EXIST",
+      );
+    }
+
+    const counts = await this.courseRepo.countCoursesInCategory(categoryId);
+    if (counts.total > 0 && !reassignToId) {
+      const qualifier =
+        counts.published > 0
+          ? `${counts.published} published / ${counts.total} total course(s)`
+          : `${counts.total} course(s)`;
+      throw new AppError(
+        `Cannot delete "${existing.name}" because it is assigned to ${qualifier}. Select another active category to reassign courses first.`,
+        409,
+        "CATEGORY_IN_USE",
+      );
+    }
+
+    let validatedTargetId: string | undefined;
+    if (reassignToId) {
+      if (reassignToId === categoryId) {
+        throw new AppError(
+          "Reassignment target category must differ from the deleted category",
+          400,
+          "INVALID_REASSIGN_CATEGORY",
+        );
+      }
+      const target = await this.courseRepo.findCategoryById(reassignToId);
+      if (!target || !target.isActive) {
+        throw new AppError(
+          "Reassignment target category is invalid or inactive",
+          400,
+          "INVALID_REASSIGN_CATEGORY",
+        );
+      }
+      validatedTargetId = target.id;
+    }
+
+    const deleted = await this.courseRepo.deleteCategory(categoryId, validatedTargetId);
+    if (!deleted) {
+      throw new AppError("Category not found", 404, "CATEGORY_NOT_FOUND");
+    }
+
+    await this.courseRepo.createAuditLog({
+      actorId: adminId,
+      action: "category.deleted",
+      targetType: "category",
+      targetId: categoryId,
+      metadata: {
+        name: existing.name,
+        reassignedToId: validatedTargetId ?? null,
+        reassignedCoursesCount: deleted.reassignedCoursesCount,
+      },
+    });
+
+    return {
+      deletedId: deleted.deletedId,
+      reassignedCoursesCount: deleted.reassignedCoursesCount,
+      reassignedToId: validatedTargetId ?? null,
+    };
   }
 
   public async listPublicCourses(
@@ -300,7 +415,8 @@ export class CourseService {
 
     if (input.categoryId) {
       const category = await this.courseRepo.findCategoryById(input.categoryId);
-      if (!category || !category.isActive) {
+      const isChangingCategory = input.categoryId !== course.categoryId;
+      if (!category || (isChangingCategory && !category.isActive)) {
         throw new AppError("Selected category is invalid or inactive", 400, "INVALID_CATEGORY");
       }
     }

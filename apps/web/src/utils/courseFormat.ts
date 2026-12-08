@@ -1,5 +1,6 @@
 import {
   isPrivilegedAdminRole,
+  type CourseLevel,
   type CourseSummaryDto,
   type PublicUserDto,
 } from "@skillsphere/shared-types";
@@ -44,6 +45,68 @@ export function resolveRoleHomePath(user: PublicUserDto | null | undefined): str
   if (user.capabilities.teacher) return "/teacher/dashboard";
   return "/dashboard";
 }
+
+export const COURSE_LEVEL_OPTIONS: ReadonlyArray<{
+  value: CourseLevel;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: "beginner",
+    label: "Beginner",
+    description: "No prior experience required.",
+  },
+  {
+    value: "intermediate",
+    label: "Intermediate",
+    description: "Basic knowledge of the subject recommended.",
+  },
+  {
+    value: "advanced",
+    label: "Advanced",
+    description: "Strong foundational knowledge and practical experience recommended.",
+  },
+  {
+    value: "all_levels",
+    label: "All Levels",
+    description:
+      "Only choose this if your course genuinely spans beginner through advanced levels.",
+  },
+] as const;
+
+export const COURSE_LEVEL_LABELS: Record<CourseLevel, string> = {
+  beginner: "Beginner",
+  intermediate: "Intermediate",
+  advanced: "Advanced",
+  all_levels: "All Levels",
+};
+
+export function formatCourseLevel(level: CourseLevel | string | undefined | null): string {
+  if (!level) return "Beginner";
+  if (level in COURSE_LEVEL_LABELS) {
+    return COURSE_LEVEL_LABELS[level as CourseLevel];
+  }
+  return level.replace("_", " ");
+}
+
+export const CATEGORY_ICON_OPTIONS = [
+  "BookOpen",
+  "Code2",
+  "Globe",
+  "BrainCircuit",
+  "BarChart3",
+  "ShieldCheck",
+  "Cloud",
+  "Database",
+  "Palette",
+  "Briefcase",
+  "Megaphone",
+  "Sparkles",
+  "TrendingUp",
+  "Smartphone",
+  "Gamepad2",
+  "Calculator",
+] as const;
 
 export function formatDuration(totalMinutes: number): string {
   if (totalMinutes < 60) {

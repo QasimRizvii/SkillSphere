@@ -223,6 +223,7 @@ describe("SkillSphere M4 Marketplace, Authoring Studio & Admin Moderation UI", (
     renderAt("/teacher/courses/new");
 
     await user.type(await screen.findByLabelText(/Course Title/i), "Applied RAG Systems");
+    expect(screen.getByText(/No prior experience required\./i)).toBeInTheDocument();
     await user.type(
       screen.getByLabelText(/Course Subtitle/i),
       "Design retrieval pipelines that perform accurately in production.",
@@ -300,10 +301,10 @@ describe("SkillSphere M4 Marketplace, Authoring Studio & Admin Moderation UI", (
     expect(moderateSpy).toHaveBeenCalledWith("course-1", { action: "publish", notes: "" });
 
     // Categories sub-tab
-    await user.click(screen.getByRole("button", { name: /Categories/i }));
-    await user.type(await screen.findByLabelText(/New Category Name/i), "Cloud & DevOps");
+    await user.click(screen.getByRole("button", { name: /Course Categories/i }));
+    await user.type(await screen.findByLabelText(/Category Name/i), "Cloud & DevOps");
     await user.type(
-      screen.getByLabelText(/Description/i),
+      screen.getByLabelText(/Category Description/i),
       "Containers, Kubernetes, and observability.",
     );
     await user.click(screen.getByRole("button", { name: /Create Category/i }));

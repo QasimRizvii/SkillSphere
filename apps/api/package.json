@@ -13,7 +13,8 @@
     "test": "vitest run",
     "bootstrap:admin": "tsx src/scripts/bootstrapAdmin.ts",
     "bootstrap:admin:preview": "tsx src/scripts/bootstrapAdmin.ts --preview",
-    "db:migrate": "tsx src/scripts/migrate.ts"
+    "db:migrate": "tsx src/scripts/migrate.ts",
+    "db:migrate:preview": "tsx src/scripts/migrate.ts --preview"
   },
   "dependencies": {
     "@skillsphere/api-contracts": "workspace:*",

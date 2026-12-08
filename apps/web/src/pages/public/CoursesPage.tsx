@@ -17,6 +17,7 @@ type SortOption = "newest" | "popular" | "rating" | "price_asc" | "price_desc";
 export function CoursesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCategory = searchParams.get("category") ?? "all";
+  const initialQ = searchParams.get("q") ?? "";
   const urlPrice = searchParams.get("price");
   const initialPrice: PriceFilter =
     urlPrice === "free" ? "free" : urlPrice === "paid" ? "paid" : "all";
@@ -26,8 +27,8 @@ export function CoursesPage() {
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
 
-  const [searchQuery, setSearchQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialQ);
+  const [debouncedQuery, setDebouncedQuery] = useState(initialQ);
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
   const [selectedLevel, setSelectedLevel] = useState<"all" | CourseLevel>("all");
   const [selectedLanguage, setSelectedLanguage] = useState("all");
@@ -42,8 +43,13 @@ export function CoursesPage() {
   useEffect(() => {
     const paramCat = searchParams.get("category") ?? "all";
     const paramPrice = searchParams.get("price");
+    const paramQ = searchParams.get("q") ?? "";
     setSelectedCategory(paramCat);
     setPriceFilter(paramPrice === "free" ? "free" : paramPrice === "paid" ? "paid" : "all");
+    if (paramQ) {
+      setSearchQuery(paramQ);
+      setDebouncedQuery(paramQ);
+    }
   }, [searchParams]);
 
   useEffect(() => {
@@ -189,11 +195,11 @@ export function CoursesPage() {
                 }}
                 className="w-full rounded-lg border border-border-subtle bg-surface-bg px-3 py-2.5 text-sm text-text-main focus:border-brand-primary focus:outline-none focus:ring-2 focus:ring-brand-primary/20"
               >
-                <option value="all">All Levels</option>
+                <option value="all">All Levels (Filter)</option>
                 <option value="beginner">Beginner</option>
                 <option value="intermediate">Intermediate</option>
                 <option value="advanced">Advanced</option>
-                <option value="all_levels">All Experience Levels</option>
+                <option value="all_levels">All Levels Courses</option>
               </select>
             </div>
 

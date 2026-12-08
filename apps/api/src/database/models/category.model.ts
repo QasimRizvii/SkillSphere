@@ -5,6 +5,7 @@ export interface CategoryDocument {
   slug: string;
   description: string;
   icon: string;
+  parentId: mongoose.Types.ObjectId | null;
   isActive: boolean;
   displayOrder: number;
   createdAt: Date;
@@ -43,6 +44,11 @@ const categorySchema = new Schema<CategoryDocument>(
       maxlength: 40,
       default: "BookOpen",
     },
+    parentId: {
+      type: Schema.Types.ObjectId,
+      ref: "Category",
+      default: null,
+    },
     isActive: {
       type: Boolean,
       required: true,
@@ -62,6 +68,7 @@ const categorySchema = new Schema<CategoryDocument>(
 );
 
 categorySchema.index({ isActive: 1, displayOrder: 1 });
+categorySchema.index({ parentId: 1, displayOrder: 1 });
 
 export const CategoryModel: Model<CategoryDocument> =
   (mongoose.models.Category as Model<CategoryDocument> | undefined) ??

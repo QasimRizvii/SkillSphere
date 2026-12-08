@@ -110,6 +110,7 @@ import {
   archiveAdminCourse,
   updateAdminCertificateStatus,
   updateAdminCmsDraft,
+  updateAdminCourse,
   updateAdminCourseDiscount,
   updateAdminSettings,
   updateAdminUserAiQuota,
@@ -138,6 +139,7 @@ import {
 } from "@/services/communityService";
 import {
   createAdminCategory,
+  deleteAdminCategory,
   listAdminCategories,
   listAdminCourseReports,
   moderateAdminCourse,
@@ -805,28 +807,54 @@ export function AdminPortalPage({ initialSection }: { initialSection?: AdminSect
                   await loadSectionData("courses");
                 }, `Course moderation action "${action}" applied.`)
               }
-              onCreateCategory={async (name, description) => {
+              onAssignCourseCategory={async (courseId, categoryId) => {
                 await runAction(async () => {
-                  const slug = name
-                    .toLowerCase()
-                    .replace(/[^a-z0-9]+/g, "-")
-                    .replace(/(^-|-$)/g, "");
-                  await createAdminCategory({
-                    name,
-                    slug: slug || "category",
-                    description,
-                    icon: "BookOpen",
-                    isActive: true,
-                    displayOrder: categories.length,
-                  });
+                  await updateAdminCourse(courseId, { categoryId });
+                  await loadSectionData("courses");
+                }, "Course category assigned cleanly.");
+              }}
+              onCreateCategory={async (inputOrName, legacyDescription) => {
+                await runAction(async () => {
+                  if (typeof inputOrName === "string") {
+                    const slug = inputOrName
+                      .toLowerCase()
+                      .replace(/[^a-z0-9]+/g, "-")
+                      .replace(/(^-|-$)/g, "");
+                    await createAdminCategory({
+                      name: inputOrName,
+                      slug: slug || "category",
+                      description: legacyDescription ?? "",
+                      icon: "BookOpen",
+                      parentId: null,
+                      isActive: true,
+                      displayOrder: categories.length,
+                    });
+                  } else {
+                    await createAdminCategory(inputOrName);
+                  }
                   await loadSectionData("courses");
                 }, "Course category created.");
+              }}
+              onUpdateCategory={async (id, input) => {
+                await runAction(async () => {
+                  await updateAdminCategory(id, input);
+                  await loadSectionData("courses");
+                }, "Course category updated.");
               }}
               onToggleCategory={async (cat) => {
                 await runAction(async () => {
                   await updateAdminCategory(cat.id, { isActive: !cat.isActive });
                   await loadSectionData("courses");
                 }, "Category visibility updated.");
+              }}
+              onDeleteCategory={async (id, reassignToId) => {
+                await runAction(
+                  async () => {
+                    await deleteAdminCategory(id, reassignToId);
+                    await loadSectionData("courses");
+                  },
+                  reassignToId ? "Courses reassigned and category deleted." : "Category deleted.",
+                );
               }}
               onResolveCourseReport={(reportId, status, notes) =>
                 void runAction(async () => {

@@ -2,6 +2,7 @@ import type {
   AdminCourseReportsListApiResponse,
   CategoriesListApiResponse,
   CategoryApiResponse,
+  CategoryDeleteApiResponse,
   CourseCatalogApiResponse,
   CourseDetailApiResponse,
   CourseReportApiResponse,
@@ -182,6 +183,23 @@ export async function updateAdminCategory(
     throw new Error("Update category response was empty");
   }
   return response.data.data.category;
+}
+
+export async function deleteAdminCategory(
+  id: string,
+  reassignToId?: string,
+): Promise<{
+  deletedId: string;
+  reassignedCoursesCount: number;
+  reassignedToId: string | null;
+}> {
+  const response = await apiClient.delete<CategoryDeleteApiResponse>(`/admin/categories/${id}`, {
+    params: reassignToId ? { reassignToId } : undefined,
+  });
+  if (!response.data.data) {
+    throw new Error("Delete category response was empty");
+  }
+  return response.data.data;
 }
 
 export async function listAdminCourses(

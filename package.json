@@ -20,7 +20,8 @@
     "test:e2e": "node tests/e2e/run-e2e.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "bootstrap:admin:preview": "pnpm --filter @skillsphere/api bootstrap:admin:preview"
+    "bootstrap:admin:preview": "pnpm --filter @skillsphere/api bootstrap:admin:preview",
+    "db:migrate:preview": "pnpm --filter @skillsphere/api db:migrate:preview"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",

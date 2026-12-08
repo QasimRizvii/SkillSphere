@@ -26,6 +26,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { SearchableCategorySelect } from "@/components/courses/SearchableCategorySelect";
 import { PageMeta } from "@/components/common/PageMeta";
 import { Badge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
@@ -58,7 +59,7 @@ import {
 } from "@/services/adminService";
 import { generateAdminQuizDraft, generateTeacherQuizDraft } from "@/services/aiService";
 import { getTeacherAssessment, upsertTeacherAssessment } from "@/services/learningService";
-import { resolveMediaSrc } from "@/utils/courseFormat";
+import { COURSE_LEVEL_OPTIONS, resolveMediaSrc } from "@/utils/courseFormat";
 
 type EditorTab = "basic" | "pricing" | "thumbnail" | "curriculum";
 
@@ -94,6 +95,8 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
 
   const [activeTab, setActiveTab] = useState<EditorTab>("basic");
   const [categories, setCategories] = useState<CategoryDto[]>([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
+  const [categoriesError, setCategoriesError] = useState<string | null>(null);
   const categoriesLoadedRef = useRef(false);
   const [course, setCourse] = useState<CourseDetailDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -102,7 +105,7 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
   const [subtitle, setSubtitle] = useState("");
   const [description, setDescription] = useState("");
   const [categoryId, setCategoryId] = useState("");
-  const [level, setLevel] = useState<CourseLevel>("all_levels");
+  const [level, setLevel] = useState<CourseLevel>("beginner");
   const [language, setLanguage] = useState("English");
   const [outcomesText, setOutcomesText] = useState("");
   const [prerequisitesText, setPrerequisitesText] = useState("");
@@ -289,6 +292,26 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
     setTitle(loaded.title);
     setSubtitle(loaded.subtitle);
     setDescription(loaded.description);
+    if (loaded.categoryId) {
+      setCategories((prev) => {
+        if (prev.some((c) => c.id === loaded.categoryId)) return prev;
+        const synthetic: CategoryDto = {
+          id: loaded.categoryId,
+          name: loaded.categoryName ?? "Assigned Category",
+          slug: loaded.categorySlug ?? "",
+          description: "Previously assigned category (currently inactive).",
+          icon: "BookOpen",
+          parentId: null,
+          parentName: null,
+          courseCount: 1,
+          isActive: false,
+          displayOrder: 999,
+          createdAt: loaded.createdAt,
+          updatedAt: loaded.updatedAt,
+        };
+        return [...prev, synthetic];
+      });
+    }
     setCategoryId(loaded.categoryId);
     setLevel(loaded.level);
     setLanguage(loaded.language);
@@ -353,6 +376,34 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
     }
   }, [courseId]);
 
+  const loadCategories = useCallback(async () => {
+    setCategoriesLoading(true);
+    setCategoriesError(null);
+    try {
+      const cats = await listPublicCategories();
+      categoriesLoadedRef.current = true;
+      setCategories((prev) => {
+        const merged = [...cats];
+        for (const existing of prev) {
+          if (!existing.isActive && !merged.some((m) => m.id === existing.id)) {
+            merged.push(existing);
+          }
+        }
+        return merged;
+      });
+      setCategoryId((prevId) => {
+        if (prevId) return prevId;
+        return cats[0]?.id ?? "";
+      });
+    } catch (err) {
+      setCategoriesError(
+        err instanceof ApiClientError ? err.message : "Could not load active categories.",
+      );
+    } finally {
+      setCategoriesLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
     const shouldFetchCourse = Boolean(courseId && course?.id !== courseId);
@@ -363,8 +414,21 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
     }
 
     setIsLoading(true);
+    if (!categoriesLoadedRef.current) {
+      setCategoriesLoading(true);
+      setCategoriesError(null);
+    }
     Promise.all([
-      categoriesLoadedRef.current ? Promise.resolve(null) : listPublicCategories(),
+      categoriesLoadedRef.current
+        ? Promise.resolve(null)
+        : listPublicCategories().catch((err) => {
+            if (active) {
+              setCategoriesError(
+                err instanceof ApiClientError ? err.message : "Could not load active categories.",
+              );
+            }
+            return [] as CategoryDto[];
+          }),
       shouldFetchCourse && courseId
         ? isAdminMode
           ? getAdminStudioCourseDetail(courseId)
@@ -375,9 +439,10 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
         if (!active) return;
         if (cats) {
           categoriesLoadedRef.current = true;
+          setCategoriesLoading(false);
           setCategories(cats);
           if (!course && !loadedCourse && cats[0]) {
-            setCategoryId(cats[0].id);
+            setCategoryId((prev) => prev || cats[0]!.id);
           }
         }
         if (loadedCourse) {
@@ -389,7 +454,10 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
         setError(err instanceof ApiClientError ? err.message : "Unable to load course studio.");
       })
       .finally(() => {
-        if (active) setIsLoading(false);
+        if (active) {
+          setIsLoading(false);
+          setCategoriesLoading(false);
+        }
       });
     return () => {
       active = false;
@@ -720,38 +788,43 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                   />
-                  <div className="grid gap-4 sm:grid-cols-3">
-                    <Select
-                      label="Category"
-                      disabled={!isEditable}
+                  <div className="grid gap-5 md:grid-cols-3">
+                    <SearchableCategorySelect
+                      categories={categories}
                       value={categoryId}
-                      onChange={(e) => setCategoryId(e.target.value)}
-                    >
-                      {categories.length === 0 ? (
-                        <option value="">No active categories</option>
-                      ) : null}
-                      {categories.map((cat) => (
-                        <option key={cat.id} value={cat.id}>
-                          {cat.name}
-                        </option>
-                      ))}
-                    </Select>
-                    <Select
-                      label="Difficulty Level"
+                      onChange={setCategoryId}
                       disabled={!isEditable}
-                      value={level}
-                      onChange={(e) => setLevel(e.target.value as CourseLevel)}
-                    >
-                      <option value="all_levels">All Levels</option>
-                      <option value="beginner">Beginner</option>
-                      <option value="intermediate">Intermediate</option>
-                      <option value="advanced">Advanced</option>
-                    </Select>
+                      isLoading={categoriesLoading}
+                      loadError={categoriesError}
+                      onRetry={() => void loadCategories()}
+                      required
+                      label="Category"
+                    />
+                    <div className="space-y-1.5">
+                      <Select
+                        label="Difficulty Level"
+                        required
+                        disabled={!isEditable}
+                        value={level}
+                        onChange={(e) => setLevel(e.target.value as CourseLevel)}
+                      >
+                        {COURSE_LEVEL_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </Select>
+                      <p className="text-xs leading-relaxed text-text-secondary">
+                        {COURSE_LEVEL_OPTIONS.find((opt) => opt.value === level)?.description}
+                      </p>
+                    </div>
                     <Input
                       label="Language"
+                      required
                       disabled={!isEditable}
                       value={language}
                       onChange={(e) => setLanguage(e.target.value)}
+                      hint="Primary instruction language (e.g., English, Hindi, Spanish)"
                     />
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2">

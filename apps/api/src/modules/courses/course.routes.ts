@@ -3,6 +3,7 @@ import {
   adminCourseReportsQuerySchema,
   adminCoursesQuerySchema,
   adminCreateCategorySchema,
+  adminDeleteCategoryQuerySchema,
   adminResolveCourseReportSchema,
   adminUpdateCategorySchema,
   courseCatalogQuerySchema,
@@ -14,7 +15,11 @@ import {
 } from "@skillsphere/validation";
 import { Router, type RequestHandler, type Router as ExpressRouter } from "express";
 import multer from "multer";
-import { requireCapability, requirePermission } from "../../middleware/auth.middleware.js";
+import {
+  requireAnyPermission,
+  requireCapability,
+  requirePermission,
+} from "../../middleware/auth.middleware.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
 import { MAX_COURSE_MEDIA_BYTES, MAX_COURSE_THUMBNAIL_BYTES } from "../../utils/documentStorage.js";
 import type { CourseController } from "./course.controller.js";
@@ -129,22 +134,29 @@ export function createAdminCategoriesRouter(options: {
   requireAuth: RequestHandler;
 }): ExpressRouter {
   const router: ExpressRouter = Router();
-  const guardAdmin = requirePermission("courses:manage");
+  const guardCategoryAdmin = requireAnyPermission(["courses:manage", "website:manage"]);
 
-  router.get("/", options.requireAuth, guardAdmin, options.controller.listAdminCategories);
+  router.get("/", options.requireAuth, guardCategoryAdmin, options.controller.listAdminCategories);
   router.post(
     "/",
     options.requireAuth,
-    guardAdmin,
+    guardCategoryAdmin,
     validateRequest({ body: adminCreateCategorySchema }),
     options.controller.createCategoryAdmin,
   );
   router.patch(
     "/:id",
     options.requireAuth,
-    guardAdmin,
+    guardCategoryAdmin,
     validateRequest({ body: adminUpdateCategorySchema }),
     options.controller.updateCategoryAdmin,
+  );
+  router.delete(
+    "/:id",
+    options.requireAuth,
+    guardCategoryAdmin,
+    validateRequest({ query: adminDeleteCategoryQuerySchema }),
+    options.controller.deleteCategoryAdmin,
   );
 
   return router;
