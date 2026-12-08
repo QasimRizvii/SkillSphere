@@ -125,6 +125,7 @@ function resolveRoleNav(
     if (hasAdminPermission(user, "finance:manage")) {
       adminWorkspace.push({ label: "Payments & Finance", to: "/admin?section=finance" });
     }
+    adminWorkspace.push({ label: t("nav.myLearning", "My Learning"), to: "/my-learning" });
     adminWorkspace.push({ label: t("nav.dashboard", "Student Dashboard"), to: "/dashboard" });
     if (user.capabilities.teacher) {
       adminWorkspace.push({
@@ -150,6 +151,7 @@ function resolveRoleNav(
       { label: "Earnings", to: "/teacher/dashboard?tab=earnings" },
       { label: "Analytics", to: "/teacher/dashboard?tab=analytics" },
       { label: t("nav.messages", "Messages"), to: "/messages" },
+      { label: t("nav.myLearning", "My Learning"), to: "/my-learning" },
       { label: "Student Learning View", to: "/dashboard" },
       { label: t("nav.exploreCourses", "Explore Courses"), to: "/courses" },
       { label: t("nav.aiHub", "AI Hub"), to: "/ai-hub" },
@@ -172,7 +174,8 @@ function resolveRoleNav(
     { label: "Home", to: "/" },
     { label: t("nav.liveClasses", "Live Classes"), to: "/live-classes" },
     { label: "Community & Messages", to: "/messages" },
-    { label: "Achievements", to: "/dashboard?tab=completed" },
+    { label: "Achievements", to: "/my-learning?tab=completed" },
+    { label: "Profile & Settings", to: "/profile" },
     { label: t("nav.billing", "Billing"), to: "/billing" },
     { label: "Teach on SkillSphere", to: "/teach/apply" },
   ];
@@ -180,6 +183,7 @@ function resolveRoleNav(
     roleLabel: "Student",
     primary: [
       { label: t("nav.dashboard", "Dashboard"), to: "/dashboard" },
+      { label: t("nav.myLearning", "My Learning"), to: "/my-learning" },
       { label: t("nav.exploreCourses", "Explore Courses"), to: "/courses" },
       { label: t("nav.aiHub", "AI Hub"), to: "/ai-hub" },
       { label: t("nav.certificates", "Certificates"), to: "/dashboard?tab=certificates" },

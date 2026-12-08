@@ -162,6 +162,10 @@ describe("SkillSphere Public Website & Navigation", () => {
     const studentView = renderRoute("/courses");
     const studentNav = screen.getByRole("navigation", { name: /Primary navigation/i });
     expect(within(studentNav).getByRole("link", { name: /^Dashboard$/i })).toBeInTheDocument();
+    expect(within(studentNav).getByRole("link", { name: /^My Learning$/i })).toHaveAttribute(
+      "href",
+      "/my-learning",
+    );
     expect(
       within(studentNav).getByRole("link", { name: /^Explore Courses$/i }),
     ).toBeInTheDocument();

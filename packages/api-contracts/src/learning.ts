@@ -7,6 +7,7 @@ import type {
   CourseDetailDto,
   EnrollmentDto,
   LessonProgressDto,
+  StudentLearningDashboardDto,
   TeacherAssessmentDto,
   TeacherCourseEngagementDto,
 } from "@skillsphere/shared-types";
@@ -18,6 +19,7 @@ export const ENROLLMENT_ENDPOINTS = {
 } as const;
 
 export const LEARNING_ENDPOINTS = {
+  dashboard: `${API_V1_PREFIX}/learning/dashboard`,
   coursePlayer: (courseId: string) => `${API_V1_PREFIX}/learning/courses/${courseId}`,
   lessonMedia: (courseId: string, lessonId: string) =>
     `${API_V1_PREFIX}/learning/courses/${courseId}/lessons/${lessonId}/media`,
@@ -64,3 +66,4 @@ export type CertificateVerifyApiResponse = ApiResponse<{
 export type TeacherEngagementApiResponse = ApiResponse<{
   engagement: TeacherCourseEngagementDto;
 }>;
+export type StudentDashboardApiResponse = ApiResponse<StudentLearningDashboardDto>;

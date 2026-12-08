@@ -33,6 +33,7 @@ const learningProgressSchema = new Schema<LearningProgressDocument>(
 );
 
 learningProgressSchema.index({ userId: 1, courseId: 1, lessonId: 1 }, { unique: true });
+learningProgressSchema.index({ userId: 1, updatedAt: -1 });
 
 export const LearningProgressModel: Model<LearningProgressDocument> =
   (mongoose.models.LearningProgress as Model<LearningProgressDocument> | undefined) ??

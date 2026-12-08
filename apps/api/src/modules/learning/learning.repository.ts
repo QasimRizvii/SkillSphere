@@ -4,9 +4,11 @@ import type {
   AssessmentDto,
   CertificateDto,
   CertificateVerificationDto,
+  CourseLevel,
   EnrollmentDto,
   EnrollmentStatus,
   LessonProgressDto,
+  LessonType,
   TeacherAssessmentDto,
 } from "@skillsphere/shared-types";
 import type { UpsertAssessmentInput } from "@skillsphere/validation";
@@ -32,10 +34,14 @@ export interface StoredEnrollmentRecord {
   categoryName?: string;
   instructorName?: string;
   thumbnailUrl?: string | null;
+  courseLevel?: CourseLevel;
+  totalDurationMinutes?: number;
   status: EnrollmentStatus;
   enrolledAt: Date;
   lastAccessedAt: Date;
   lastLessonId: string | null;
+  lastLessonTitle?: string | null;
+  lastLessonType?: LessonType | null;
   progressPercent: number;
   completedLessonsCount: number;
   totalLessonsSnapshot: number;
@@ -117,10 +123,16 @@ export function toEnrollmentDto(record: StoredEnrollmentRecord): EnrollmentDto {
     ...(record.categoryName ? { categoryName: record.categoryName } : {}),
     ...(record.instructorName ? { instructorName: record.instructorName } : {}),
     ...(record.thumbnailUrl !== undefined ? { thumbnailUrl: record.thumbnailUrl } : {}),
+    ...(record.courseLevel ? { courseLevel: record.courseLevel } : {}),
+    ...(record.totalDurationMinutes !== undefined
+      ? { totalDurationMinutes: record.totalDurationMinutes }
+      : {}),
     status: record.status,
     enrolledAt: record.enrolledAt.toISOString(),
     lastAccessedAt: record.lastAccessedAt.toISOString(),
     lastLessonId: record.lastLessonId,
+    ...(record.lastLessonTitle !== undefined ? { lastLessonTitle: record.lastLessonTitle } : {}),
+    ...(record.lastLessonType !== undefined ? { lastLessonType: record.lastLessonType } : {}),
     progressPercent: record.progressPercent,
     completedLessonsCount: record.completedLessonsCount,
     totalLessonsSnapshot: record.totalLessonsSnapshot,
@@ -277,6 +289,7 @@ export interface ILearningRepository {
     courseId: string,
   ): Promise<StoredLessonProgressRecord[]>;
   listAllCourseProgressForCourse(courseId: string): Promise<StoredLessonProgressRecord[]>;
+  listRecentUserProgress(userId: string, limit?: number): Promise<StoredLessonProgressRecord[]>;
   upsertLessonProgress(input: {
     userId: string;
     courseId: string;
@@ -287,6 +300,7 @@ export interface ILearningRepository {
     markCompleted?: boolean;
   }): Promise<StoredLessonProgressRecord>;
 
+  findAssessmentById(id: string): Promise<StoredAssessmentRecord | null>;
   findAssessmentByLessonId(
     courseId: string,
     lessonId: string,
@@ -300,6 +314,7 @@ export interface ILearningRepository {
   }): Promise<StoredAssessmentRecord>;
 
   listUserAttempts(userId: string, assessmentId: string): Promise<StoredAssessmentAttemptRecord[]>;
+  listRecentUserAttempts(userId: string, limit?: number): Promise<StoredAssessmentAttemptRecord[]>;
   listCourseAttempts(courseId: string, userId?: string): Promise<StoredAssessmentAttemptRecord[]>;
   createAttempt(input: {
     userId: string;
@@ -595,6 +610,25 @@ export class MongoLearningRepository implements ILearningRepository {
     };
   }
 
+  public async findAssessmentById(id: string): Promise<StoredAssessmentRecord | null> {
+    if (!isObjectIdString(id)) return null;
+    const doc = await AssessmentModel.findById(id).lean();
+    if (!doc) return null;
+    return {
+      id: doc._id.toString(),
+      courseId: doc.courseId.toString(),
+      sectionId: doc.sectionId,
+      lessonId: doc.lessonId,
+      title: doc.title,
+      description: doc.description,
+      passingScorePercent: doc.passingScorePercent,
+      maxAttempts: doc.maxAttempts,
+      questions: doc.questions,
+      createdAt: doc.createdAt,
+      updatedAt: doc.updatedAt,
+    };
+  }
+
   public async findAssessmentByLessonId(
     courseId: string,
     lessonId: string,
@@ -686,6 +720,51 @@ export class MongoLearningRepository implements ILearningRepository {
     if (!isObjectIdString(userId) || !isObjectIdString(assessmentId)) return [];
     const docs = await AssessmentAttemptModel.find({ userId, assessmentId })
       .sort({ attemptNumber: 1 })
+      .lean();
+    return docs.map((doc) => ({
+      id: doc._id.toString(),
+      userId: doc.userId.toString(),
+      courseId: doc.courseId.toString(),
+      assessmentId: doc.assessmentId.toString(),
+      attemptNumber: doc.attemptNumber,
+      answers: doc.answers,
+      scorePercent: doc.scorePercent,
+      passed: doc.passed,
+      submittedAt: doc.submittedAt,
+    }));
+  }
+
+  public async listRecentUserProgress(
+    userId: string,
+    limit = 10,
+  ): Promise<StoredLessonProgressRecord[]> {
+    if (!isObjectIdString(userId)) return [];
+    const docs = await LearningProgressModel.find({ userId })
+      .sort({ updatedAt: -1 })
+      .limit(limit)
+      .lean();
+    return docs.map((doc) => ({
+      id: doc._id.toString(),
+      userId: doc.userId.toString(),
+      courseId: doc.courseId.toString(),
+      enrollmentId: doc.enrollmentId.toString(),
+      lessonId: doc.lessonId,
+      isCompleted: doc.isCompleted,
+      lastPositionSeconds: doc.lastPositionSeconds,
+      totalWatchedSeconds: doc.totalWatchedSeconds,
+      completedAt: doc.completedAt,
+      updatedAt: doc.updatedAt,
+    }));
+  }
+
+  public async listRecentUserAttempts(
+    userId: string,
+    limit = 10,
+  ): Promise<StoredAssessmentAttemptRecord[]> {
+    if (!isObjectIdString(userId)) return [];
+    const docs = await AssessmentAttemptModel.find({ userId })
+      .sort({ submittedAt: -1 })
+      .limit(limit)
       .lean();
     return docs.map((doc) => ({
       id: doc._id.toString(),
@@ -1086,6 +1165,17 @@ export class InMemoryLearningRepository implements ILearningRepository {
       .map((p) => ({ ...p }));
   }
 
+  public async listRecentUserProgress(
+    userId: string,
+    limit = 10,
+  ): Promise<StoredLessonProgressRecord[]> {
+    return [...this.progress.values()]
+      .filter((p) => p.userId === userId)
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+      .slice(0, limit)
+      .map((p) => ({ ...p }));
+  }
+
   public async upsertLessonProgress(input: {
     userId: string;
     courseId: string;
@@ -1117,6 +1207,15 @@ export class InMemoryLearningRepository implements ILearningRepository {
     };
     this.progress.set(key, record);
     return { ...record };
+  }
+
+  public async findAssessmentById(id: string): Promise<StoredAssessmentRecord | null> {
+    const found = this.assessments.get(id);
+    if (!found) return null;
+    return {
+      ...found,
+      questions: found.questions.map((q) => ({ ...q, options: [...q.options] })),
+    };
   }
 
   public async findAssessmentByLessonId(
@@ -1183,6 +1282,17 @@ export class InMemoryLearningRepository implements ILearningRepository {
     return [...this.attempts.values()]
       .filter((a) => a.userId === userId && a.assessmentId === assessmentId)
       .sort((a, b) => a.attemptNumber - b.attemptNumber)
+      .map((a) => ({ ...a }));
+  }
+
+  public async listRecentUserAttempts(
+    userId: string,
+    limit = 10,
+  ): Promise<StoredAssessmentAttemptRecord[]> {
+    return [...this.attempts.values()]
+      .filter((a) => a.userId === userId)
+      .sort((a, b) => b.submittedAt.getTime() - a.submittedAt.getTime())
+      .slice(0, limit)
       .map((a) => ({ ...a }));
   }
 

@@ -47,6 +47,12 @@ export function createLearningRouter(options: {
   const guardLearner = requireCapability("learner");
 
   router.get(
+    "/dashboard",
+    options.requireAuth,
+    guardLearner,
+    options.controller.getStudentDashboard,
+  );
+  router.get(
     "/courses/:courseId",
     options.requireAuth,
     guardLearner,

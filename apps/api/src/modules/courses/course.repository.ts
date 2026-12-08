@@ -426,11 +426,22 @@ export class MongoCourseRepository implements ICourseRepository {
     createdAt: Date;
     updatedAt: Date;
   }): Promise<StoredCourseRecord> {
-    const [category, profile, user] = await Promise.all([
+    const [category, profile, user, teacherStats] = await Promise.all([
       CategoryModel.findById(doc.categoryId).lean(),
       TeacherProfileModel.findOne({ userId: doc.teacherId }).lean(),
       UserModel.findById(doc.teacherId).select("fullName headline").lean(),
+      CourseModel.aggregate<{ publishedCoursesCount: number; totalStudentsCount: number }>([
+        { $match: { teacherId: doc.teacherId, status: "published" } },
+        {
+          $group: {
+            _id: null,
+            publishedCoursesCount: { $sum: 1 },
+            totalStudentsCount: { $sum: "$enrollmentCount" },
+          },
+        },
+      ]),
     ]);
+    const stats = teacherStats[0];
 
     const instructor: CourseInstructorSummaryDto | undefined = profile
       ? {
@@ -438,8 +449,17 @@ export class MongoCourseRepository implements ICourseRepository {
           teacherProfileId: profile._id.toString(),
           displayName: profile.displayName,
           headline: profile.headline,
+          bio: profile.bio,
+          qualificationsSummary: profile.qualificationsSummary,
+          languages: [...profile.languages],
           expertiseAreas: [...profile.expertiseAreas],
           isVerifiedEducator: profile.isVerifiedEducator,
+          ...(stats
+            ? {
+                publishedCoursesCount: stats.publishedCoursesCount,
+                totalStudentsCount: stats.totalStudentsCount,
+              }
+            : {}),
         }
       : user
         ? {
@@ -448,6 +468,12 @@ export class MongoCourseRepository implements ICourseRepository {
             headline: user.headline ?? "",
             expertiseAreas: [],
             isVerifiedEducator: false,
+            ...(stats
+              ? {
+                  publishedCoursesCount: stats.publishedCoursesCount,
+                  totalStudentsCount: stats.totalStudentsCount,
+                }
+              : {}),
           }
         : undefined;
 
@@ -1091,14 +1117,28 @@ export class InMemoryCourseRepository implements ICourseRepository {
       : null;
     const user = this.authRepo ? await this.authRepo.findUserById(record.teacherId) : null;
 
+    const publishedByTeacher = [...this.courses.values()].filter(
+      (c) => c.teacherId === record.teacherId && c.status === "published",
+    );
+    const publishedCoursesCount = publishedByTeacher.length;
+    const totalStudentsCount = publishedByTeacher.reduce(
+      (sum, c) => sum + (c.enrollmentCount ?? 0),
+      0,
+    );
+
     const instructor: CourseInstructorSummaryDto | undefined = profile
       ? {
           userId: record.teacherId,
           teacherProfileId: profile.id,
           displayName: profile.displayName,
           headline: profile.headline,
+          bio: profile.bio,
+          qualificationsSummary: profile.qualificationsSummary,
+          languages: [...profile.languages],
           expertiseAreas: [...profile.expertiseAreas],
           isVerifiedEducator: profile.isVerifiedEducator,
+          publishedCoursesCount,
+          totalStudentsCount,
         }
       : user
         ? {
@@ -1107,6 +1147,8 @@ export class InMemoryCourseRepository implements ICourseRepository {
             headline: user.headline,
             expertiseAreas: [],
             isVerifiedEducator: user.capabilities.teacher,
+            publishedCoursesCount,
+            totalStudentsCount,
           }
         : record.instructor;
 

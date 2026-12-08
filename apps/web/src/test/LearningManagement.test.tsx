@@ -317,4 +317,91 @@ describe("SkillSphere M5 LMS: Dashboard, Player, Quizzes & Certificates UI", () 
     expect(screen.getByText("Amina Rahman")).toBeInTheDocument();
     expect(screen.getByText("TypeScript Systems")).toBeInTheDocument();
   });
+
+  it("renders /my-learning with recent lessons, quiz results, category filters, and enhanced course detail metrics", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(learningService, "getStudentLearningDashboard").mockResolvedValue({
+      enrollments: [
+        {
+          ...ACTIVE_ENROLLMENT,
+          categoryName: "Programming & Software Development",
+          instructorName: "Prof. Kavya Rao",
+          courseLevel: "intermediate",
+          lastLessonId: "les-1",
+          lastLessonTitle: "Strict Compiler Options",
+          lastLessonType: "video",
+        },
+      ],
+      recentLessons: [
+        {
+          lessonId: "les-1",
+          lessonTitle: "Strict Compiler Options",
+          lessonType: "video",
+          sectionTitle: "Foundations",
+          courseId: "course-1",
+          courseSlug: "typescript-systems",
+          courseTitle: "TypeScript Systems",
+          isCompleted: true,
+          lastPositionSeconds: 140,
+          durationMinutes: 15,
+          updatedAt: new Date().toISOString(),
+        },
+      ],
+      recentQuizResults: [
+        {
+          attemptId: "att-10",
+          assessmentId: "quiz-1",
+          assessmentTitle: "Type Systems Check",
+          lessonId: "les-2",
+          courseId: "course-1",
+          courseSlug: "typescript-systems",
+          courseTitle: "TypeScript Systems",
+          scorePercent: 92,
+          passingScorePercent: 70,
+          passed: true,
+          attemptNumber: 1,
+          submittedAt: new Date().toISOString(),
+        },
+      ],
+      pendingAssignments: [],
+      certificates: [SAMPLE_CERT],
+    });
+
+    const myLearningView = renderAt("/my-learning");
+    expect(await screen.findByRole("heading", { name: "My Learning" })).toBeInTheDocument();
+    expect(await screen.findByText("Type Systems Check")).toBeInTheDocument();
+    expect(screen.getByText("Recently Accessed Lessons")).toBeInTheDocument();
+    expect(screen.getAllByText(/Strict Compiler Options/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("92% (Passed)")).toBeInTheDocument();
+    expect(screen.getByText(/No pending course assignments/i)).toBeInTheDocument();
+    myLearningView.unmount();
+
+    vi.spyOn(courseService, "getPublicCourseDetail").mockResolvedValue({
+      ...SAMPLE_COURSE,
+      enrollmentCount: 24,
+      ratingAverage: 0,
+      ratingCount: 0,
+      reviewSummary: { ratingAverage: 0, ratingCount: 0, recentReviews: [] },
+      instructor: {
+        ...SAMPLE_COURSE.instructor!,
+        bio: "Principal TypeScript educator focused on production architecture.",
+        qualificationsSummary: "M.Tech CS • 12 years building distributed Node services",
+        publishedCoursesCount: 3,
+        totalStudentsCount: 240,
+      },
+    });
+    vi.spyOn(learningService, "listMyEnrollments").mockResolvedValue([]);
+
+    renderAt("/courses/typescript-systems");
+    expect(await screen.findByText(/New course • No reviews yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/24 students enrolled/i)).toBeInTheDocument();
+    expect(screen.getByText(/This Course Includes/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Principal TypeScript educator focused on production architecture/i),
+    ).toBeInTheDocument();
+    const expandAll = screen.queryByRole("button", { name: /Expand All/i });
+    if (expandAll) {
+      await user.click(expandAll);
+    }
+  });
 });

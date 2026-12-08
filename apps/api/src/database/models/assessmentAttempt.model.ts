@@ -51,6 +51,7 @@ const assessmentAttemptSchema = new Schema<AssessmentAttemptDocument>(
 );
 
 assessmentAttemptSchema.index({ userId: 1, assessmentId: 1, attemptNumber: 1 }, { unique: true });
+assessmentAttemptSchema.index({ userId: 1, submittedAt: -1 });
 
 export const AssessmentAttemptModel: Model<AssessmentAttemptDocument> =
   (mongoose.models.AssessmentAttempt as Model<AssessmentAttemptDocument> | undefined) ??

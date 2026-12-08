@@ -71,8 +71,13 @@ export interface CourseInstructorSummaryDto {
   teacherProfileId?: string;
   displayName: string;
   headline: string;
+  bio?: string;
+  qualificationsSummary?: string;
+  languages?: string[];
   expertiseAreas: string[];
   isVerifiedEducator: boolean;
+  publishedCoursesCount?: number;
+  totalStudentsCount?: number;
 }
 
 export interface CoursePromoVideoMetaDto {

@@ -8,6 +8,9 @@ import type {
   CourseDetailDto,
   EnrollmentDto,
   LessonProgressDto,
+  RecentLessonActivityDto,
+  RecentQuizResultDto,
+  StudentLearningDashboardDto,
   TeacherAssessmentDto,
   TeacherCourseEngagementDto,
 } from "@skillsphere/shared-types";
@@ -278,8 +281,18 @@ export class LearningService {
       assessmentMaps.passedByAssessmentId,
     );
 
+    const resolvedLastLesson = enrollment.lastLessonId
+      ? flattenCourseLessons(resolvedCourse).find(
+          (item) => item.lesson.lessonId === enrollment.lastLessonId,
+        )?.lesson
+      : undefined;
+
     return toEnrollmentDto({
       ...enrollment,
+      courseLevel: resolvedCourse.level,
+      totalDurationMinutes: resolvedCourse.totalDurationMinutes,
+      lastLessonTitle: resolvedLastLesson?.title ?? null,
+      lastLessonType: resolvedLastLesson?.type ?? null,
       requiredLessonsCount: metrics.requiredLessonsCount,
       completedRequiredLessonsCount: metrics.completedRequiredLessonsCount,
       remainingRequiredLessonsCount: metrics.remainingRequiredLessonsCount,
@@ -437,6 +450,100 @@ export class LearningService {
   public async listMyEnrollments(userId: string): Promise<EnrollmentDto[]> {
     const items = await this.learningRepo.listUserEnrollments(userId);
     return Promise.all(items.map((item) => this.decorateEnrollmentDto(item)));
+  }
+
+  public async getStudentLearningDashboard(userId: string): Promise<StudentLearningDashboardDto> {
+    const [enrollments, recentProgress, recentAttempts, certificates] = await Promise.all([
+      this.listMyEnrollments(userId),
+      this.learningRepo.listRecentUserProgress(userId, 8),
+      this.learningRepo.listRecentUserAttempts(userId, 8),
+      this.listMyCertificates(userId),
+    ]);
+
+    const activeCourseIds = new Set(
+      enrollments.filter((e) => e.status !== "revoked").map((e) => e.courseId),
+    );
+    const courseIdsToFetch = new Set<string>();
+    for (const p of recentProgress) {
+      if (activeCourseIds.has(p.courseId)) courseIdsToFetch.add(p.courseId);
+    }
+    for (const a of recentAttempts) {
+      if (activeCourseIds.has(a.courseId)) courseIdsToFetch.add(a.courseId);
+    }
+
+    const courseEntries = await Promise.all(
+      [...courseIdsToFetch].map(
+        async (id) => [id, await this.courseRepo.findCourseById(id)] as const,
+      ),
+    );
+    const courseMap = new Map<string, StoredCourseRecord>(
+      courseEntries.filter((entry): entry is [string, StoredCourseRecord] => Boolean(entry[1])),
+    );
+
+    const recentLessons: RecentLessonActivityDto[] = [];
+    for (const prog of recentProgress) {
+      const course = courseMap.get(prog.courseId);
+      if (!course) continue;
+      for (const sec of course.sections) {
+        const lesson = sec.lessons.find((l) => l.lessonId === prog.lessonId);
+        if (lesson) {
+          recentLessons.push({
+            lessonId: lesson.lessonId,
+            lessonTitle: lesson.title,
+            lessonType: lesson.type,
+            sectionTitle: sec.title,
+            courseId: course.id,
+            courseSlug: course.slug,
+            courseTitle: course.title,
+            isCompleted: prog.isCompleted,
+            lastPositionSeconds: prog.lastPositionSeconds,
+            durationMinutes: lesson.durationMinutes,
+            updatedAt: prog.updatedAt.toISOString(),
+          });
+          break;
+        }
+      }
+    }
+
+    const assessmentIds = [...new Set(recentAttempts.map((a) => a.assessmentId))];
+    const assessmentEntries = await Promise.all(
+      assessmentIds.map(
+        async (id) => [id, await this.learningRepo.findAssessmentById(id)] as const,
+      ),
+    );
+    const assessmentMap = new Map(
+      assessmentEntries.filter((e): e is [string, NonNullable<(typeof e)[1]>] => Boolean(e[1])),
+    );
+
+    const recentQuizResults: RecentQuizResultDto[] = [];
+    for (const attempt of recentAttempts) {
+      if (!activeCourseIds.has(attempt.courseId)) continue;
+      const course = courseMap.get(attempt.courseId);
+      const assessment = assessmentMap.get(attempt.assessmentId);
+      if (!course || !assessment) continue;
+      recentQuizResults.push({
+        attemptId: attempt.id,
+        assessmentId: assessment.id,
+        assessmentTitle: assessment.title,
+        lessonId: assessment.lessonId,
+        courseId: course.id,
+        courseSlug: course.slug,
+        courseTitle: course.title,
+        scorePercent: attempt.scorePercent,
+        passingScorePercent: assessment.passingScorePercent,
+        passed: attempt.passed,
+        attemptNumber: attempt.attemptNumber,
+        submittedAt: attempt.submittedAt.toISOString(),
+      });
+    }
+
+    return {
+      enrollments,
+      recentLessons,
+      recentQuizResults,
+      pendingAssignments: [],
+      certificates,
+    };
   }
 
   public async getCoursePlayer(

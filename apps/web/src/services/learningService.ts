@@ -8,6 +8,7 @@ import type {
   LessonProgressApiResponse,
   MyCertificatesApiResponse,
   MyEnrollmentsApiResponse,
+  StudentDashboardApiResponse,
   TeacherAssessmentApiResponse,
   TeacherEngagementApiResponse,
 } from "@skillsphere/api-contracts";
@@ -18,6 +19,7 @@ import type {
   CertificateVerificationDto,
   EnrollmentDto,
   LessonProgressDto,
+  StudentLearningDashboardDto,
   TeacherAssessmentDto,
   TeacherCourseEngagementDto,
 } from "@skillsphere/shared-types";
@@ -39,6 +41,14 @@ export async function enrollInCourse(courseId: string): Promise<EnrollmentDto> {
 export async function listMyEnrollments(): Promise<EnrollmentDto[]> {
   const response = await apiClient.get<MyEnrollmentsApiResponse>("/enrollments/me");
   return response.data.data?.enrollments ?? [];
+}
+
+export async function getStudentLearningDashboard(): Promise<StudentLearningDashboardDto> {
+  const response = await apiClient.get<StudentDashboardApiResponse>("/learning/dashboard");
+  if (!response.data.data) {
+    throw new Error("Student learning dashboard response was empty");
+  }
+  return response.data.data;
 }
 
 export async function getCoursePlayer(courseIdOrSlug: string): Promise<LearningPlayerPayload> {

@@ -77,6 +77,9 @@ const VerifyEmailPage = lazy(() =>
 const DashboardPage = lazy(() =>
   import("@/pages/learner/DashboardPage").then((m) => ({ default: m.DashboardPage })),
 );
+const MyLearningPage = lazy(() =>
+  import("@/pages/learner/MyLearningPage").then((m) => ({ default: m.MyLearningPage })),
+);
 const AiHubPage = lazy(() =>
   import("@/pages/learner/AiHubPage").then((m) => ({ default: m.AiHubPage })),
 );
@@ -164,6 +167,14 @@ export function AppRoutes() {
             element={
               <ProtectedRoute>
                 <DashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/my-learning"
+            element={
+              <ProtectedRoute requiredCapability="learner">
+                <MyLearningPage />
               </ProtectedRoute>
             }
           />

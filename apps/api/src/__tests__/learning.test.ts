@@ -434,5 +434,26 @@ describe("M5 LMS: Enrollment, Player, Protected Media, Progress, Quizzes & Certi
     expect(engagementRes.body.data.engagement.completedCount).toBe(1);
     expect(engagementRes.body.data.engagement.averageCompletionPercent).toBe(100);
     expect(engagementRes.body.data.engagement.quizPassRates[0].passRatePercent).toBe(50);
+
+    // 10. Student Learning Dashboard summary is user-scoped and enriched
+    const dashLearner = await request(harness.app)
+      .get("/api/v1/learning/dashboard")
+      .set("Authorization", `Bearer ${learner.token}`);
+    expect(dashLearner.status).toBe(200);
+    expect(dashLearner.body.data.enrollments).toHaveLength(1);
+    expect(dashLearner.body.data.enrollments[0].courseLevel).toBe("beginner");
+    expect(dashLearner.body.data.recentLessons.length).toBeGreaterThanOrEqual(1);
+    expect(dashLearner.body.data.recentQuizResults.length).toBeGreaterThanOrEqual(1);
+    expect(dashLearner.body.data.recentQuizResults[0].passed).toBe(true);
+    expect(dashLearner.body.data.pendingAssignments).toEqual([]);
+    expect(dashLearner.body.data.certificates).toHaveLength(1);
+
+    const dashBystander = await request(harness.app)
+      .get("/api/v1/learning/dashboard")
+      .set("Authorization", `Bearer ${bystander.token}`);
+    expect(dashBystander.status).toBe(200);
+    expect(dashBystander.body.data.enrollments).toEqual([]);
+    expect(dashBystander.body.data.recentLessons).toEqual([]);
+    expect(dashBystander.body.data.recentQuizResults).toEqual([]);
   });
 });

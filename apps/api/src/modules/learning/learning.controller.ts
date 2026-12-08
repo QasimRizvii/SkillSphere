@@ -32,6 +32,15 @@ export class LearningController {
     });
   };
 
+  public getStudentDashboard = async (req: Request, res: Response): Promise<void> => {
+    const dashboard = await this.learningService.getStudentLearningDashboard(req.auth!.userId);
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "Student learning dashboard retrieved",
+      data: dashboard,
+    });
+  };
+
   public getCoursePlayer = async (req: Request, res: Response): Promise<void> => {
     const courseId = String(req.params.courseId ?? "").trim();
     if (!courseId) throw new AppError("Course ID is required", 400, "VALIDATION_ERROR");

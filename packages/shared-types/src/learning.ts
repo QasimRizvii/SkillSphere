@@ -1,3 +1,5 @@
+import type { CourseLevel, LessonType } from "./course.js";
+
 export type EnrollmentStatus = "active" | "completed" | "revoked";
 
 export interface EnrollmentDto {
@@ -9,10 +11,14 @@ export interface EnrollmentDto {
   categoryName?: string;
   instructorName?: string;
   thumbnailUrl?: string | null;
+  courseLevel?: CourseLevel;
+  totalDurationMinutes?: number;
   status: EnrollmentStatus;
   enrolledAt: string;
   lastAccessedAt: string;
   lastLessonId: string | null;
+  lastLessonTitle?: string | null;
+  lastLessonType?: LessonType | null;
   progressPercent: number;
   completedLessonsCount: number;
   totalLessonsSnapshot: number;
@@ -157,4 +163,51 @@ export interface TeacherCourseEngagementDto {
   averageCompletionPercent: number;
   lessonCompletionBreakdown: TeacherLessonEngagementDto[];
   quizPassRates: TeacherQuizPassRateDto[];
+}
+
+export interface RecentLessonActivityDto {
+  lessonId: string;
+  lessonTitle: string;
+  lessonType: LessonType;
+  sectionTitle: string;
+  courseId: string;
+  courseSlug: string;
+  courseTitle: string;
+  isCompleted: boolean;
+  lastPositionSeconds: number;
+  durationMinutes: number;
+  updatedAt: string;
+}
+
+export interface RecentQuizResultDto {
+  attemptId: string;
+  assessmentId: string;
+  assessmentTitle: string;
+  lessonId: string;
+  courseId: string;
+  courseSlug: string;
+  courseTitle: string;
+  scorePercent: number;
+  passingScorePercent: number;
+  passed: boolean;
+  attemptNumber: number;
+  submittedAt: string;
+}
+
+export interface PendingAssignmentSummaryDto {
+  assignmentId: string;
+  title: string;
+  courseId: string;
+  courseSlug: string;
+  courseTitle: string;
+  dueAt: string | null;
+  status: "pending" | "submitted" | "graded";
+}
+
+export interface StudentLearningDashboardDto {
+  enrollments: EnrollmentDto[];
+  recentLessons: RecentLessonActivityDto[];
+  recentQuizResults: RecentQuizResultDto[];
+  pendingAssignments: PendingAssignmentSummaryDto[];
+  certificates: CertificateDto[];
 }

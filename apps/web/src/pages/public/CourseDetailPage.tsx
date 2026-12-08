@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import type {
   CourseDetailDto,
   CourseLessonDto,
   CourseReportReason,
   CourseReviewDto,
+  EnrollmentDto,
+  LessonType,
 } from "@skillsphere/shared-types";
 import { createCourseReportSchema } from "@skillsphere/validation";
 import {
@@ -15,21 +17,22 @@ import {
   ChevronRight,
   Clock,
   Eye,
+  FileText,
   Flag,
+  FolderDown,
   Globe,
+  HelpCircle,
   Lock,
   MessageSquare,
+  PlayCircle,
+  ShieldCheck,
   Star,
+  Users,
+  Video,
 } from "lucide-react";
 import { CheckoutModal, type CheckoutTarget } from "@/components/billing/CheckoutModal";
 import { PageMeta } from "@/components/common/PageMeta";
 import { ErrorState } from "@/components/common/StateFeedback";
-import {
-  formatCourseLevel,
-  formatCoursePrice,
-  formatDuration,
-  resolveThumbnailSrc,
-} from "@/utils/courseFormat";
 import { CourseThumbnail } from "@/components/courses/CourseThumbnail";
 import { Badge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
@@ -50,6 +53,25 @@ import {
   listMyEnrollments,
 } from "@/services/learningService";
 import { useAuthStore } from "@/store/authStore";
+import {
+  formatCourseLevel,
+  formatCoursePrice,
+  formatDuration,
+  resolveThumbnailSrc,
+} from "@/utils/courseFormat";
+
+function LessonTypeIcon({ type }: { type: LessonType }) {
+  if (type === "video") {
+    return <Video className="h-4 w-4 shrink-0 text-brand-primary" aria-hidden="true" />;
+  }
+  if (type === "quiz") {
+    return <HelpCircle className="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />;
+  }
+  if (type === "resource") {
+    return <FolderDown className="h-4 w-4 shrink-0 text-teal-600" aria-hidden="true" />;
+  }
+  return <FileText className="h-4 w-4 shrink-0 text-brand-secondary" aria-hidden="true" />;
+}
 
 export function CourseDetailPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -59,7 +81,7 @@ export function CourseDetailPage() {
   const [coverFailed, setCoverFailed] = useState(false);
 
   const [course, setCourse] = useState<CourseDetailDto | null>(null);
-  const [isEnrolled, setIsEnrolled] = useState(false);
+  const [enrollment, setEnrollment] = useState<EnrollmentDto | null>(null);
   const [isEnrolling, setIsEnrolling] = useState(false);
   const [enrollError, setEnrollError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -105,13 +127,13 @@ export function CourseDetailPage() {
       if (user) {
         listMyEnrollments()
           .then((list) => {
-            setIsEnrolled(
-              list.some((item) => item.courseId === data.id && item.status !== "revoked"),
-            );
+            const matched =
+              list.find((item) => item.courseId === data.id && item.status !== "revoked") ?? null;
+            setEnrollment(matched);
           })
           .catch(() => {});
       } else {
-        setIsEnrolled(false);
+        setEnrollment(null);
       }
       setCoverFailed(false);
     } catch (err) {
@@ -219,6 +241,48 @@ export function CourseDetailPage() {
     setExpandedSections((prev) => ({ ...prev, [sectionId]: !prev[sectionId] }));
   };
 
+  const curriculumStats = useMemo(() => {
+    if (!course) {
+      return {
+        videoCount: 0,
+        articleCount: 0,
+        quizCount: 0,
+        resourceCount: 0,
+        freePreviewCount: 0,
+      };
+    }
+    let videoCount = 0;
+    let articleCount = 0;
+    let quizCount = 0;
+    let resourceCount = 0;
+    let freePreviewCount = 0;
+    for (const sec of course.sections) {
+      for (const les of sec.lessons) {
+        if (les.type === "video") videoCount += 1;
+        else if (les.type === "quiz") quizCount += 1;
+        else if (les.type === "resource") resourceCount += 1;
+        else articleCount += 1;
+        if (les.isFreePreview) freePreviewCount += 1;
+      }
+    }
+    return { videoCount, articleCount, quizCount, resourceCount, freePreviewCount };
+  }, [course]);
+
+  const allExpanded = useMemo(() => {
+    if (!course || course.sections.length === 0) return false;
+    return course.sections.every((sec) => Boolean(expandedSections[sec.sectionId]));
+  }, [course, expandedSections]);
+
+  const handleToggleAllSections = () => {
+    if (!course) return;
+    const target = !allExpanded;
+    const next: Record<string, boolean> = {};
+    for (const sec of course.sections) {
+      next[sec.sectionId] = target;
+    }
+    setExpandedSections(next);
+  };
+
   const handleSubmitReport = async () => {
     if (!course) return;
     setReportError(null);
@@ -250,7 +314,14 @@ export function CourseDetailPage() {
     return (
       <div className="bg-surface-bg py-14">
         <Container>
-          <p className="text-sm text-text-secondary">Loading course details...</p>
+          <div className="space-y-4">
+            <div className="h-44 animate-pulse rounded-2xl bg-surface-muted" />
+            <div className="grid gap-6 lg:grid-cols-12">
+              <div className="h-64 animate-pulse rounded-2xl bg-surface-muted lg:col-span-8" />
+              <div className="h-64 animate-pulse rounded-2xl bg-surface-muted lg:col-span-4" />
+            </div>
+            <p className="text-sm text-text-secondary">Loading course details...</p>
+          </div>
         </Container>
       </div>
     );
@@ -276,62 +347,128 @@ export function CourseDetailPage() {
     );
   }
 
+  const isEnrolled = Boolean(enrollment);
   const imageSrc = resolveThumbnailSrc(course.thumbnailUrl);
+  const continueLearningUrl = `/learn/${course.slug}${
+    enrollment?.lastLessonId ? `?lesson=${encodeURIComponent(enrollment.lastLessonId)}` : ""
+  }`;
+  const hasRatings = course.ratingCount > 0;
+  const visibleReviews =
+    reviews.length > 0
+      ? reviews
+      : course.reviewSummary.recentReviews.map((r) => ({
+          ...r,
+          title: "",
+          courseId: course.id,
+          userId: "",
+          isHidden: false,
+          updatedAt: r.createdAt,
+        }));
 
   return (
-    <div className="bg-surface-bg py-10 sm:py-14">
+    <div className="bg-surface-bg pb-14">
       <PageMeta title={course.title} description={course.subtitle} />
-      <Container>
-        <div className="mb-6">
-          <LinkButton to="/courses" variant="ghost" size="sm">
-            ← Back to Courses
-          </LinkButton>
-        </div>
 
-        <div className="grid gap-8 lg:grid-cols-12">
-          {/* Main Course Content */}
-          <div className="space-y-8 lg:col-span-8">
-            <div className="space-y-4">
+      {/* Deep Navy Coursera-Style Course Hero */}
+      <section className="border-b border-slate-800 bg-[#101B36] py-10 text-white sm:py-12">
+        <Container>
+          <div className="mb-5">
+            <LinkButton
+              to="/courses"
+              variant="ghost"
+              size="sm"
+              className="border border-white/20 bg-white/10 !text-white hover:bg-white/20 hover:!text-white"
+            >
+              ← Back to Courses
+            </LinkButton>
+          </div>
+
+          <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
+            <div className="space-y-4 lg:col-span-8">
               <div className="flex flex-wrap items-center gap-2">
-                {course.categoryName ? <Badge tone="blue">{course.categoryName}</Badge> : null}
+                {course.categoryName ? <Badge tone="violet">{course.categoryName}</Badge> : null}
                 <Badge tone="neutral">{formatCourseLevel(course.level)}</Badge>
                 <Badge tone="teal">{course.language}</Badge>
               </div>
-              <h1 className="text-3xl font-extrabold tracking-tight text-text-main sm:text-4xl">
+
+              <h1 className="text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
                 {course.title}
               </h1>
-              <p className="text-base leading-relaxed text-text-secondary">{course.subtitle}</p>
+              <p className="max-w-3xl text-base leading-relaxed text-slate-200">
+                {course.subtitle}
+              </p>
 
-              <div className="flex flex-wrap items-center gap-5 text-sm text-text-secondary">
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5 pt-1 text-sm text-slate-200">
+                {hasRatings ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Star className="h-4 w-4 fill-amber-400 text-amber-400" aria-hidden="true" />
+                    <strong className="text-white">{course.ratingAverage.toFixed(1)}</strong>
+                    <span className="text-slate-300">
+                      ({course.ratingCount} review{course.ratingCount === 1 ? "" : "s"})
+                    </span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 text-slate-300">
+                    <Star className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                    New course • No reviews yet
+                  </span>
+                )}
                 <span className="inline-flex items-center gap-1.5">
-                  <Star className="h-4 w-4 fill-amber-400 text-amber-400" aria-hidden="true" />
-                  <strong className="text-text-main">{course.ratingAverage.toFixed(1)}</strong>
-                  <span>({course.ratingCount} reviews)</span>
+                  <Users className="h-4 w-4 text-brand-accent" aria-hidden="true" />
+                  {course.enrollmentCount.toLocaleString()} student
+                  {course.enrollmentCount === 1 ? "" : "s"} enrolled
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <BookOpen className="h-4 w-4 text-brand-primary" aria-hidden="true" />
-                  {course.totalLessons} lessons
+                  <BookOpen className="h-4 w-4 text-violet-300" aria-hidden="true" />
+                  {course.totalLessons} lesson{course.totalLessons === 1 ? "" : "s"}
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <Clock className="h-4 w-4 text-brand-secondary" aria-hidden="true" />
+                  <Clock className="h-4 w-4 text-teal-300" aria-hidden="true" />
                   {formatDuration(course.totalDurationMinutes)} total
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <Globe className="h-4 w-4" aria-hidden="true" />
+                  <Globe className="h-4 w-4 text-slate-300" aria-hidden="true" />
                   {course.language}
                 </span>
               </div>
-            </div>
 
+              {course.instructor ? (
+                <div className="flex flex-wrap items-center gap-3 pt-1 text-sm text-slate-200">
+                  <span>
+                    Instructor:{" "}
+                    <strong className="font-semibold text-white">
+                      {course.instructor.displayName}
+                    </strong>
+                  </span>
+                  {course.instructor.isVerifiedEducator ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-teal-500/15 px-2.5 py-0.5 text-xs font-semibold text-teal-200 ring-1 ring-teal-400/30">
+                      <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      Verified Educator
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </Container>
+      </section>
+
+      <Container className="mt-8">
+        <div className="grid gap-8 lg:grid-cols-12">
+          {/* Main Course Content */}
+          <div className="space-y-8 lg:col-span-8">
             {course.learningOutcomes.length > 0 ? (
               <Card>
-                <CardContent className="space-y-3">
+                <CardContent className="space-y-4">
                   <h2 className="text-lg font-bold text-text-main">What You Will Learn</h2>
-                  <ul className="grid gap-2.5 sm:grid-cols-2">
+                  <ul className="grid gap-3 sm:grid-cols-2">
                     {course.learningOutcomes.map((item) => (
-                      <li key={item} className="flex items-start gap-2 text-sm text-text-secondary">
+                      <li
+                        key={item}
+                        className="flex items-start gap-2.5 text-sm text-text-secondary"
+                      >
                         <CheckCircle2
-                          className="mt-0.5 h-4 w-4 shrink-0 text-teal-600"
+                          className="mt-0.5 h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400"
                           aria-hidden="true"
                         />
                         <span>{item}</span>
@@ -343,11 +480,12 @@ export function CourseDetailPage() {
             ) : null}
 
             <Card>
-              <CardContent className="space-y-3">
+              <CardContent className="space-y-4">
                 <h2 className="text-lg font-bold text-text-main">Course Description</h2>
                 <p className="whitespace-pre-line text-sm leading-relaxed text-text-secondary">
                   {course.description}
                 </p>
+
                 {course.prerequisites.length > 0 ? (
                   <div className="border-t border-border-subtle pt-4">
                     <h3 className="text-sm font-semibold text-text-main">Prerequisites</h3>
@@ -358,6 +496,16 @@ export function CourseDetailPage() {
                     </ul>
                   </div>
                 ) : null}
+
+                {course.tags.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5 border-t border-border-subtle pt-4">
+                    {course.tags.map((tag) => (
+                      <Badge key={tag} tone="neutral">
+                        #{tag}
+                      </Badge>
+                    ))}
+                  </div>
+                ) : null}
               </CardContent>
             </Card>
 
@@ -365,91 +513,121 @@ export function CourseDetailPage() {
             <Card>
               <CardContent className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-lg font-bold text-text-main">Course Curriculum</h2>
-                  <span className="text-xs text-text-secondary">
-                    {course.sections.length} section(s) • {course.totalLessons} lesson(s) •{" "}
-                    {formatDuration(course.totalDurationMinutes)}
-                  </span>
+                  <div>
+                    <h2 className="text-lg font-bold text-text-main">Course Curriculum</h2>
+                    <p className="mt-0.5 text-xs text-text-secondary">
+                      {course.sections.length} section(s) • {course.totalLessons} lesson(s) •{" "}
+                      {formatDuration(course.totalDurationMinutes)}
+                      {curriculumStats.freePreviewCount > 0
+                        ? ` • ${curriculumStats.freePreviewCount} free preview(s)`
+                        : ""}
+                    </p>
+                  </div>
+                  {course.sections.length > 1 ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleToggleAllSections}
+                    >
+                      {allExpanded ? "Collapse All" : "Expand All"}
+                    </Button>
+                  ) : null}
                 </div>
 
-                <div className="space-y-3">
-                  {course.sections.map((section) => {
-                    const isOpen = Boolean(expandedSections[section.sectionId]);
-                    return (
-                      <div
-                        key={section.sectionId}
-                        className="overflow-hidden rounded-xl border border-border-subtle bg-surface-bg"
-                      >
-                        <button
-                          type="button"
-                          aria-expanded={isOpen}
-                          onClick={() => toggleSection(section.sectionId)}
-                          className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left font-semibold text-text-main hover:bg-surface-muted"
+                {course.sections.length === 0 ? (
+                  <p className="rounded-xl border border-border-subtle bg-surface-bg px-4 py-6 text-center text-sm text-text-secondary">
+                    Syllabus modules are being finalized by the instructor.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {course.sections.map((section) => {
+                      const isOpen = Boolean(expandedSections[section.sectionId]);
+                      const secDuration = section.lessons.reduce(
+                        (sum, l) => sum + (l.durationMinutes ?? 0),
+                        0,
+                      );
+                      return (
+                        <div
+                          key={section.sectionId}
+                          className="overflow-hidden rounded-xl border border-border-subtle bg-surface-bg"
                         >
-                          <span className="flex items-center gap-2 text-sm">
-                            {isOpen ? (
-                              <ChevronDown className="h-4 w-4 text-text-secondary" />
-                            ) : (
-                              <ChevronRight className="h-4 w-4 text-text-secondary" />
-                            )}
-                            {section.title}
-                          </span>
-                          <span className="text-xs font-normal text-text-secondary">
-                            {section.lessons.length} lesson(s)
-                          </span>
-                        </button>
+                          <button
+                            type="button"
+                            aria-expanded={isOpen}
+                            onClick={() => toggleSection(section.sectionId)}
+                            className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left font-semibold text-text-main transition hover:bg-surface-muted"
+                          >
+                            <span className="flex items-center gap-2 text-sm">
+                              {isOpen ? (
+                                <ChevronDown className="h-4 w-4 shrink-0 text-text-secondary" />
+                              ) : (
+                                <ChevronRight className="h-4 w-4 shrink-0 text-text-secondary" />
+                              )}
+                              <span>{section.title}</span>
+                            </span>
+                            <span className="shrink-0 text-xs font-normal text-text-secondary">
+                              {section.lessons.length} lesson(s) • {formatDuration(secDuration)}
+                            </span>
+                          </button>
 
-                        {isOpen ? (
-                          <ul className="divide-y divide-border-subtle border-t border-border-subtle bg-surface-card">
-                            {section.lessons.map((lesson) => (
-                              <li
-                                key={lesson.lessonId}
-                                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
-                              >
-                                <div className="flex items-center gap-2.5">
-                                  {lesson.isFreePreview ? (
-                                    <Eye className="h-4 w-4 text-teal-600" aria-hidden="true" />
-                                  ) : (
-                                    <Lock
-                                      className="h-4 w-4 text-text-secondary"
-                                      aria-hidden="true"
-                                    />
-                                  )}
-                                  <div>
-                                    <p className="font-medium text-text-main">{lesson.title}</p>
-                                    <p className="text-xs text-text-secondary">
-                                      {lesson.type} • {lesson.durationMinutes} min
-                                    </p>
+                          {isOpen ? (
+                            <ul className="divide-y divide-border-subtle border-t border-border-subtle bg-surface-card">
+                              {section.lessons.map((lesson) => (
+                                <li
+                                  key={lesson.lessonId}
+                                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm"
+                                >
+                                  <div className="flex items-center gap-2.5">
+                                    {lesson.isFreePreview ? (
+                                      <Eye
+                                        className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400"
+                                        aria-hidden="true"
+                                      />
+                                    ) : (
+                                      <Lock
+                                        className="h-4 w-4 shrink-0 text-text-secondary"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    <LessonTypeIcon type={lesson.type} />
+                                    <div>
+                                      <p className="font-medium text-text-main">{lesson.title}</p>
+                                      <p className="text-xs capitalize text-text-secondary">
+                                        {lesson.type} • {lesson.durationMinutes} min
+                                        {lesson.isFreePreview ? " • Preview enabled" : ""}
+                                      </p>
+                                    </div>
                                   </div>
-                                </div>
 
-                                {lesson.isFreePreview ? (
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => void openFreePreview(lesson)}
-                                  >
-                                    Free Preview
-                                  </Button>
-                                ) : null}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
+                                  {lesson.isFreePreview ? (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => void openFreePreview(lesson)}
+                                    >
+                                      Free Preview
+                                    </Button>
+                                  ) : null}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </CardContent>
             </Card>
 
             {/* Instructor Card */}
             {course.instructor ? (
               <Card>
-                <CardContent className="space-y-3">
+                <CardContent className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-lg font-bold text-text-main">Instructor</h2>
+                    <h2 className="text-lg font-bold text-text-main">Your Instructor</h2>
                     {course.instructor.isVerifiedEducator ? (
                       <Badge tone="teal">
                         <Award className="h-3.5 w-3.5" aria-hidden="true" />
@@ -457,12 +635,68 @@ export function CourseDetailPage() {
                       </Badge>
                     ) : null}
                   </div>
-                  <p className="text-base font-bold text-text-main">
-                    {course.instructor.displayName}
-                  </p>
-                  {course.instructor.headline ? (
-                    <p className="text-sm text-text-secondary">{course.instructor.headline}</p>
+
+                  <div className="flex flex-wrap items-start gap-4">
+                    <div
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-primary/10 text-base font-bold text-brand-primary"
+                      aria-hidden="true"
+                    >
+                      {course.instructor.displayName
+                        .split(" ")
+                        .slice(0, 2)
+                        .map((part) => part[0]?.toUpperCase() ?? "")
+                        .join("") || "IN"}
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-base font-bold text-text-main">
+                        {course.instructor.displayName}
+                      </p>
+                      {course.instructor.headline ? (
+                        <p className="text-sm font-medium text-text-secondary">
+                          {course.instructor.headline}
+                        </p>
+                      ) : null}
+                      {course.instructor.qualificationsSummary ? (
+                        <p className="text-xs text-text-secondary">
+                          {course.instructor.qualificationsSummary}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {(course.instructor.publishedCoursesCount ?? 0) > 0 ||
+                  (course.instructor.totalStudentsCount ?? 0) > 0 ? (
+                    <div className="flex flex-wrap gap-4 rounded-xl border border-border-subtle bg-surface-bg px-4 py-2.5 text-xs text-text-secondary">
+                      {(course.instructor.publishedCoursesCount ?? 0) > 0 ? (
+                        <span>
+                          <strong className="text-text-main">
+                            {course.instructor.publishedCoursesCount}
+                          </strong>{" "}
+                          published course
+                          {course.instructor.publishedCoursesCount === 1 ? "" : "s"}
+                        </span>
+                      ) : null}
+                      {(course.instructor.totalStudentsCount ?? 0) > 0 ? (
+                        <span>
+                          <strong className="text-text-main">
+                            {course.instructor.totalStudentsCount?.toLocaleString()}
+                          </strong>{" "}
+                          total learner
+                          {course.instructor.totalStudentsCount === 1 ? "" : "s"}
+                        </span>
+                      ) : null}
+                      {course.instructor.languages && course.instructor.languages.length > 0 ? (
+                        <span>Languages: {course.instructor.languages.join(", ")}</span>
+                      ) : null}
+                    </div>
                   ) : null}
+
+                  {course.instructor.bio ? (
+                    <p className="whitespace-pre-line text-sm leading-relaxed text-text-secondary">
+                      {course.instructor.bio}
+                    </p>
+                  ) : null}
+
                   {course.instructor.expertiseAreas.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {course.instructor.expertiseAreas.map((area) => (
@@ -479,23 +713,25 @@ export function CourseDetailPage() {
             {/* Reviews Summary */}
             <Card>
               <CardContent className="space-y-4">
-                <h2 className="text-lg font-bold text-text-main">Learner Reviews</h2>
-                <p className="text-sm text-text-secondary">
-                  Average rating:{" "}
-                  <strong className="text-text-main">
-                    {course.reviewSummary.ratingAverage.toFixed(1)}
-                  </strong>{" "}
-                  ({course.reviewSummary.ratingCount} total review
-                  {course.reviewSummary.ratingCount === 1 ? "" : "s"})
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-lg font-bold text-text-main">Learner Reviews</h2>
+                  {course.reviewSummary.ratingCount > 0 ? (
+                    <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                      <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                      {course.reviewSummary.ratingAverage.toFixed(1)} average •{" "}
+                      {course.reviewSummary.ratingCount} review
+                      {course.reviewSummary.ratingCount === 1 ? "" : "s"}
+                    </div>
+                  ) : null}
+                </div>
 
                 {reviewNotice ? (
-                  <p role="status" className="text-xs font-medium text-teal-700">
+                  <p role="status" className="text-xs font-medium text-teal-700 dark:text-teal-300">
                     {reviewNotice}
                   </p>
                 ) : null}
                 {reviewError ? (
-                  <p role="alert" className="text-xs font-medium text-red-600">
+                  <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
                     {reviewError}
                   </p>
                 ) : null}
@@ -545,35 +781,31 @@ export function CourseDetailPage() {
                   </div>
                 ) : null}
 
-                {reviews.length === 0 && course.reviewSummary.recentReviews.length === 0 ? (
+                {visibleReviews.length === 0 ? (
                   <p className="text-xs text-text-secondary">
                     No written reviews yet. Enrolled learners can submit verified reviews above.
                   </p>
                 ) : (
                   <ul className="space-y-3 pt-2">
-                    {(reviews.length > 0
-                      ? reviews
-                      : course.reviewSummary.recentReviews.map((r) => ({
-                          ...r,
-                          title: "",
-                          courseId: course.id,
-                          userId: "",
-                          isHidden: false,
-                          updatedAt: r.createdAt,
-                        }))
-                    ).map((review) => (
+                    {visibleReviews.map((review) => (
                       <li
                         key={review.id}
-                        className="rounded-xl border border-border-subtle bg-surface-bg p-3 text-xs"
+                        className="rounded-xl border border-border-subtle bg-surface-bg p-3.5 text-xs"
                       >
                         <div className="flex items-center justify-between font-semibold text-text-main">
                           <span>{review.reviewerName}</span>
-                          <span>{review.rating} / 5</span>
+                          <span className="inline-flex items-center gap-1">
+                            <Star
+                              className="h-3.5 w-3.5 fill-amber-400 text-amber-400"
+                              aria-hidden="true"
+                            />
+                            {review.rating} / 5
+                          </span>
                         </div>
                         {review.title ? (
                           <p className="mt-1 font-semibold text-text-main">{review.title}</p>
                         ) : null}
-                        <p className="mt-1 text-text-secondary">{review.comment}</p>
+                        <p className="mt-1 leading-relaxed text-text-secondary">{review.comment}</p>
                         {user ? (
                           <button
                             type="button"
@@ -600,7 +832,7 @@ export function CourseDetailPage() {
             </Card>
           </div>
 
-          {/* Pricing & Report Sidebar */}
+          {/* Pricing, Enrollment & Inclusions Sidebar */}
           <div className="lg:col-span-4">
             <Card className="sticky top-24 overflow-hidden">
               {imageSrc && !coverFailed ? (
@@ -627,10 +859,25 @@ export function CourseDetailPage() {
                   </Badge>
                 </div>
 
-                {isEnrolled ? (
-                  <LinkButton to={`/learn/${course.slug}`} variant="primary" className="w-full">
-                    Continue Learning
-                  </LinkButton>
+                {enrollment ? (
+                  <div className="space-y-2.5 rounded-xl border border-brand-primary/20 bg-brand-primary/5 p-3">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-text-main">Your Progress</span>
+                      <span className="font-bold text-brand-primary">
+                        {enrollment.progressPercent}%
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-surface-muted">
+                      <div
+                        className="h-full bg-brand-primary transition-all"
+                        style={{ width: `${enrollment.progressPercent}%` }}
+                      />
+                    </div>
+                    <LinkButton to={continueLearningUrl} variant="primary" className="w-full">
+                      <PlayCircle className="h-4 w-4" aria-hidden="true" />
+                      Continue Learning
+                    </LinkButton>
+                  </div>
                 ) : course.pricing.isFree ? (
                   user ? (
                     <Button
@@ -680,16 +927,70 @@ export function CourseDetailPage() {
                 )}
 
                 {enrollError ? (
-                  <p role="alert" className="text-xs font-medium text-red-600">
+                  <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
                     {enrollError}
                   </p>
                 ) : null}
 
-                <p className="text-xs leading-relaxed text-text-secondary">
-                  {course.pricing.isFree
-                    ? "Free published courses unlock immediate lesson playback, quizzes, and a verifiable completion certificate."
-                    : "Checkout is backed by server-verified pricing, sandbox payment verification, and instant enrollment."}
-                </p>
+                {/* Authentic "This Course Includes" summary */}
+                <div className="space-y-2 border-t border-border-subtle pt-4">
+                  <p className="text-xs font-bold uppercase tracking-wide text-text-main">
+                    This Course Includes
+                  </p>
+                  <ul className="space-y-2 text-xs text-text-secondary">
+                    <li className="flex items-center gap-2">
+                      <Clock
+                        className="h-3.5 w-3.5 shrink-0 text-brand-primary"
+                        aria-hidden="true"
+                      />
+                      {formatDuration(course.totalDurationMinutes)} structured learning content
+                    </li>
+                    {curriculumStats.videoCount > 0 ? (
+                      <li className="flex items-center gap-2">
+                        <Video
+                          className="h-3.5 w-3.5 shrink-0 text-brand-primary"
+                          aria-hidden="true"
+                        />
+                        {curriculumStats.videoCount} video lesson
+                        {curriculumStats.videoCount === 1 ? "" : "s"}
+                      </li>
+                    ) : null}
+                    {curriculumStats.articleCount > 0 ? (
+                      <li className="flex items-center gap-2">
+                        <FileText
+                          className="h-3.5 w-3.5 shrink-0 text-brand-secondary"
+                          aria-hidden="true"
+                        />
+                        {curriculumStats.articleCount} reading / article lesson
+                        {curriculumStats.articleCount === 1 ? "" : "s"}
+                      </li>
+                    ) : null}
+                    {curriculumStats.quizCount > 0 ? (
+                      <li className="flex items-center gap-2">
+                        <HelpCircle
+                          className="h-3.5 w-3.5 shrink-0 text-amber-600"
+                          aria-hidden="true"
+                        />
+                        {curriculumStats.quizCount} graded quiz
+                        {curriculumStats.quizCount === 1 ? "" : "zes"}
+                      </li>
+                    ) : null}
+                    {curriculumStats.resourceCount > 0 ? (
+                      <li className="flex items-center gap-2">
+                        <FolderDown
+                          className="h-3.5 w-3.5 shrink-0 text-teal-600"
+                          aria-hidden="true"
+                        />
+                        {curriculumStats.resourceCount} downloadable resource
+                        {curriculumStats.resourceCount === 1 ? "" : "s"}
+                      </li>
+                    ) : null}
+                    <li className="flex items-center gap-2">
+                      <Award className="h-3.5 w-3.5 shrink-0 text-teal-600" aria-hidden="true" />
+                      Verifiable SkillSphere completion certificate
+                    </li>
+                  </ul>
+                </div>
 
                 {user && user.id !== course.teacherId ? (
                   <LinkButton
