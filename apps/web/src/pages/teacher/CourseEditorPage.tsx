@@ -4,12 +4,12 @@ import type {
   CategoryDto,
   CourseCurrency,
   CourseDetailDto,
-  CourseLevel,
   LessonType,
   QuizQuestionType,
   TopicDifficulty,
 } from "@skillsphere/shared-types";
 import {
+  coursePricingSchema,
   createCourseSchema,
   updateCourseCurriculumSchema,
   upsertAssessmentSchema,
@@ -18,11 +18,15 @@ import {
 import {
   AlertTriangle,
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
+  CheckCircle2,
   ClipboardList,
   HelpCircle,
   ImagePlus,
   Plus,
+  RefreshCw,
   Save,
   Send,
   Sparkles,
@@ -41,8 +45,10 @@ import { SectionHeading } from "@/components/ui/SectionHeading";
 import { ApiClientError } from "@/services/apiClient";
 import {
   createTeacherCourse,
+  fetchTeacherCourseThumbnailBlob,
   getTeacherCourseDetail,
   listPublicCategories,
+  removeTeacherThumbnail,
   submitTeacherCourse,
   updateTeacherCourse,
   updateTeacherCurriculum,
@@ -51,10 +57,12 @@ import {
 } from "@/services/courseService";
 import {
   createAdminCourse,
+  fetchAdminCourseThumbnailBlob,
   getAdminAssessment,
   getAdminAssignment,
   getAdminStudioCourseDetail,
   publishAdminCourse,
+  removeAdminThumbnail,
   updateAdminCourse,
   updateAdminCurriculum,
   uploadAdminLessonMedia,
@@ -69,9 +77,32 @@ import {
   upsertTeacherAssessment,
   upsertTeacherAssignment,
 } from "@/services/learningService";
-import { COURSE_LEVEL_OPTIONS, resolveMediaSrc } from "@/utils/courseFormat";
+import { usePlatformStore } from "@/store/platformStore";
+import { formatCoursePrice, resolveMediaSrc } from "@/utils/courseFormat";
 
 type EditorTab = "basic" | "pricing" | "thumbnail" | "curriculum";
+
+const EDITOR_STEPS: Array<{ id: EditorTab; step: number; label: string }> = [
+  { id: "basic", step: 1, label: "1. Basic Info" },
+  { id: "pricing", step: 2, label: "2. Pricing" },
+  { id: "thumbnail", step: 3, label: "3. Thumbnail" },
+  { id: "curriculum", step: 4, label: "4. Curriculum" },
+];
+
+const MAX_THUMBNAIL_BYTES = 5 * 1024 * 1024;
+const ALLOWED_THUMBNAIL_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+
+function sanitizePriceInput(raw: string): string | null {
+  if (raw === "") return "";
+  if (/^\d{0,6}(\.\d{0,2})?$/.test(raw)) return raw;
+  return null;
+}
+
+function sanitizeDiscountInput(raw: string): string | null {
+  if (raw === "") return "";
+  if (/^\d{0,2}$/.test(raw)) return raw;
+  return null;
+}
 
 interface DraftLesson {
   lessonId?: string;
@@ -108,6 +139,8 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
   const isAdminMode = mode === "admin";
   const { courseId } = useParams<{ courseId: string }>();
   const navigate = useNavigate();
+  const configuredCurrency = usePlatformStore((state) => state.settings?.defaultCurrency ?? "INR");
+  const loadPlatformConfig = usePlatformStore((state) => state.loadPlatformConfig);
 
   const [activeTab, setActiveTab] = useState<EditorTab>("basic");
   const [categories, setCategories] = useState<CategoryDto[]>([]);
@@ -121,15 +154,16 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
   const [subtitle, setSubtitle] = useState("");
   const [description, setDescription] = useState("");
   const [categoryId, setCategoryId] = useState("");
-  const [level, setLevel] = useState<CourseLevel>("beginner");
   const [language, setLanguage] = useState("English");
   const [outcomesText, setOutcomesText] = useState("");
-  const [prerequisitesText, setPrerequisitesText] = useState("");
   const [tagsText, setTagsText] = useState("");
 
   const [isFree, setIsFree] = useState(true);
   const [amount, setAmount] = useState("0");
-  const [currency, setCurrency] = useState<CourseCurrency>("INR");
+  const [discountPercent, setDiscountPercent] = useState("0");
+  const [currency, setCurrency] = useState<CourseCurrency>(configuredCurrency);
+  const currencyTouchedRef = useRef(false);
+  const [priceFieldError, setPriceFieldError] = useState<string | null>(null);
 
   const [requireAllMandatoryLessons, setRequireAllMandatoryLessons] = useState(true);
   const [requireAllQuizzesPassed, setRequireAllQuizzesPassed] = useState(true);
@@ -140,6 +174,10 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
 
   const [selectedThumbnail, setSelectedThumbnail] = useState<File | null>(null);
   const [thumbnailPreviewUrl, setThumbnailPreviewUrl] = useState<string | null>(null);
+  const [savedThumbnailBlobUrl, setSavedThumbnailBlobUrl] = useState<string | null>(null);
+  const [thumbnailUploadProgress, setThumbnailUploadProgress] = useState<number | null>(null);
+  const thumbnailInputRef = useRef<HTMLInputElement | null>(null);
+  const savingLockRef = useRef(false);
 
   const [sections, setSections] = useState<DraftSection[]>([
     {
@@ -448,14 +486,15 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
       });
     }
     setCategoryId(loaded.categoryId);
-    setLevel(loaded.level);
     setLanguage(loaded.language);
     setOutcomesText(loaded.learningOutcomes.join("\n"));
-    setPrerequisitesText(loaded.prerequisites.join("\n"));
     setTagsText(loaded.tags.join(", "));
     setIsFree(loaded.pricing.isFree);
     setAmount(String(loaded.pricing.amount));
+    setDiscountPercent(String(loaded.pricing.discountPercent ?? 0));
     setCurrency(loaded.pricing.currency);
+    currencyTouchedRef.current = true;
+    setPriceFieldError(null);
     if (loaded.certificateSettings) {
       setRequireAllMandatoryLessons(loaded.certificateSettings.requireAllMandatoryLessons);
       setRequireAllQuizzesPassed(loaded.certificateSettings.requireAllQuizzesPassed);
@@ -488,12 +527,72 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
   }, []);
 
   useEffect(() => {
+    void loadPlatformConfig();
+  }, [loadPlatformConfig]);
+
+  useEffect(() => {
+    if (!course && !currencyTouchedRef.current) {
+      setCurrency(configuredCurrency);
+    }
+  }, [configuredCurrency, course]);
+
+  useEffect(() => {
     return () => {
       if (thumbnailPreviewUrl) {
         URL.revokeObjectURL(thumbnailPreviewUrl);
       }
     };
   }, [thumbnailPreviewUrl]);
+
+  useEffect(() => {
+    let active = true;
+    if (!course?.id || !course.thumbnailUrl || course.status === "published") {
+      setSavedThumbnailBlobUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      return () => {
+        active = false;
+      };
+    }
+
+    const loader = isAdminMode
+      ? fetchAdminCourseThumbnailBlob(course.id)
+      : fetchTeacherCourseThumbnailBlob(course.id);
+
+    loader
+      .then((blob) => {
+        if (!active) return;
+        const objUrl = URL.createObjectURL(blob);
+        setSavedThumbnailBlobUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return objUrl;
+        });
+        setThumbnailPreviewUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return null;
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setSavedThumbnailBlobUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return null;
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [course?.id, course?.status, course?.thumbnailUrl, isAdminMode]);
+
+  useEffect(() => {
+    return () => {
+      if (savedThumbnailBlobUrl) {
+        URL.revokeObjectURL(savedThumbnailBlobUrl);
+      }
+    };
+  }, [savedThumbnailBlobUrl]);
 
   const prevCourseIdRef = useRef<string | undefined>(courseId);
 
@@ -505,12 +604,21 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
       setTitle("");
       setSubtitle("");
       setDescription("");
+      setOutcomesText("");
+      setTagsText("");
+      setIsFree(true);
+      setAmount("0");
+      setDiscountPercent("0");
+      currencyTouchedRef.current = false;
+      setCurrency(configuredCurrency);
       setSelectedThumbnail(null);
       setThumbnailPreviewUrl(null);
+      setSavedThumbnailBlobUrl(null);
+      setPriceFieldError(null);
       setNotice(null);
       setError(null);
     }
-  }, [courseId]);
+  }, [configuredCurrency, courseId]);
 
   const loadCategories = useCallback(async () => {
     setCategoriesLoading(true);
@@ -606,19 +714,60 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
       ? course.status !== "archived"
       : course.status === "draft" || course.status === "rejected");
 
-  const handleSaveMetadata = async () => {
-    setNotice(null);
-    setError(null);
-    const payload = {
+  const validateBasicStep = (): string | null => {
+    if (title.trim().length < 5) return "Course title must be at least 5 characters.";
+    if (subtitle.trim().length < 10) return "Course subtitle must be at least 10 characters.";
+    if (description.trim().length < 30) {
+      return "Full course description must be at least 30 characters.";
+    }
+    if (!categoryId) return "Please select an active course category.";
+    if (language.trim().length < 2) return "Course language is required.";
+    return null;
+  };
+
+  const validatePricingStep = (): string | null => {
+    if (isFree) {
+      setPriceFieldError(null);
+      return null;
+    }
+    const trimmed = amount.trim();
+    if (!trimmed) {
+      const msg = "Please enter a course price greater than 0 for paid courses.";
+      setPriceFieldError(msg);
+      return msg;
+    }
+    const parsedNum = Number(trimmed);
+    const discNum = Number(discountPercent.trim() || "0");
+    const parsed = coursePricingSchema.safeParse({
+      isFree: false,
+      amount: parsedNum,
+      discountPercent: Number.isFinite(discNum) ? discNum : -1,
+      currency,
+    });
+    if (!parsed.success) {
+      const msg = parsed.error.issues[0]?.message ?? "Enter a valid positive course price.";
+      setPriceFieldError(msg);
+      return msg;
+    }
+    setPriceFieldError(null);
+    return null;
+  };
+
+  const buildMetadataPayload = () => {
+    const trimmedAmount = amount.trim();
+    const numericAmount = isFree ? 0 : trimmedAmount === "" ? Number.NaN : Number(trimmedAmount);
+    const numericDiscount = isFree ? 0 : Number(discountPercent.trim() || "0");
+
+    return {
       title: title.trim(),
       subtitle: subtitle.trim(),
       description: description.trim(),
       categoryId,
-      level,
       language: language.trim(),
       pricing: {
         isFree,
-        amount: isFree ? 0 : Number(amount),
+        amount: numericAmount,
+        discountPercent: Number.isFinite(numericDiscount) ? numericDiscount : 0,
         currency,
       },
       certificateSettings: {
@@ -629,115 +778,244 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
         finalAssessmentLessonId: finalAssessmentLessonId.trim() || null,
       },
       learningOutcomes: splitCommaOrLines(outcomesText),
-      prerequisites: splitCommaOrLines(prerequisitesText),
       tags: splitCommaOrLines(tagsText),
     };
+  };
 
+  const buildCurriculumPayload = () => ({
+    sections: sections.map((sec, sIdx) => ({
+      ...(sec.sectionId ? { sectionId: sec.sectionId } : {}),
+      title: sec.title.trim(),
+      description: sec.description.trim(),
+      order: sIdx,
+      lessons: sec.lessons.map((les, lIdx) => ({
+        ...(les.lessonId ? { lessonId: les.lessonId } : {}),
+        title: les.title.trim(),
+        description: les.description.trim(),
+        type: les.type,
+        durationMinutes: Number(les.durationMinutes),
+        isFreePreview: les.isFreePreview,
+        isMandatory: les.isMandatory,
+        mediaAssetKey: les.mediaAssetKey.trim() || null,
+        captionsVtt: les.captionsVtt.trim() || null,
+        order: lIdx,
+      })),
+    })),
+  });
+
+  const handleSaveMetadata = async (options?: { includeCurriculum?: boolean }) => {
+    if (savingLockRef.current) return;
+    setNotice(null);
+    setError(null);
+
+    const basicError = validateBasicStep();
+    if (basicError) {
+      setError(basicError);
+      setActiveTab("basic");
+      return;
+    }
+    const pricingError = validatePricingStep();
+    if (pricingError) {
+      setError(pricingError);
+      setActiveTab("pricing");
+      return;
+    }
+
+    const payload = buildMetadataPayload();
     const parsed = createCourseSchema.safeParse(payload);
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "Please complete required course details.");
       return;
     }
 
+    let parsedCurriculum: ReturnType<typeof updateCourseCurriculumSchema.safeParse> | null = null;
+    if (options?.includeCurriculum) {
+      parsedCurriculum = updateCourseCurriculumSchema.safeParse(buildCurriculumPayload());
+      if (!parsedCurriculum.success) {
+        setError(
+          parsedCurriculum.error.issues[0]?.message ?? "Review your section and lesson fields.",
+        );
+        return;
+      }
+    }
+
+    savingLockRef.current = true;
     setIsSaving(true);
     try {
-      if (!course) {
-        const created = isAdminMode
+      const hadExistingCourse = Boolean(course);
+      let savedCourse = course
+        ? isAdminMode
+          ? await updateAdminCourse(course.id, parsed.data)
+          : await updateTeacherCourse(course.id, parsed.data)
+        : isAdminMode
           ? await createAdminCourse(parsed.data)
           : await createTeacherCourse(parsed.data);
-        hydrateCourse(created);
-        setNotice("Course draft created! You can now build your curriculum and upload a cover.");
+
+      if (selectedThumbnail) {
+        setThumbnailUploadProgress(10);
+        savedCourse = isAdminMode
+          ? await uploadAdminThumbnail(
+              savedCourse.id,
+              selectedThumbnail,
+              setThumbnailUploadProgress,
+            )
+          : await uploadTeacherThumbnail(
+              savedCourse.id,
+              selectedThumbnail,
+              setThumbnailUploadProgress,
+            );
+        setSelectedThumbnail(null);
+        setThumbnailUploadProgress(null);
+      }
+
+      if (parsedCurriculum?.success) {
+        savedCourse = isAdminMode
+          ? await updateAdminCurriculum(savedCourse.id, parsedCurriculum.data)
+          : await updateTeacherCurriculum(savedCourse.id, parsedCurriculum.data);
+      }
+
+      hydrateCourse(savedCourse);
+      setNotice(
+        !hadExistingCourse
+          ? "Course draft created and saved! All steps have been preserved."
+          : options?.includeCurriculum
+            ? "Course draft and curriculum saved."
+            : "Course details & pricing saved.",
+      );
+      if (!hadExistingCourse) {
         navigate(
-          isAdminMode ? `/admin/courses/${created.id}/edit` : `/teacher/courses/${created.id}/edit`,
+          isAdminMode
+            ? `/admin/courses/${savedCourse.id}/edit`
+            : `/teacher/courses/${savedCourse.id}/edit`,
           { replace: true },
         );
-      } else {
-        const updated = isAdminMode
-          ? await updateAdminCourse(course.id, parsed.data)
-          : await updateTeacherCourse(course.id, parsed.data);
-        hydrateCourse(updated);
-        setNotice("Course metadata & pricing saved.");
       }
     } catch (err) {
+      setThumbnailUploadProgress(null);
       setError(err instanceof ApiClientError ? err.message : "Could not save course.");
     } finally {
+      savingLockRef.current = false;
       setIsSaving(false);
     }
   };
 
   const handleSaveCurriculum = async () => {
-    if (!course) {
-      setError("Save your basic course details first before saving curriculum.");
-      return;
-    }
-    setNotice(null);
+    await handleSaveMetadata({ includeCurriculum: true });
+  };
+
+  const handleSelectThumbnailFile = (file: File | null) => {
+    if (!file) return;
     setError(null);
-
-    const payload = {
-      sections: sections.map((sec, sIdx) => ({
-        ...(sec.sectionId ? { sectionId: sec.sectionId } : {}),
-        title: sec.title.trim(),
-        description: sec.description.trim(),
-        order: sIdx,
-        lessons: sec.lessons.map((les, lIdx) => ({
-          ...(les.lessonId ? { lessonId: les.lessonId } : {}),
-          title: les.title.trim(),
-          description: les.description.trim(),
-          type: les.type,
-          durationMinutes: Number(les.durationMinutes),
-          isFreePreview: les.isFreePreview,
-          isMandatory: les.isMandatory,
-          mediaAssetKey: les.mediaAssetKey.trim() || null,
-          captionsVtt: les.captionsVtt.trim() || null,
-          order: lIdx,
-        })),
-      })),
-    };
-
-    const parsed = updateCourseCurriculumSchema.safeParse(payload);
-    if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? "Review your section and lesson fields.");
+    setNotice(null);
+    if (!ALLOWED_THUMBNAIL_TYPES.has(file.type)) {
+      setError("Please select a valid PNG, JPEG, or WEBP thumbnail image.");
       return;
     }
-
-    setIsSaving(true);
-    try {
-      const updated = isAdminMode
-        ? await updateAdminCurriculum(course.id, parsed.data)
-        : await updateTeacherCurriculum(course.id, parsed.data);
-      hydrateCourse(updated);
-      setNotice("Curriculum saved cleanly.");
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Could not save curriculum.");
-    } finally {
-      setIsSaving(false);
+    if (file.size > MAX_THUMBNAIL_BYTES) {
+      setError("Thumbnail image must be 5 MB or smaller.");
+      return;
     }
+    setSelectedThumbnail(file);
+    setThumbnailPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return URL.createObjectURL(file);
+    });
   };
 
   const handleUploadThumbnail = async () => {
+    if (savingLockRef.current) return;
     if (!course) {
-      setError("Save your course draft first before uploading a thumbnail.");
+      setError(
+        "Your cover image is staged for upload. Save your draft (or complete Basic Info and click Save Draft) to attach it to the course.",
+      );
       return;
     }
     if (!selectedThumbnail) {
       setError("Choose a PNG, JPEG, or WEBP image first.");
       return;
     }
+    savingLockRef.current = true;
     setNotice(null);
     setError(null);
     setIsSaving(true);
+    setThumbnailUploadProgress(10);
     try {
       const updated = isAdminMode
-        ? await uploadAdminThumbnail(course.id, selectedThumbnail)
-        : await uploadTeacherThumbnail(course.id, selectedThumbnail);
+        ? await uploadAdminThumbnail(course.id, selectedThumbnail, setThumbnailUploadProgress)
+        : await uploadTeacherThumbnail(course.id, selectedThumbnail, setThumbnailUploadProgress);
       hydrateCourse(updated);
       setSelectedThumbnail(null);
       setNotice("Course thumbnail uploaded.");
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Thumbnail upload failed.");
     } finally {
+      savingLockRef.current = false;
+      setThumbnailUploadProgress(null);
       setIsSaving(false);
     }
+  };
+
+  const handleRemoveThumbnail = async () => {
+    if (savingLockRef.current) return;
+    setNotice(null);
+    setError(null);
+
+    if (selectedThumbnail) {
+      setSelectedThumbnail(null);
+      setThumbnailPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      if (thumbnailInputRef.current) thumbnailInputRef.current.value = "";
+      setNotice("Staged thumbnail cleared.");
+      if (!course?.thumbnailUrl) return;
+    }
+
+    if (!course?.thumbnailUrl) return;
+    savingLockRef.current = true;
+    setIsSaving(true);
+    try {
+      const updated = isAdminMode
+        ? await removeAdminThumbnail(course.id)
+        : await removeTeacherThumbnail(course.id);
+      hydrateCourse(updated);
+      setSavedThumbnailBlobUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      if (thumbnailInputRef.current) thumbnailInputRef.current.value = "";
+      setNotice("Course thumbnail removed.");
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Could not remove thumbnail.");
+    } finally {
+      savingLockRef.current = false;
+      setIsSaving(false);
+    }
+  };
+
+  const goToStep = (targetTab: EditorTab) => {
+    const currentIndex = EDITOR_STEPS.findIndex((s) => s.id === activeTab);
+    const targetIndex = EDITOR_STEPS.findIndex((s) => s.id === targetTab);
+    setError(null);
+
+    if (targetIndex > currentIndex) {
+      if (currentIndex <= 0 && targetIndex >= 1) {
+        const basicErr = validateBasicStep();
+        if (basicErr) {
+          setError(basicErr);
+          return;
+        }
+      }
+      if (currentIndex <= 1 && targetIndex >= 2) {
+        const pricingErr = validatePricingStep();
+        if (pricingErr) {
+          setError(pricingErr);
+          return;
+        }
+      }
+    }
+
+    setActiveTab(targetTab);
   };
 
   const handleUploadLessonMedia = async (lessonId: string, file: File) => {
@@ -901,40 +1179,43 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
           </Card>
         ) : (
           <>
-            {/* Editor Tabs */}
+            {/* Editor Steps */}
             <div
-              className="mt-6 flex flex-wrap gap-2"
+              className="mt-6 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap"
               role="tablist"
               aria-label="Course editor sections"
             >
-              {(
-                [
-                  { id: "basic", label: "1. Basic Info" },
-                  { id: "pricing", label: "2. Pricing" },
-                  { id: "thumbnail", label: "3. Thumbnail" },
-                  { id: "curriculum", label: "4. Curriculum" },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${
-                    activeTab === tab.id
-                      ? "bg-brand-primary text-white"
-                      : "border border-border-subtle bg-surface-card text-text-secondary hover:text-text-main"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+              {EDITOR_STEPS.map((tab) => {
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => goToStep(tab.id)}
+                    className={`flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition ${
+                      isActive
+                        ? "bg-brand-primary text-white shadow-sm"
+                        : "border border-border-subtle bg-surface-card text-text-secondary hover:border-brand-primary/40 hover:text-text-main"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
             </div>
 
             {activeTab === "basic" ? (
               <Card className="mt-4">
-                <CardContent className="space-y-4">
+                <CardContent className="space-y-5">
+                  <div className="border-b border-border-subtle pb-3">
+                    <h2 className="text-base font-bold text-text-main">Basic Course Information</h2>
+                    <p className="mt-0.5 text-xs text-text-secondary">
+                      Describe what students will learn and classify your course under an active
+                      SkillSphere category.
+                    </p>
+                  </div>
                   <Input
                     label="Course Title"
                     required
@@ -958,8 +1239,9 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                     disabled={!isEditable}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Explain the skills, projects, and practical outcomes students gain..."
                   />
-                  <div className="grid gap-5 md:grid-cols-3">
+                  <div className="grid gap-5 md:grid-cols-2">
                     <SearchableCategorySelect
                       categories={categories}
                       value={categoryId}
@@ -971,24 +1253,6 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                       required
                       label="Category"
                     />
-                    <div className="space-y-1.5">
-                      <Select
-                        label="Difficulty Level"
-                        required
-                        disabled={!isEditable}
-                        value={level}
-                        onChange={(e) => setLevel(e.target.value as CourseLevel)}
-                      >
-                        {COURSE_LEVEL_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </Select>
-                      <p className="text-xs leading-relaxed text-text-secondary">
-                        {COURSE_LEVEL_OPTIONS.find((opt) => opt.value === level)?.description}
-                      </p>
-                    </div>
                     <Input
                       label="Language"
                       required
@@ -998,22 +1262,16 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                       hint="Primary instruction language (e.g., English, Hindi, Spanish)"
                     />
                   </div>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Textarea
-                      label="Learning Outcomes (one per line)"
-                      rows={3}
-                      disabled={!isEditable}
-                      value={outcomesText}
-                      onChange={(e) => setOutcomesText(e.target.value)}
-                    />
-                    <Textarea
-                      label="Prerequisites (one per line)"
-                      rows={3}
-                      disabled={!isEditable}
-                      value={prerequisitesText}
-                      onChange={(e) => setPrerequisitesText(e.target.value)}
-                    />
-                  </div>
+                  <Textarea
+                    label="Learning Outcomes (one per line)"
+                    rows={3}
+                    disabled={!isEditable}
+                    value={outcomesText}
+                    onChange={(e) => setOutcomesText(e.target.value)}
+                    placeholder={
+                      "Design production-ready REST APIs\nWrite automated unit and integration tests"
+                    }
+                  />
                   <Input
                     label="Tags (comma-separated)"
                     disabled={!isEditable}
@@ -1021,57 +1279,225 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                     onChange={(e) => setTagsText(e.target.value)}
                     placeholder="TypeScript, Node.js, Testing"
                   />
-                  {isEditable ? (
-                    <div className="flex justify-end pt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
+                    {isEditable ? (
                       <Button
                         type="button"
-                        variant="primary"
+                        variant="secondary"
                         disabled={isSaving}
                         onClick={() => void handleSaveMetadata()}
                       >
                         <Save className="h-4 w-4" aria-hidden="true" />
-                        {isSaving ? "Saving..." : course ? "Save Course Details" : "Create Draft"}
+                        {isSaving ? "Saving..." : course ? "Save Draft" : "Create Draft"}
                       </Button>
-                    </div>
-                  ) : null}
+                    ) : (
+                      <span />
+                    )}
+                    <Button type="button" variant="primary" onClick={() => goToStep("pricing")}>
+                      Next: Pricing
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </Button>
+                  </div>
                 </CardContent>
               </Card>
             ) : null}
 
             {activeTab === "pricing" ? (
               <Card className="mt-4">
-                <CardContent className="space-y-4">
-                  <label className="flex items-center gap-2 text-sm font-medium text-text-main">
-                    <input
-                      type="checkbox"
-                      checked={isFree}
-                      disabled={!isEditable}
-                      onChange={(e) => {
-                        setIsFree(e.target.checked);
-                        if (e.target.checked) setAmount("0");
-                      }}
-                    />
-                    Offer this course for Free
-                  </label>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Input
-                      label="Course Price Amount"
-                      type="number"
-                      min={0}
-                      disabled={!isEditable || isFree}
-                      value={isFree ? "0" : amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                    />
-                    <Select
-                      label="Currency"
-                      disabled={!isEditable || isFree}
-                      value={currency}
-                      onChange={(e) => setCurrency(e.target.value as CourseCurrency)}
-                    >
-                      <option value="INR">INR (₹)</option>
-                      <option value="USD">USD ($)</option>
-                    </Select>
+                <CardContent className="space-y-5">
+                  <div className="border-b border-border-subtle pb-3">
+                    <h2 className="text-base font-bold text-text-main">Course Pricing</h2>
+                    <p className="mt-0.5 text-xs text-text-secondary">
+                      Choose whether learners can enroll for free or purchase full access at your
+                      configured price.
+                    </p>
                   </div>
+
+                  <div>
+                    <span className="mb-2 block text-xs font-semibold uppercase tracking-wide text-text-secondary">
+                      Course Pricing Type <span className="text-red-500">*</span>
+                    </span>
+                    <div
+                      className="grid gap-3 sm:grid-cols-2"
+                      role="radiogroup"
+                      aria-label="Course pricing type"
+                    >
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={isFree}
+                        disabled={!isEditable}
+                        onClick={() => {
+                          setIsFree(true);
+                          setAmount("0");
+                          setDiscountPercent("0");
+                          setPriceFieldError(null);
+                        }}
+                        className={`flex items-start justify-between rounded-xl border p-4 text-left transition ${
+                          isFree
+                            ? "border-brand-primary bg-brand-primary/5 ring-2 ring-brand-primary/20"
+                            : "border-border-subtle bg-surface-bg hover:border-brand-primary/40"
+                        } disabled:cursor-not-allowed disabled:opacity-60`}
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-text-main">Free Course</p>
+                          <p className="mt-1 text-xs text-text-secondary">
+                            Open enrollment at zero cost to attract a broad learner audience.
+                          </p>
+                        </div>
+                        <Badge tone={isFree ? "teal" : "neutral"}>Free</Badge>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={!isFree}
+                        disabled={!isEditable}
+                        onClick={() => {
+                          setIsFree(false);
+                          setAmount((prev) => (prev === "0" ? "" : prev));
+                          setPriceFieldError(null);
+                        }}
+                        className={`flex items-start justify-between rounded-xl border p-4 text-left transition ${
+                          !isFree
+                            ? "border-brand-primary bg-brand-primary/5 ring-2 ring-brand-primary/20"
+                            : "border-border-subtle bg-surface-bg hover:border-brand-primary/40"
+                        } disabled:cursor-not-allowed disabled:opacity-60`}
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-text-main">Paid Course</p>
+                          <p className="mt-1 text-xs text-text-secondary">
+                            Set a one-time enrollment fee with optional promotional discount.
+                          </p>
+                        </div>
+                        <Badge tone={!isFree ? "violet" : "neutral"}>Paid</Badge>
+                      </button>
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const parsedRaw = Number(amount.trim());
+                    const parsedDisc = Number(discountPercent.trim() || "0");
+                    const hasValidNum =
+                      !isFree &&
+                      amount.trim() !== "" &&
+                      Number.isFinite(parsedRaw) &&
+                      parsedRaw > 0;
+                    const effectiveDiscount =
+                      !isFree && Number.isFinite(parsedDisc)
+                        ? Math.min(90, Math.max(0, Math.trunc(parsedDisc)))
+                        : 0;
+                    const finalAmount = hasValidNum
+                      ? Number((parsedRaw * (1 - effectiveDiscount / 100)).toFixed(2))
+                      : 0;
+
+                    return (
+                      <>
+                        <div className="grid gap-4 sm:grid-cols-3">
+                          <Input
+                            label="Course Price Amount"
+                            type="text"
+                            inputMode="decimal"
+                            required={!isFree}
+                            disabled={!isEditable || isFree}
+                            value={isFree ? "0" : amount}
+                            error={!isFree ? (priceFieldError ?? undefined) : undefined}
+                            placeholder={isFree ? "0" : "e.g., 1499 or 49.99"}
+                            hint={
+                              isFree
+                                ? "Free courses are automatically priced at 0."
+                                : "Enter amount up to 2 decimal places (e.g., 1499 or 49.99)."
+                            }
+                            onChange={(e) => {
+                              const next = sanitizePriceInput(e.target.value);
+                              if (next !== null) {
+                                setAmount(next);
+                                if (priceFieldError) setPriceFieldError(null);
+                              }
+                            }}
+                            onBlur={() => {
+                              if (!isFree && amount.trim() !== "") {
+                                void validatePricingStep();
+                              }
+                            }}
+                          />
+                          <Input
+                            label="Discount (%)"
+                            type="text"
+                            inputMode="numeric"
+                            disabled={!isEditable || isFree}
+                            value={isFree ? "0" : discountPercent}
+                            placeholder="0"
+                            hint="Optional 0–90% promotional discount."
+                            onChange={(e) => {
+                              const next = sanitizeDiscountInput(e.target.value);
+                              if (next !== null) {
+                                setDiscountPercent(next);
+                              }
+                            }}
+                          />
+                          <Select
+                            label="Currency"
+                            disabled={!isEditable || isFree}
+                            value={currency}
+                            onChange={(e) => {
+                              currencyTouchedRef.current = true;
+                              setCurrency(e.target.value as CourseCurrency);
+                            }}
+                          >
+                            <option value="INR">INR (₹)</option>
+                            <option value="USD">USD ($)</option>
+                          </Select>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface-bg px-4 py-3">
+                          <div className="space-y-0.5">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
+                              Final Learner Price
+                            </p>
+                            {isFree ? (
+                              <p className="text-base font-bold text-teal-700">Free Enrollment</p>
+                            ) : hasValidNum ? (
+                              <div className="flex flex-wrap items-baseline gap-2">
+                                <span className="text-lg font-extrabold text-text-main">
+                                  {formatCoursePrice({
+                                    pricing: {
+                                      isFree: false,
+                                      amount: finalAmount,
+                                      currency,
+                                    },
+                                  })}
+                                </span>
+                                {effectiveDiscount > 0 ? (
+                                  <>
+                                    <span className="text-xs text-text-secondary line-through">
+                                      {formatCoursePrice({
+                                        pricing: {
+                                          isFree: false,
+                                          amount: parsedRaw,
+                                          currency,
+                                        },
+                                      })}
+                                    </span>
+                                    <Badge tone="teal">{effectiveDiscount}% off</Badge>
+                                  </>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <p className="text-sm font-medium text-text-secondary">
+                                Enter a valid positive amount above
+                              </p>
+                            )}
+                          </div>
+                          {isFree ? (
+                            <Badge tone="teal">FREE</Badge>
+                          ) : (
+                            <Badge tone="violet">{currency}</Badge>
+                          )}
+                        </div>
+                      </>
+                    );
+                  })()}
 
                   <div className="space-y-3 rounded-xl border border-border-subtle bg-surface-bg p-4">
                     <div>
@@ -1144,75 +1570,164 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                       </div>
                     </div>
                   </div>
-                  {isEditable ? (
-                    <div className="flex justify-end pt-2">
-                      <Button
-                        type="button"
-                        variant="primary"
-                        disabled={isSaving}
-                        onClick={() => void handleSaveMetadata()}
-                      >
-                        <Save className="h-4 w-4" aria-hidden="true" />
-                        Save Pricing
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
+                    <Button type="button" variant="outline" onClick={() => goToStep("basic")}>
+                      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                      Previous: Basic Info
+                    </Button>
+                    <div className="flex flex-wrap items-center gap-3">
+                      {isEditable ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={isSaving}
+                          onClick={() => void handleSaveMetadata()}
+                        >
+                          <Save className="h-4 w-4" aria-hidden="true" />
+                          {isSaving ? "Saving..." : "Save Draft"}
+                        </Button>
+                      ) : null}
+                      <Button type="button" variant="primary" onClick={() => goToStep("thumbnail")}>
+                        Next: Thumbnail
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
                       </Button>
                     </div>
-                  ) : null}
+                  </div>
                 </CardContent>
               </Card>
             ) : null}
 
             {activeTab === "thumbnail" ? (
               <Card className="mt-4">
-                <CardContent className="space-y-4">
-                  <div>
+                <CardContent className="space-y-5">
+                  <div className="border-b border-border-subtle pb-3">
                     <h2 className="text-base font-bold text-text-main">Course Cover Image</h2>
-                    <p className="text-xs text-text-secondary">
+                    <p className="mt-0.5 text-xs text-text-secondary">
                       Upload a PNG, JPEG, or WEBP image (max 5 MB). Verified via server magic-byte
-                      checks and served publicly once approved.
+                      checks and saved with your course draft.
                     </p>
                   </div>
-                  {thumbnailPreviewUrl ||
-                  resolveMediaSrc(course?.status === "published" ? course.thumbnailUrl : null) ? (
-                    <img
-                      src={
-                        thumbnailPreviewUrl ??
-                        resolveMediaSrc(
-                          course?.status === "published" ? course.thumbnailUrl : null,
-                        )!
-                      }
-                      alt="Course cover thumbnail preview"
-                      className="max-h-56 rounded-xl border border-border-subtle object-cover"
-                    />
-                  ) : null}
-                  {isEditable ? (
-                    <div className="flex flex-wrap items-center gap-3">
-                      <input
-                        aria-label="Course thumbnail file"
-                        type="file"
-                        accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0] ?? null;
-                          setSelectedThumbnail(file);
-                          if (file) {
-                            setThumbnailPreviewUrl((prev) => {
-                              if (prev) URL.revokeObjectURL(prev);
-                              return URL.createObjectURL(file);
-                            });
-                          }
-                        }}
-                        className="text-xs"
-                      />
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={isSaving || !selectedThumbnail}
-                        onClick={() => void handleUploadThumbnail()}
-                      >
-                        <ImagePlus className="h-4 w-4" aria-hidden="true" />
-                        Upload Cover
-                      </Button>
+
+                  {(() => {
+                    const effectivePreviewSrc =
+                      thumbnailPreviewUrl ??
+                      savedThumbnailBlobUrl ??
+                      resolveMediaSrc(course?.status === "published" ? course.thumbnailUrl : null);
+
+                    return effectivePreviewSrc ? (
+                      <div className="space-y-2">
+                        <img
+                          src={effectivePreviewSrc}
+                          alt="Course cover thumbnail preview"
+                          className="max-h-64 w-full max-w-md rounded-xl border border-border-subtle object-cover shadow-sm"
+                        />
+                        {selectedThumbnail ? (
+                          <p className="flex items-center gap-1.5 text-xs font-medium text-brand-primary">
+                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            Staged image: {selectedThumbnail.name} (
+                            {Math.max(1, Math.round(selectedThumbnail.size / 1024))} KB)
+                            {!course ? " — will upload automatically when you save the draft." : ""}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <div className="flex max-w-md flex-col items-center justify-center rounded-xl border-2 border-dashed border-border-subtle bg-surface-bg px-6 py-10 text-center">
+                        <ImagePlus className="h-8 w-8 text-text-secondary" aria-hidden="true" />
+                        <p className="mt-2 text-sm font-semibold text-text-main">
+                          No cover image selected yet
+                        </p>
+                        <p className="mt-1 text-xs text-text-secondary">
+                          Recommended ratio 16:9 (1280×720), PNG, JPEG, or WEBP up to 5 MB.
+                        </p>
+                      </div>
+                    );
+                  })()}
+
+                  {thumbnailUploadProgress !== null ? (
+                    <div className="max-w-md space-y-1">
+                      <div className="flex justify-between text-xs font-medium text-text-secondary">
+                        <span>Uploading thumbnail...</span>
+                        <span>{thumbnailUploadProgress}%</span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-surface-muted">
+                        <div
+                          className="h-full bg-brand-primary transition-all duration-200"
+                          style={{ width: `${thumbnailUploadProgress}%` }}
+                        />
+                      </div>
                     </div>
                   ) : null}
+
+                  {isEditable ? (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-border-subtle bg-surface-bg px-4 py-2 text-xs font-semibold text-text-main transition hover:border-brand-primary/50 hover:bg-surface-muted">
+                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                        {selectedThumbnail || course?.thumbnailUrl
+                          ? "Replace Image"
+                          : "Choose Image"}
+                        <input
+                          ref={thumbnailInputRef}
+                          aria-label="Course thumbnail file"
+                          type="file"
+                          accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+                          onChange={(e) => {
+                            handleSelectThumbnailFile(e.target.files?.[0] ?? null);
+                          }}
+                          className="sr-only"
+                        />
+                      </label>
+                      {course ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={isSaving || !selectedThumbnail}
+                          onClick={() => void handleUploadThumbnail()}
+                        >
+                          <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                          {isSaving ? "Uploading..." : "Upload Cover"}
+                        </Button>
+                      ) : null}
+                      {selectedThumbnail || course?.thumbnailUrl ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          disabled={isSaving}
+                          onClick={() => void handleRemoveThumbnail()}
+                        >
+                          <Trash2 className="h-4 w-4 text-red-600" aria-hidden="true" />
+                          Remove Thumbnail
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
+                    <Button type="button" variant="outline" onClick={() => goToStep("pricing")}>
+                      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                      Previous: Pricing
+                    </Button>
+                    <div className="flex flex-wrap items-center gap-3">
+                      {isEditable ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={isSaving}
+                          onClick={() => void handleSaveMetadata()}
+                        >
+                          <Save className="h-4 w-4" aria-hidden="true" />
+                          {isSaving ? "Saving..." : "Save Draft"}
+                        </Button>
+                      ) : null}
+                      <Button
+                        type="button"
+                        variant="primary"
+                        onClick={() => goToStep("curriculum")}
+                      >
+                        Next: Curriculum
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </div>
                 </CardContent>
               </Card>
             ) : null}
@@ -1692,8 +2207,12 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                     ))}
                   </div>
 
-                  {isEditable ? (
-                    <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border-subtle pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
+                    <Button type="button" variant="outline" onClick={() => goToStep("thumbnail")}>
+                      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                      Previous: Thumbnail
+                    </Button>
+                    {isEditable ? (
                       <Button
                         type="button"
                         variant="secondary"
@@ -1701,10 +2220,10 @@ export function CourseEditorPage({ mode = "teacher" }: { mode?: "teacher" | "adm
                         onClick={() => void handleSaveCurriculum()}
                       >
                         <Save className="h-4 w-4" aria-hidden="true" />
-                        Save Curriculum
+                        {isSaving ? "Saving..." : "Save Draft & Curriculum"}
                       </Button>
-                    </div>
-                  ) : null}
+                    ) : null}
+                  </div>
                 </CardContent>
               </Card>
             ) : null}

@@ -25,7 +25,6 @@ import {
   Download,
   Edit3,
   ExternalLink,
-  FileText,
   Plus,
   Users,
   Video,
@@ -749,10 +748,6 @@ export function TeacherDashboardPage() {
             <LinkButton to="/teacher/courses/new" variant="primary" size="sm">
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               Create New Course
-            </LinkButton>
-            <LinkButton to="/teach/apply" variant="outline" size="sm">
-              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-              View Application
             </LinkButton>
             <LinkButton to="/dashboard" variant="outline" size="sm">
               Switch to Learner Dashboard

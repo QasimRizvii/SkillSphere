@@ -33,6 +33,7 @@ export const registerSchema = z
     fullName: fullNameSchema,
     email: emailSchema,
     password: passwordSchema,
+    role: z.enum(["student", "teacher"]).optional().default("student"),
   })
   .strict();
 

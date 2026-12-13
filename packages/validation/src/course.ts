@@ -15,7 +15,28 @@ export const courseCurrencySchema = z.enum(["INR", "USD"]);
 export const coursePricingSchema = z
   .object({
     isFree: z.boolean(),
-    amount: z.coerce.number().min(0, "Price cannot be negative").max(500000, "Price is too high"),
+    amount: z.preprocess(
+      (raw) => {
+        if (typeof raw === "string") {
+          const trimmed = raw.trim();
+          if (trimmed === "") return Number.NaN;
+          return Number(trimmed);
+        }
+        return raw;
+      },
+      z
+        .number({
+          required_error: "Course price is required",
+          invalid_type_error: "Course price must be a valid number",
+        })
+        .finite("Course price must be a valid number")
+        .min(0, "Price cannot be negative")
+        .max(500000, "Price is too high")
+        .refine(
+          (val) => Math.abs(Math.round(val * 100) - val * 100) < 1e-6,
+          "Price supports at most 2 decimal places",
+        ),
+    ),
     discountPercent: z.coerce.number().int().min(0).max(90).optional().default(0),
     currency: courseCurrencySchema.default("INR"),
   })
@@ -58,7 +79,7 @@ export const createCourseSchema = z
     subtitle: z.string().trim().min(10, "Subtitle must be at least 10 characters").max(240),
     description: z.string().trim().min(30, "Description must be at least 30 characters").max(5000),
     categoryId: z.string().trim().min(1, "Category is required").max(80),
-    level: courseLevelSchema.default("beginner"),
+    level: courseLevelSchema.optional().default("beginner"),
     language: z.string().trim().min(2, "Language is required").max(40).default("English"),
     pricing: coursePricingSchema,
     certificateSettings: courseCertificateSettingsSchema.optional(),

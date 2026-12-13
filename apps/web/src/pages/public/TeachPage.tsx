@@ -51,35 +51,33 @@ export function TeachPage() {
   return (
     <>
       <PageMeta
-        title="For Teachers & Institutions"
-        description="Learn how educators apply, build interactive courses with AI quiz tools, host live classes, and earn 80% net revenue on SkillSphere."
+        title="Teacher Workspace"
+        description="Sign in or register as a teacher on SkillSphere to open Teacher Dashboard."
       />
 
       <section className="border-b border-border-subtle bg-surface-card py-14 sm:py-20">
         <Container>
           <SectionHeading
             as="h1"
-            eyebrow="Teachers & Institutions"
+            eyebrow="Teachers"
             eyebrowTone="teal"
             title="Teach globally with structured tools and verified trust"
-            description="Apply from any verified learner account to publish courses, draft quizzes with AI, run live workshops, and track transparent 80/20 earnings."
           />
 
           <div className="mt-8 flex flex-wrap gap-3">
             <LinkButton
-              to={user ? "/teach/apply" : "/register?role=teacher"}
+              to={user?.capabilities.teacher ? "/teacher/dashboard" : "/login?role=teacher"}
               variant="primary"
               size="lg"
             >
-              {user?.capabilities.teacher ? "Open Educator Studio" : "Apply to Teach"}
+              {user?.capabilities.teacher ? "Open Teacher Dashboard" : "Login as Teacher"}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </LinkButton>
-            <LinkButton to="/teacher-agreement" variant="outline" size="lg">
-              Read 80/20 Teacher Agreement
-            </LinkButton>
-            <LinkButton to="/pricing" variant="ghost" size="lg">
-              Compare Plans
-            </LinkButton>
+            {!user?.capabilities.teacher ? (
+              <LinkButton to="/register?role=teacher" variant="outline" size="lg">
+                Register as Teacher
+              </LinkButton>
+            ) : null}
           </div>
         </Container>
       </section>

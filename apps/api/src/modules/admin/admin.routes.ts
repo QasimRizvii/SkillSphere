@@ -63,12 +63,14 @@ export function createAdminRouter(options: {
     options.controller.updateCourseDiscount,
   );
   router.put("/courses/:courseId/curriculum", guardCourses, options.controller.updateCurriculum);
+  router.get("/courses/:courseId/thumbnail", guardCourses, options.controller.getThumbnail);
   router.post(
     "/courses/:courseId/thumbnail",
     guardCourses,
     thumbnailUpload.single("thumbnail"),
     options.controller.uploadThumbnail,
   );
+  router.delete("/courses/:courseId/thumbnail", guardCourses, options.controller.removeThumbnail);
   router.post(
     "/courses/:courseId/lessons/:lessonId/media",
     guardCourses,

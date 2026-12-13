@@ -155,15 +155,40 @@ export async function updateAdminCurriculum(
   return res.data.data.course;
 }
 
-export async function uploadAdminThumbnail(courseId: string, file: File): Promise<CourseDetailDto> {
+export async function uploadAdminThumbnail(
+  courseId: string,
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<CourseDetailDto> {
   const form = new FormData();
   form.append("thumbnail", file);
   const res = await apiClient.post<ApiResponse<{ course: CourseDetailDto }>>(
     `/admin/courses/${courseId}/thumbnail`,
     form,
-    { headers: { "Content-Type": "multipart/form-data" } },
+    {
+      headers: { "Content-Type": "multipart/form-data" },
+      onUploadProgress: (evt) => {
+        if (!onProgress || !evt.total) return;
+        onProgress(Math.min(100, Math.round((evt.loaded * 100) / evt.total)));
+      },
+    },
   );
   if (!res.data.data?.course) throw new Error("Thumbnail upload failed");
+  return res.data.data.course;
+}
+
+export async function fetchAdminCourseThumbnailBlob(courseId: string): Promise<Blob> {
+  const res = await apiClient.get<Blob>(`/admin/courses/${courseId}/thumbnail`, {
+    responseType: "blob",
+  });
+  return res.data;
+}
+
+export async function removeAdminThumbnail(courseId: string): Promise<CourseDetailDto> {
+  const res = await apiClient.delete<ApiResponse<{ course: CourseDetailDto }>>(
+    `/admin/courses/${courseId}/thumbnail`,
+  );
+  if (!res.data.data?.course) throw new Error("Thumbnail removal failed");
   return res.data.data.course;
 }
 

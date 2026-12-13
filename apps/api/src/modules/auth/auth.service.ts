@@ -167,10 +167,17 @@ export class AuthService {
     const passwordHash = await hashPassword(input.password);
     let created: StoredUserRecord;
     try {
+      const isTeacherSignup = input.role === "teacher";
       created = await this.repo.createUser({
         fullName: input.fullName,
         email: input.email,
         passwordHash,
+        ...(isTeacherSignup
+          ? {
+              capabilities: { learner: true, teacher: true },
+              teacherStatus: "approved" as const,
+            }
+          : {}),
       });
     } catch (error) {
       if (

@@ -196,6 +196,7 @@ describe("SkillSphere M4 Marketplace, Authoring Studio & Admin Moderation UI", (
 
     const draftCourse: CourseDetailDto = {
       ...SAMPLE_DETAIL,
+      pricing: { isFree: false, amount: 2499.5, discountPercent: 0, currency: "INR" },
       status: "draft",
       sections: [],
       totalLessons: 0,
@@ -213,6 +214,9 @@ describe("SkillSphere M4 Marketplace, Authoring Studio & Admin Moderation UI", (
     vi.spyOn(courseService, "listPublicCategories").mockResolvedValue([SAMPLE_CATEGORY]);
     vi.spyOn(courseService, "getTeacherCourseDetail").mockResolvedValue(draftCourse);
     const createSpy = vi.spyOn(courseService, "createTeacherCourse").mockResolvedValue(draftCourse);
+    const updateCourseSpy = vi
+      .spyOn(courseService, "updateTeacherCourse")
+      .mockResolvedValue(draftCourse);
     const currSpy = vi
       .spyOn(courseService, "updateTeacherCurriculum")
       .mockResolvedValue(withCurriculum);
@@ -223,7 +227,9 @@ describe("SkillSphere M4 Marketplace, Authoring Studio & Admin Moderation UI", (
     renderAt("/teacher/courses/new");
 
     await user.type(await screen.findByLabelText(/Course Title/i), "Applied RAG Systems");
-    expect(screen.getByText(/No prior experience required\./i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Difficulty Level/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Prerequisites/i)).not.toBeInTheDocument();
+
     await user.type(
       screen.getByLabelText(/Course Subtitle/i),
       "Design retrieval pipelines that perform accurately in production.",
@@ -232,14 +238,36 @@ describe("SkillSphere M4 Marketplace, Authoring Studio & Admin Moderation UI", (
       screen.getByLabelText(/Full Course Description/i),
       "Comprehensive hands-on course teaching vector indexing, reranking, and evaluation harnesses.",
     );
-    await user.click(screen.getByRole("button", { name: /Create Draft/i }));
+
+    // Step 2: Pricing — verify Free/Paid cards, decimal entry, and step state preservation
+    await user.click(screen.getByRole("button", { name: /Next: Pricing/i }));
+    await user.click(screen.getByRole("radio", { name: /Paid Course/i }));
+    const priceInput = screen.getByLabelText(/Course Price Amount/i) as HTMLInputElement;
+    expect(priceInput.value).toBe("");
+    await user.type(priceInput, "1499");
+    expect(priceInput.value).toBe("1499");
+    await user.clear(priceInput);
+    expect(priceInput.value).toBe("");
+    await user.type(priceInput, "2499.50");
+    expect(priceInput.value).toBe("2499.50");
+
+    // Step 3: Thumbnail -> Step 4: Curriculum -> Back -> price preserved
+    await user.click(screen.getByRole("button", { name: /Next: Thumbnail/i }));
+    await user.click(screen.getByRole("button", { name: /Previous: Pricing/i }));
+    expect((screen.getByLabelText(/Course Price Amount/i) as HTMLInputElement).value).toBe(
+      "2499.50",
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Save Draft$/i }));
 
     expect(createSpy).toHaveBeenCalledTimes(1);
+    expect(createSpy.mock.calls[0]?.[0]?.pricing.amount).toBe(2499.5);
     expect(await screen.findByText(/Course draft created/i)).toBeInTheDocument();
 
     // Switch to Curriculum tab & save
     await user.click(screen.getByRole("tab", { name: /4\. Curriculum/i }));
-    await user.click(screen.getByRole("button", { name: /Save Curriculum/i }));
+    await user.click(screen.getByRole("button", { name: /Save Draft & Curriculum/i }));
+    expect(updateCourseSpy).toHaveBeenCalledTimes(1);
     expect(currSpy).toHaveBeenCalledTimes(1);
 
     // Submit for review

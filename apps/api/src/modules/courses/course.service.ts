@@ -518,6 +518,57 @@ export class CourseService {
     return toCourseDetailDto(updated, reviewSummary, { publicView: false });
   }
 
+  public async getTeacherCourseThumbnail(
+    courseId: string,
+    teacherId: string,
+  ): Promise<{ buffer: Buffer; mimeType: string }> {
+    await this.requireApprovedTeacher(teacherId);
+    const course = await this.requireOwnedCourse(courseId, teacherId);
+    if (!course.thumbnailStorageKey) {
+      throw new AppError("Course thumbnail not found", 404, "THUMBNAIL_NOT_FOUND");
+    }
+    const mimeType = inferThumbnailMimeType(course.thumbnailStorageKey);
+    if (!mimeType) {
+      throw new AppError("Invalid thumbnail format", 404, "THUMBNAIL_NOT_FOUND");
+    }
+    const buffer = await this.mediaStorage.readDocument(course.thumbnailStorageKey);
+    return { buffer, mimeType };
+  }
+
+  public async removeTeacherThumbnail(
+    courseId: string,
+    teacherId: string,
+  ): Promise<CourseDetailDto> {
+    await this.requireApprovedTeacher(teacherId);
+    const course = await this.requireOwnedCourse(courseId, teacherId);
+
+    if (!EDITABLE_COURSE_STATUSES.has(course.status)) {
+      throw new AppError(
+        `Thumbnail cannot be removed while course status is '${course.status}'`,
+        409,
+        "COURSE_LOCKED",
+      );
+    }
+
+    if (course.thumbnailStorageKey) {
+      await this.mediaStorage.deleteDocument(course.thumbnailStorageKey);
+    }
+
+    const updated = await this.courseRepo.updateCourseMetadata(courseId, {
+      thumbnailStorageKey: null,
+    });
+    if (!updated) {
+      throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
+    }
+
+    const reviewSummary = await this.courseRepo.getCourseReviewSummary(
+      updated.id,
+      updated.ratingAverage,
+      updated.ratingCount,
+    );
+    return toCourseDetailDto(updated, reviewSummary, { publicView: false });
+  }
+
   public async uploadTeacherLessonMedia(
     courseId: string,
     lessonId: string,

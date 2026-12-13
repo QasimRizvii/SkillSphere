@@ -442,7 +442,6 @@ export function LandingPage() {
     AI_SHOWCASE_TABS.find((tab) => tab.id === activeAiTab) ?? AI_SHOWCASE_TABS[0]!;
   const proAnnualMonthly = billingConfig ? Math.round(billingConfig.proAnnualInr / 12) : 99;
   const proMonthly = billingConfig?.proMonthlyInr ?? 149;
-  const teacherSharePct = 100 - (billingConfig?.platformCommissionPercent ?? 20);
   const freeAiLimit = settings?.freeDailyAiLimit ?? 10;
   const proAiLimit = settings?.proDailyAiLimit ?? 60;
 
@@ -576,8 +575,8 @@ export function LandingPage() {
                   Explore Courses
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </LinkButton>
-                <LinkButton to="/teach" variant="outline" size="lg">
-                  Become a Teacher
+                <LinkButton to="/login?role=teacher" variant="outline" size="lg">
+                  Teacher Login
                 </LinkButton>
               </div>
             </div>
@@ -1177,46 +1176,19 @@ export function LandingPage() {
             </div>
 
             <div className="lg:col-span-6">
-              <Badge tone="violet">Teach on SkillSphere</Badge>
+              <Badge tone="violet">Teacher Workspace</Badge>
               <h2 className="mt-4 text-3xl font-extrabold tracking-tight text-[#101B36] dark:text-text-main sm:text-4xl">
-                Share your expertise and earn {teacherSharePct}% on paid course sales
+                Launch and manage your courses from Teacher Dashboard
               </h2>
-              <p className="mt-4 text-base leading-relaxed text-slate-600 dark:text-text-secondary">
-                Apply from your existing SkillSphere account with zero upfront monthly studio fees.
-                Build structured sections, upload videos or PDFs, generate draft quizzes with AI,
-                host live workshops, and track monthly payouts transparently.
-              </p>
-
-              <ul className="mt-6 space-y-3 text-sm text-[#101B36] dark:text-text-main">
-                {[
-                  "Keep ownership of your recorded courses, lesson slides, and curriculum materials",
-                  `Retain ${teacherSharePct}% creator revenue share with transparent monthly earnings ledger`,
-                  "Schedule live classes and reply directly to student questions in course Q&A",
-                ].map((point) => (
-                  <li key={point} className="flex items-start gap-2.5">
-                    <CheckCircle2
-                      className="mt-0.5 h-4 w-4 shrink-0 text-[#6C63FF]"
-                      aria-hidden="true"
-                    />
-                    <span>{point}</span>
-                  </li>
-                ))}
-              </ul>
 
               <div className="mt-8 flex flex-wrap items-center gap-3">
-                <LinkButton to="/teach/apply" variant="primary" size="lg">
-                  Apply to Become a Teacher
+                <LinkButton to="/login?role=teacher" variant="primary" size="lg">
+                  Login as a Teacher
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </LinkButton>
-                <LinkButton to="/teach" variant="outline" size="lg">
-                  Explore Teaching Guide
+                <LinkButton to="/register?role=teacher" variant="outline" size="lg">
+                  Register as Teacher
                 </LinkButton>
-                <Link
-                  to="/teacher-agreement"
-                  className="px-2 py-2 text-xs font-semibold text-slate-600 hover:text-[#6C63FF] dark:text-text-secondary"
-                >
-                  Read Revenue Terms
-                </Link>
               </div>
             </div>
           </div>

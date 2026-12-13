@@ -80,9 +80,7 @@ export function LoginPage() {
           ? "/admin"
           : payload.user.capabilities.teacher
             ? "/teacher/dashboard"
-            : selectedRole === "teacher"
-              ? "/teach/apply"
-              : "/dashboard";
+            : "/dashboard";
       setSession({
         accessToken: payload.accessToken,
         user: payload.user,

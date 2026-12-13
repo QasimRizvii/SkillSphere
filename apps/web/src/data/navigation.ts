@@ -7,9 +7,7 @@ export const PRIMARY_NAV_ITEMS: NavItem[] = [
   { label: "Home", to: "/" },
   { label: "Explore Courses", to: "/courses" },
   { label: "Learning Paths", to: "/#learning-paths" },
-  { label: "Teachers", to: "/#instructors" },
   { label: "AI Learning", to: "/ai-hub" },
-  { label: "Become a Teacher", to: "/teach" },
 ];
 
 export const FOOTER_COLUMNS = [
@@ -29,7 +27,7 @@ export const FOOTER_COLUMNS = [
       { label: "AI & Machine Learning", to: "/courses?category=ai-ml" },
       { label: "Software Engineering", to: "/courses?category=software-engineering" },
       { label: "Product & UI Design", to: "/courses?category=product-design" },
-      { label: "For Teachers", to: "/teach" },
+      { label: "Teacher Sign In", to: "/login?role=teacher" },
       { label: "Verify Certificate", to: "/verify" },
     ],
   },
@@ -38,7 +36,6 @@ export const FOOTER_COLUMNS = [
     links: [
       { label: "About SkillSphere", to: "/about" },
       { label: "Frequently Asked Questions", to: "/faq" },
-      { label: "Apply to Teach", to: "/teach/apply" },
       { label: "Contact & Support", to: "/contact" },
     ],
   },

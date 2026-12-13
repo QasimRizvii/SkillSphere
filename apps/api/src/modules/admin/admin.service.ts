@@ -61,6 +61,7 @@ import mongoose from "mongoose";
 import { AppError } from "../../utils/appError.js";
 import {
   type DocumentStorageProvider,
+  inferThumbnailMimeType,
   validateUploadedCourseMedia,
   validateUploadedCourseThumbnail,
 } from "../../utils/documentStorage.js";
@@ -284,13 +285,51 @@ export class AdminService {
       buffer: file.buffer,
       extension: validated.extension,
     });
+    if (existing.thumbnailStorageKey) {
+      await this.mediaStorage.deleteDocument(existing.thumbnailStorageKey);
+    }
     const updated = await this.courseRepo.updateCourseMetadata(courseId, {
       thumbnailStorageKey: savedStorageKey,
+    });
+    if (!updated) {
+      await this.mediaStorage.deleteDocument(savedStorageKey);
+      throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
+    }
+    await recordAuditEvent({
+      actorId,
+      action: "admin.course_thumbnail_uploaded",
+      targetType: "course",
+      targetId: courseId,
+    });
+    return this.buildCourseDetail(updated);
+  }
+
+  public async getThumbnailDirect(courseId: string): Promise<{ buffer: Buffer; mimeType: string }> {
+    const existing = await this.courseRepo.findCourseById(courseId);
+    if (!existing || !existing.thumbnailStorageKey) {
+      throw new AppError("Course thumbnail not found", 404, "THUMBNAIL_NOT_FOUND");
+    }
+    const mimeType = inferThumbnailMimeType(existing.thumbnailStorageKey);
+    if (!mimeType) {
+      throw new AppError("Invalid thumbnail format", 404, "THUMBNAIL_NOT_FOUND");
+    }
+    const buffer = await this.mediaStorage.readDocument(existing.thumbnailStorageKey);
+    return { buffer, mimeType };
+  }
+
+  public async removeThumbnailDirect(actorId: string, courseId: string): Promise<CourseDetailDto> {
+    const existing = await this.courseRepo.findCourseById(courseId);
+    if (!existing) throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
+    if (existing.thumbnailStorageKey) {
+      await this.mediaStorage.deleteDocument(existing.thumbnailStorageKey);
+    }
+    const updated = await this.courseRepo.updateCourseMetadata(courseId, {
+      thumbnailStorageKey: null,
     });
     if (!updated) throw new AppError("Course not found", 404, "COURSE_NOT_FOUND");
     await recordAuditEvent({
       actorId,
-      action: "admin.course_thumbnail_uploaded",
+      action: "admin.course_thumbnail_removed",
       targetType: "course",
       targetId: courseId,
     });

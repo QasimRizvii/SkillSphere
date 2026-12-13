@@ -41,11 +41,11 @@ export function RegisterPage() {
 
   const onSubmit = async (values: RegisterInput) => {
     setServerError(null);
-    const parsed = registerSchema.safeParse(values);
+    const parsed = registerSchema.safeParse({ ...values, role: selectedRole });
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         const field = issue.path[0] as keyof RegisterInput | undefined;
-        if (field) {
+        if (field && field !== "role") {
           setError(field, { type: "manual", message: issue.message });
         }
       }
@@ -54,9 +54,8 @@ export function RegisterPage() {
 
     setIsSubmitting(true);
     try {
-      // Backend always registers accounts as standard learners; selecting Teacher only routes to the application step.
       const payload = await registerUser(parsed.data);
-      const nextRoute = selectedRole === "teacher" ? "/teach/apply" : "/dashboard";
+      const nextRoute = payload.user.capabilities.teacher ? "/teacher/dashboard" : "/dashboard";
       setSession({
         accessToken: payload.accessToken,
         user: payload.user,
@@ -78,7 +77,7 @@ export function RegisterPage() {
     <>
       <PageMeta
         title="Create Account"
-        description="Create your SkillSphere account to learn skills or apply as an educator."
+        description="Create your SkillSphere Student or Teacher account."
       />
       <Container className="flex min-h-[78vh] max-w-5xl flex-col justify-center py-10 sm:py-14">
         <div className="grid items-start gap-8 lg:grid-cols-12">
@@ -88,8 +87,7 @@ export function RegisterPage() {
               Create your account
             </h1>
             <p className="text-sm leading-relaxed text-text-secondary">
-              Choose your starting focus. Every account opens securely as a learner and can apply
-              anytime for educator verification.
+              Select Student or Teacher to open your SkillSphere workspace directly.
             </p>
             <AuthRoleSelector value={selectedRole} onChange={setSelectedRole} mode="register" />
           </div>
@@ -102,14 +100,12 @@ export function RegisterPage() {
                 </div>
                 <div>
                   <h2 className="text-lg font-bold text-text-main">
-                    {selectedRole === "teacher"
-                      ? "Register & Continue to Teacher Application"
-                      : "Register as a Student"}
+                    {selectedRole === "teacher" ? "Register as a Teacher" : "Register as a Student"}
                   </h2>
                   <p className="text-xs text-text-secondary">
                     {selectedRole === "teacher"
-                      ? "Creates your verified account base before educator credential review."
-                      : "Instant access to free courses, progress tracking, and AI study guidance."}
+                      ? "Direct access to your Teacher Dashboard and Course Studio."
+                      : "Instant access to courses, progress tracking, and AI study guidance."}
                   </p>
                 </div>
               </div>
@@ -179,7 +175,7 @@ export function RegisterPage() {
                   <Link to="/privacy" className="font-medium text-brand-primary hover:underline">
                     Privacy Policy
                   </Link>
-                  . New accounts receive a verification link to unlock educator applications.
+                  .
                 </p>
 
                 <Button type="submit" variant="primary" className="w-full" disabled={isSubmitting}>

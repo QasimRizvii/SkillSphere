@@ -8,6 +8,7 @@ import type {
   AuthTokenDispatchPayload,
 } from "../modules/auth/auth.mailer.js";
 import { InMemoryAuthRepository } from "../modules/auth/auth.repository.js";
+import { InMemoryTeacherRepository } from "../modules/teachers/teacher.repository.js";
 import { REFRESH_COOKIE_NAME } from "../utils/cookies.js";
 import { InMemoryDocumentStorage } from "../utils/documentStorage.js";
 import { signAccessToken, signRefreshToken } from "../utils/tokens.js";
@@ -28,9 +29,11 @@ class CapturingNotifier implements AuthNotificationSender {
 
 function setupTestHarness(authRateMax?: number) {
   const repo = new InMemoryAuthRepository();
+  const teacherRepository = new InMemoryTeacherRepository(repo);
   const notifier = new CapturingNotifier();
   const app = createApp({
     authRepository: repo,
+    teacherRepository,
     authNotifier: notifier,
     courseMediaStorage: new InMemoryDocumentStorage(),
     ...(authRateMax ? { authLimiter: createAuthRateLimiter(authRateMax) } : {}),
@@ -547,4 +550,27 @@ describe("M2 Authentication, Sessions, RBAC & Profile API", () => {
     expect(backupLogin.status).toBe(200);
     expect(backupLogin.body.data.accessToken).toBeTruthy();
   });
+
+  it("allows direct teacher signup when role=teacher while keeping adminRole strict", async () => {
+    const { app } = setupTestHarness();
+
+    const teacherReg = await request(app).post("/api/v1/auth/register").send({
+      fullName: "Prof. Priya Nair",
+      email: "priya.teacher@example.com",
+      password: "StrongPassword1!",
+      role: "teacher",
+    });
+
+    expect(teacherReg.status).toBe(201);
+    expect(teacherReg.body.data.user.capabilities).toEqual({ learner: true, teacher: true });
+    expect(teacherReg.body.data.user.teacherStatus).toBe("approved");
+    expect(teacherReg.body.data.user.adminRole).toBe("none");
+
+    const token = teacherReg.body.data.accessToken as string;
+    const profileRes = await request(app)
+      .get("/api/v1/teachers/me/profile")
+      .set("Authorization", `Bearer ${token}`);
+    expect(profileRes.status).toBe(200);
+    expect(profileRes.body.data.teacherProfile.displayName).toBe("Prof. Priya Nair");
+  }, 15_000);
 });

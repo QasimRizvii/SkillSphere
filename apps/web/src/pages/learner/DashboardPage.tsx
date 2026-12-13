@@ -150,8 +150,8 @@ export function DashboardPage() {
                 </div>
                 <p className="mt-2.5 text-xs leading-relaxed text-text-secondary">
                   {user.capabilities.teacher
-                    ? "Your verified educator profile is active alongside your learner account."
-                    : "Submit your educator profile and verification documents to unlock teaching access."}
+                    ? "Your Teacher Dashboard and Course Studio tools are active."
+                    : "Sign in or register as a teacher to access the Teacher Dashboard."}
                 </p>
                 <div className="mt-4 flex flex-wrap gap-2">
                   {user.capabilities.teacher ? (
@@ -159,8 +159,8 @@ export function DashboardPage() {
                       Open Teacher Dashboard
                     </LinkButton>
                   ) : (
-                    <LinkButton to="/teach/apply" variant="outline" size="sm">
-                      {user.teacherStatus === "none" ? "Apply to Teach" : "View Application Status"}
+                    <LinkButton to="/login?role=teacher" variant="outline" size="sm">
+                      Teacher Sign In
                     </LinkButton>
                   )}
                   {user.adminRole === "admin" || user.adminRole === "super_admin" ? (

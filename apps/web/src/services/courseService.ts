@@ -118,16 +118,40 @@ export async function updateTeacherCurriculum(
 export async function uploadTeacherThumbnail(
   courseId: string,
   file: File,
+  onProgress?: (percent: number) => void,
 ): Promise<CourseDetailDto> {
   const formData = new FormData();
   formData.append("file", file);
   const response = await apiClient.post<CourseDetailApiResponse>(
     `/teacher/courses/${courseId}/thumbnail`,
     formData,
-    { headers: { "Content-Type": "multipart/form-data" } },
+    {
+      headers: { "Content-Type": "multipart/form-data" },
+      onUploadProgress: (evt) => {
+        if (!onProgress || !evt.total) return;
+        onProgress(Math.min(100, Math.round((evt.loaded * 100) / evt.total)));
+      },
+    },
   );
   if (!response.data.data?.course) {
     throw new Error("Thumbnail upload response was empty");
+  }
+  return response.data.data.course;
+}
+
+export async function fetchTeacherCourseThumbnailBlob(courseId: string): Promise<Blob> {
+  const response = await apiClient.get<Blob>(`/teacher/courses/${courseId}/thumbnail`, {
+    responseType: "blob",
+  });
+  return response.data;
+}
+
+export async function removeTeacherThumbnail(courseId: string): Promise<CourseDetailDto> {
+  const response = await apiClient.delete<CourseDetailApiResponse>(
+    `/teacher/courses/${courseId}/thumbnail`,
+  );
+  if (!response.data.data?.course) {
+    throw new Error("Remove thumbnail response was empty");
   }
   return response.data.data.course;
 }

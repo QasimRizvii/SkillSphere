@@ -203,6 +203,26 @@ export class CourseController {
     });
   };
 
+  public getTeacherThumbnail = async (req: Request, res: Response): Promise<void> => {
+    const courseId = String(req.params.courseId ?? "").trim();
+    if (!courseId) throw new AppError("Course ID is required", 400, "VALIDATION_ERROR");
+    const result = await this.courseService.getTeacherCourseThumbnail(courseId, req.auth!.userId);
+    res.setHeader("Content-Type", result.mimeType);
+    res.setHeader("Cache-Control", "private, max-age=60");
+    res.status(200).send(result.buffer);
+  };
+
+  public removeTeacherThumbnail = async (req: Request, res: Response): Promise<void> => {
+    const courseId = String(req.params.courseId ?? "").trim();
+    if (!courseId) throw new AppError("Course ID is required", 400, "VALIDATION_ERROR");
+    const course = await this.courseService.removeTeacherThumbnail(courseId, req.auth!.userId);
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "Course thumbnail removed",
+      data: { course },
+    });
+  };
+
   public uploadTeacherLessonMedia = async (req: Request, res: Response): Promise<void> => {
     const courseId = String(req.params.courseId ?? "").trim();
     const lessonId = String(req.params.lessonId ?? "").trim();

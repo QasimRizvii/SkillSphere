@@ -201,8 +201,37 @@ describe("SkillSphere M2 Authentication & Protected Routes", () => {
     });
     // Without backend capabilities.teacher === true, selecting Teacher routes to Teacher Application, never Teacher Studio
     expect(
-      await screen.findByRole("heading", { name: /Teach on SkillSphere/i }),
+      await screen.findByRole("heading", { name: /Welcome, Amina Rahman/i }),
     ).toBeInTheDocument();
+  });
+
+  it("submits role='teacher' on direct teacher registration and routes straight to /teacher/dashboard", async () => {
+    const user = userEvent.setup();
+    const registerSpy = vi.spyOn(authService, "registerUser").mockResolvedValue({
+      accessToken: "teacher-register-token",
+      expiresInSeconds: 900,
+      user: {
+        ...DEMO_USER,
+        fullName: "Prof. Priya Nair",
+        email: "priya@skillsphere.test",
+        capabilities: { learner: true, teacher: true },
+        teacherStatus: "approved",
+      },
+    });
+
+    renderAt("/register?role=teacher");
+    await user.type(await screen.findByLabelText(/Full name/i), "Prof. Priya Nair");
+    await user.type(screen.getByLabelText(/Email address/i), "priya@skillsphere.test");
+    await user.type(screen.getByLabelText(/^Password/i), "StrongPassword1!");
+    await user.click(screen.getByRole("button", { name: /Create Account/i }));
+
+    expect(registerSpy).toHaveBeenCalledWith({
+      fullName: "Prof. Priya Nair",
+      email: "priya@skillsphere.test",
+      password: "StrongPassword1!",
+      role: "teacher",
+    });
+    expect(await screen.findByRole("link", { name: /Create New Course/i })).toBeInTheDocument();
   });
 
   it("saves regional/language preferences, displays parsed session devices, and confirms Sign Out Other Devices", async () => {

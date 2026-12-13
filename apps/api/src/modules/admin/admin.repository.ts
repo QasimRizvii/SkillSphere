@@ -281,12 +281,24 @@ export class AdminRepository {
     if (!this.isMongoReady()) {
       return normalizeSettingsDto(this.inMemorySettings);
     }
-    const doc = await PlatformSettingsModel.findOne({ key: "default" }).lean();
-    if (!doc) {
-      const created = await PlatformSettingsModel.create({ key: "default" });
-      return normalizeSettingsDto(created.toObject());
+    const existing = await PlatformSettingsModel.findOne({ key: "default" }).lean();
+    if (existing) {
+      return normalizeSettingsDto(existing);
     }
-    return normalizeSettingsDto(doc);
+    try {
+      const created = await PlatformSettingsModel.findOneAndUpdate(
+        { key: "default" },
+        { $setOnInsert: { key: "default" } },
+        { new: true, upsert: true },
+      ).lean();
+      return normalizeSettingsDto(created!);
+    } catch (error) {
+      if ((error as { code?: number })?.code === 11000) {
+        const retryDoc = await PlatformSettingsModel.findOne({ key: "default" }).lean();
+        if (retryDoc) return normalizeSettingsDto(retryDoc);
+      }
+      throw error;
+    }
   }
 
   public async updateSettings(input: UpdatePlatformSettingsInput): Promise<PlatformSettingsDto> {
@@ -316,7 +328,25 @@ export class AdminRepository {
       };
     }
     const existing = await PlatformContentModel.findOne({ key: "default" }).lean();
-    const doc = existing ?? (await PlatformContentModel.create({ key: "default" })).toObject();
+    let doc = existing;
+    if (!doc) {
+      try {
+        doc = await PlatformContentModel.findOneAndUpdate(
+          { key: "default" },
+          { $setOnInsert: { key: "default" } },
+          { new: true, upsert: true },
+        ).lean();
+      } catch (error) {
+        if ((error as { code?: number })?.code === 11000) {
+          doc = await PlatformContentModel.findOne({ key: "default" }).lean();
+        } else {
+          throw error;
+        }
+      }
+    }
+    if (!doc) {
+      throw new Error("Unable to initialize platform content state");
+    }
     return {
       draft: cloneCmsContent(doc.draft),
       published: cloneCmsContent(doc.published),

@@ -86,10 +86,10 @@ describe("SkillSphere Public Website & Navigation", () => {
       "href",
       "/ai-hub",
     );
-    expect(within(primaryNav).getByRole("link", { name: /^Become a Teacher$/i })).toHaveAttribute(
-      "href",
-      "/teach",
-    );
+    expect(within(primaryNav).queryByRole("link", { name: /^Teachers$/i })).not.toBeInTheDocument();
+    expect(
+      within(primaryNav).queryByRole("link", { name: /^Become a Teacher$/i }),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /^Log In$/i })).toHaveAttribute("href", "/login");
     expect(screen.getByRole("link", { name: /^Sign Up Free$/i })).toHaveAttribute(
       "href",

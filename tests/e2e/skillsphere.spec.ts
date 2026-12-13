@@ -218,8 +218,8 @@ test.describe("SkillSphere M9 End-to-End Critical User Journeys", () => {
     await page.getByLabel("Lesson Title").nth(1).fill("Final Quiz");
     await page.getByLabel("Type").nth(1).selectOption("quiz");
 
-    await page.getByRole("button", { name: /Save Curriculum/i }).click();
-    await expect(page.getByText(/Curriculum saved cleanly/i)).toBeVisible();
+    await page.getByRole("button", { name: /Save Draft & Curriculum/i }).click();
+    await expect(page.getByText(/Course draft and curriculum saved\./i)).toBeVisible();
 
     // Configure quiz deterministically inside Edit Quiz modal
     await page.getByRole("button", { name: /Edit Quiz/i }).click();
@@ -250,15 +250,15 @@ test.describe("SkillSphere M9 End-to-End Critical User Journeys", () => {
     await expect(page.getByText(/Course draft created/i)).toBeVisible();
 
     await page.getByRole("tab", { name: /2\. Pricing/i }).click();
-    await page.getByLabel(/Offer this course for Free/i).uncheck();
+    await page.getByRole("radio", { name: /Paid Course/i }).click();
     await page.getByLabel(/Course Price Amount/i).fill("499");
-    await page.getByRole("button", { name: /Save Pricing/i }).click();
-    await expect(page.getByText(/Course metadata & pricing saved/i)).toBeVisible();
+    await page.getByRole("button", { name: /^Save Draft$/i }).click();
+    await expect(page.getByText(/Course details & pricing saved\./i)).toBeVisible();
 
     await page.getByRole("tab", { name: /4\. Curriculum/i }).click();
     await page.getByLabel("Lesson Title").first().fill("Zero-Trust Checkout Architecture");
-    await page.getByRole("button", { name: /Save Curriculum/i }).click();
-    await expect(page.getByText(/Curriculum saved cleanly/i)).toBeVisible();
+    await page.getByRole("button", { name: /Save Draft & Curriculum/i }).click();
+    await expect(page.getByText(/Course draft and curriculum saved\./i)).toBeVisible();
     await page.getByRole("button", { name: /Submit Course for Review/i }).click();
     await expect(page.getByText(/submitted to administrators/i)).toBeVisible();
 

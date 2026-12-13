@@ -570,9 +570,29 @@ export class TeacherService {
 
   public async getTeacherProfile(userId: string): Promise<TeacherProfileDto> {
     const profile = await this.teacherRepo.findTeacherProfileByUserId(userId);
-    if (!profile || !profile.isVerifiedEducator) {
-      throw new AppError("Verified educator profile not found", 404, "TEACHER_PROFILE_NOT_FOUND");
+    if (profile && profile.isVerifiedEducator) {
+      return toTeacherProfileDto(profile);
     }
-    return toTeacherProfileDto(profile);
+
+    const user = await this.authRepo.findUserById(userId);
+    if (user && user.capabilities.teacher && user.teacherStatus === "approved") {
+      return {
+        id: user.id,
+        userId: user.id,
+        displayName: user.fullName,
+        headline: user.headline || "SkillSphere Educator",
+        bio: user.bio || "",
+        expertiseAreas: [],
+        languages: [user.preferredLanguage === "en" ? "English" : user.preferredLanguage],
+        qualificationsSummary: "",
+        isVerifiedEducator: true,
+        customCommissionPercent: null,
+        approvedAt: user.createdAt.toISOString(),
+        createdAt: user.createdAt.toISOString(),
+        updatedAt: user.updatedAt.toISOString(),
+      };
+    }
+
+    throw new AppError("Verified educator profile not found", 404, "TEACHER_PROFILE_NOT_FOUND");
   }
 }

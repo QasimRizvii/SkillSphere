@@ -506,4 +506,105 @@ describe("M4 Course Marketplace, Authoring Studio & Admin Moderation API", () =>
 
     expect(harness.courseRepository.auditLogs.length).toBeGreaterThanOrEqual(7);
   });
+
+  it("validates pricing inputs cleanly, creates courses without level/prerequisites, and supports draft thumbnail get/delete", async () => {
+    const harness = setupHarness();
+    const admin = await createAccount(harness, {
+      fullName: "Admin User",
+      email: "admin-pricing@skillsphere.ai",
+      isAdmin: true,
+    });
+    const teacher = await createAccount(harness, {
+      fullName: "Teacher Pricing",
+      email: "teacher-pricing@example.com",
+      isTeacher: true,
+    });
+    const otherUser = await createAccount(harness, {
+      fullName: "Other User",
+      email: "other-pricing@example.com",
+    });
+
+    const catRes = await request(harness.app)
+      .post("/api/v1/admin/categories")
+      .set("Authorization", `Bearer ${admin.token}`)
+      .send({
+        name: "Software Architecture",
+        description: "Distributed systems and maintainable engineering patterns.",
+      });
+    expect(catRes.status).toBe(201);
+    const catId = catRes.body.data.category.id as string;
+
+    // Empty string amount, negative amount, 0 paid amount, and 3-decimal amount must fail cleanly
+    for (const invalidPricing of [
+      { isFree: false, amount: "", currency: "INR" },
+      { isFree: false, amount: -50, currency: "INR" },
+      { isFree: false, amount: 0, currency: "INR" },
+      { isFree: false, amount: 49.999, currency: "USD" },
+    ]) {
+      const badRes = await request(harness.app)
+        .post("/api/v1/teacher/courses")
+        .set("Authorization", `Bearer ${teacher.token}`)
+        .send({
+          title: "Invalid Pricing Test",
+          subtitle: "Ensure backend validation rejects broken numeric payloads.",
+          description:
+            "Detailed description that meets minimum length so only pricing validation triggers.",
+          categoryId: catId,
+          language: "English",
+          pricing: invalidPricing,
+        });
+      expect(badRes.status).toBe(400);
+    }
+
+    // Create course omitting level & prerequisites, with decimal paid pricing + discount
+    const createRes = await request(harness.app)
+      .post("/api/v1/teacher/courses")
+      .set("Authorization", `Bearer ${teacher.token}`)
+      .send({
+        title: "Practical Microservices in TypeScript",
+        subtitle: "Design resilient event-driven APIs and deploy cleanly.",
+        description:
+          "Build production microservices without prerequisites or boilerplate complexity.",
+        categoryId: catId,
+        language: "English",
+        pricing: { isFree: false, amount: 1499.5, discountPercent: 10, currency: "INR" },
+      });
+
+    expect(createRes.status).toBe(201);
+    const created = createRes.body.data.course;
+    expect(created.level).toBe("beginner");
+    expect(created.prerequisites).toEqual([]);
+    expect(created.pricing.amount).toBe(1499.5);
+    expect(created.pricing.discountPercent).toBe(10);
+    expect(created.pricing.effectiveAmount).toBe(1349.55);
+
+    // Upload draft thumbnail -> owning teacher can read via authenticated endpoint; other user is forbidden
+    const upThumb = await request(harness.app)
+      .post(`/api/v1/teacher/courses/${created.id}/thumbnail`)
+      .set("Authorization", `Bearer ${teacher.token}`)
+      .attach("file", VALID_PNG_BUFFER, {
+        filename: "draft-cover.png",
+        contentType: "image/png",
+      });
+    expect(upThumb.status).toBe(200);
+    expect(upThumb.body.data.course.thumbnailUrl).toBeTruthy();
+
+    const ownerRead = await request(harness.app)
+      .get(`/api/v1/teacher/courses/${created.id}/thumbnail`)
+      .set("Authorization", `Bearer ${teacher.token}`);
+    expect(ownerRead.status).toBe(200);
+    expect(ownerRead.headers["content-type"]).toContain("image/png");
+
+    const strangerRead = await request(harness.app)
+      .get(`/api/v1/teacher/courses/${created.id}/thumbnail`)
+      .set("Authorization", `Bearer ${otherUser.token}`);
+    expect(strangerRead.status).toBe(403);
+
+    // Owning teacher can delete thumbnail cleanly
+    const delThumb = await request(harness.app)
+      .delete(`/api/v1/teacher/courses/${created.id}/thumbnail`)
+      .set("Authorization", `Bearer ${teacher.token}`);
+    expect(delThumb.status).toBe(200);
+    expect(delThumb.body.data.course.thumbnailUrl).toBeNull();
+  });
 });

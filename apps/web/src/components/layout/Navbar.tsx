@@ -92,8 +92,17 @@ function resolveRoleNav(
     const isLegacyCmsNav =
       cmsLinks &&
       cmsLinks.some((item) => item.label === "Teach on SkillSphere" || item.to === "/how-it-works");
+    const sanitizedCmsLinks = cmsLinks?.filter(
+      (item) =>
+        item.to !== "/teach" &&
+        item.to !== "/#instructors" &&
+        item.label !== "Become a Teacher" &&
+        item.label !== "Teachers",
+    );
     const guestLinks =
-      cmsLinks && cmsLinks.length > 0 && !isLegacyCmsNav ? cmsLinks : PRIMARY_NAV_ITEMS;
+      sanitizedCmsLinks && sanitizedCmsLinks.length > 0 && !isLegacyCmsNav
+        ? sanitizedCmsLinks
+        : PRIMARY_NAV_ITEMS;
     return {
       roleLabel: "Guest",
       primary: guestLinks,
@@ -177,7 +186,6 @@ function resolveRoleNav(
     { label: "Achievements", to: "/my-learning?tab=completed" },
     { label: "Profile & Settings", to: "/profile" },
     { label: t("nav.billing", "Billing"), to: "/billing" },
-    { label: "Teach on SkillSphere", to: "/teach/apply" },
   ];
   return {
     roleLabel: "Student",

@@ -104,12 +104,24 @@ export function createTeacherCoursesRouter(options: {
     validateRequest({ body: updateCourseCurriculumSchema }),
     options.controller.updateTeacherCurriculum,
   );
+  router.get(
+    "/:courseId/thumbnail",
+    options.requireAuth,
+    guardTeacher,
+    options.controller.getTeacherThumbnail,
+  );
   router.post(
     "/:courseId/thumbnail",
     options.requireAuth,
     guardTeacher,
     thumbnailUpload.single("file"),
     options.controller.uploadTeacherThumbnail,
+  );
+  router.delete(
+    "/:courseId/thumbnail",
+    options.requireAuth,
+    guardTeacher,
+    options.controller.removeTeacherThumbnail,
   );
   router.post(
     "/:courseId/lessons/:lessonId/media",

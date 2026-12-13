@@ -140,6 +140,8 @@ export interface IAuthRepository {
     fullName: string;
     email: string;
     passwordHash: string;
+    capabilities?: { learner: boolean; teacher: boolean };
+    teacherStatus?: "none" | "pending" | "approved" | "rejected";
   }): Promise<StoredUserRecord>;
   findUserByEmail(email: string): Promise<StoredUserRecord | null>;
   findUserById(userId: string): Promise<StoredUserRecord | null>;
@@ -329,13 +331,15 @@ export class MongoAuthRepository implements IAuthRepository {
     fullName: string;
     email: string;
     passwordHash: string;
+    capabilities?: { learner: boolean; teacher: boolean };
+    teacherStatus?: "none" | "pending" | "approved" | "rejected";
   }): Promise<StoredUserRecord> {
     const created = await UserModel.create({
       fullName: input.fullName,
       email: input.email.toLowerCase(),
       passwordHash: input.passwordHash,
-      capabilities: { learner: true, teacher: false },
-      teacherStatus: "none",
+      capabilities: input.capabilities ?? { learner: true, teacher: false },
+      teacherStatus: input.teacherStatus ?? "none",
       adminRole: "none",
       adminPermissions: [],
       subscriptionTier: "free",
@@ -717,6 +721,8 @@ export class InMemoryAuthRepository implements IAuthRepository {
     fullName: string;
     email: string;
     passwordHash: string;
+    capabilities?: { learner: boolean; teacher: boolean };
+    teacherStatus?: "none" | "pending" | "approved" | "rejected";
   }): Promise<StoredUserRecord> {
     const normalizedEmail = input.email.toLowerCase();
     for (const existing of this.users.values()) {
@@ -733,8 +739,8 @@ export class InMemoryAuthRepository implements IAuthRepository {
       fullName: input.fullName,
       email: normalizedEmail,
       passwordHash: input.passwordHash,
-      capabilities: { learner: true, teacher: false },
-      teacherStatus: "none",
+      capabilities: input.capabilities ?? { learner: true, teacher: false },
+      teacherStatus: input.teacherStatus ?? "none",
       adminRole: "none",
       adminPermissions: [],
       subscriptionTier: "free",

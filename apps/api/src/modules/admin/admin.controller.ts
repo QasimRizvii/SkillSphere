@@ -156,6 +156,24 @@ export class AdminController {
     });
   };
 
+  public getThumbnail = async (req: Request, res: Response): Promise<void> => {
+    const courseId = String(req.params.courseId ?? "").trim();
+    const result = await this.adminService.getThumbnailDirect(courseId);
+    res.setHeader("Content-Type", result.mimeType);
+    res.setHeader("Cache-Control", "private, max-age=60");
+    res.status(200).send(result.buffer);
+  };
+
+  public removeThumbnail = async (req: Request, res: Response): Promise<void> => {
+    const courseId = String(req.params.courseId ?? "").trim();
+    const course = await this.adminService.removeThumbnailDirect(req.auth!.userId, courseId);
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "Course thumbnail removed",
+      data: { course },
+    });
+  };
+
   public uploadLessonMedia = async (req: Request, res: Response): Promise<void> => {
     if (!req.file) throw new AppError("Lesson media file is required", 400, "FILE_REQUIRED");
     const courseId = String(req.params.courseId ?? "").trim();

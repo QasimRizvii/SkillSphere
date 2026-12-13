@@ -42,8 +42,7 @@ export function AuthRoleSelector({ value, onChange, mode }: AuthRoleSelectorProp
             ) : null}
           </div>
           <p className="mt-1 text-xs leading-relaxed text-text-secondary">
-            For learners who want to enroll in courses, track progress, use AI study tools, and earn
-            verified certificates.
+            Enroll in courses, track progress, use AI study tools, and earn certificates.
           </p>
         </div>
       </button>
@@ -78,8 +77,7 @@ export function AuthRoleSelector({ value, onChange, mode }: AuthRoleSelectorProp
             ) : null}
           </div>
           <p className="mt-1 text-xs leading-relaxed text-text-secondary">
-            For educators who want to teach, build structured courses, upload video/PDF materials,
-            and manage students.
+            Access your Teacher Dashboard to create courses, lessons, quizzes, and live classes.
           </p>
         </div>
       </button>
@@ -89,9 +87,9 @@ export function AuthRoleSelector({ value, onChange, mode }: AuthRoleSelectorProp
         <span>
           {value === "teacher"
             ? mode === "register"
-              ? "Teacher onboarding begins with a verified learner account. After signup, complete the Teacher Application for Owner/Admin credential approval."
-              : "Approved teachers go straight to Teacher Studio. Accounts without teacher approval are directed to the Teacher Application portal."
-            : "Role privileges are verified strictly on the server. Approved teachers and administrators retain full role access regardless of selection."}
+              ? "Signing up as a teacher opens your Teacher Dashboard immediately."
+              : "Signing in as a teacher opens your Teacher Dashboard directly."
+            : "Account access is verified securely on the server."}
         </span>
       </div>
     </div>
