@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   ALL_ADMIN_PERMISSIONS,
+  isPaymentSettledStatus,
   normalizeAdminRole,
   resolveAdminPermissions,
   type AdminAiOverviewDto,
@@ -1461,7 +1462,9 @@ export class AdminRepository {
           const user = await this.authRepo.findUserById(profile.userId);
           const tCourses = courses.filter((c) => c.teacherId === profile.userId);
           const tPayments = payments.filter(
-            (p) => p.teacherId === profile.userId && p.status === "paid",
+            (p) =>
+              p.teacherId === profile.userId &&
+              (isPaymentSettledStatus(p.status) || p.status === "partially_refunded"),
           );
           const tPayouts = payouts.filter(
             (po) => po.teacherId === profile.userId && po.status === "paid",
@@ -1499,7 +1502,10 @@ export class AdminRepository {
     const [profileDocs, courses, paidPayments, paidPayouts] = await Promise.all([
       TeacherProfileModel.find({}).sort({ approvedAt: -1 }).limit(200).lean(),
       CourseModel.find({}).select("teacherId status enrollmentCount").lean(),
-      PaymentModel.find({ status: "paid", teacherId: { $ne: null } })
+      PaymentModel.find({
+        status: { $in: ["captured", "paid", "partially_refunded"] },
+        teacherId: { $ne: null },
+      })
         .select("teacherId currency grossAmount")
         .lean(),
       PayoutModel.find({ status: "paid" }).select("teacherId currency amount").lean(),
@@ -1939,7 +1945,7 @@ export class AdminRepository {
 
       for (const p of payments) {
         if (p.provider === "sandbox") sandboxPaymentsCount += 1;
-        if (p.status === "paid") {
+        if (isPaymentSettledStatus(p.status)) {
           succeededRevenueByCurrency[p.currency] =
             (succeededRevenueByCurrency[p.currency] ?? 0) + p.grossAmount;
           if (p.createdAt >= thirtyDaysAgo) {
@@ -1955,7 +1961,13 @@ export class AdminRepository {
             if (p.currency === "USD") charts.revenueByDay[rIdx]!.amountUsd += p.grossAmount;
             else charts.revenueByDay[rIdx]!.amountInr += p.grossAmount;
           }
-        } else if (p.status === "pending") {
+        } else if (p.status === "partially_refunded") {
+          const remaining = Math.max(0, p.grossAmount - (p.refundedAmount ?? 0));
+          succeededRevenueByCurrency[p.currency] =
+            (succeededRevenueByCurrency[p.currency] ?? 0) + remaining;
+          refundedRevenueByCurrency[p.currency] =
+            (refundedRevenueByCurrency[p.currency] ?? 0) + (p.refundedAmount ?? 0);
+        } else if (p.status === "pending" || p.status === "authorized") {
           pendingRevenueByCurrency[p.currency] =
             (pendingRevenueByCurrency[p.currency] ?? 0) + p.grossAmount;
         } else if (p.status === "refunded") {
@@ -2209,7 +2221,12 @@ export class AdminRepository {
         _id: { currency: string };
         totalAmount: number;
       }>([
-        { $match: { status: "paid", createdAt: { $gte: thirtyDaysAgo } } },
+        {
+          $match: {
+            status: { $in: ["captured", "paid", "partially_refunded"] },
+            createdAt: { $gte: thirtyDaysAgo },
+          },
+        },
         { $group: { _id: { currency: "$currency" }, totalAmount: { $sum: "$grossAmount" } } },
       ]),
       AiInteractionModel.countDocuments({}),
@@ -2239,7 +2256,10 @@ export class AdminRepository {
       EnrollmentModel.find({ enrolledAt: { $gte: rangeStart } })
         .select("enrolledAt")
         .lean(),
-      PaymentModel.find({ status: "paid", createdAt: { $gte: rangeStart } })
+      PaymentModel.find({
+        status: { $in: ["captured", "paid", "partially_refunded"] },
+        createdAt: { $gte: rangeStart },
+      })
         .select("grossAmount currency createdAt")
         .lean(),
       AiInteractionModel.find({ createdAt: { $gte: rangeStart } })
@@ -2257,14 +2277,14 @@ export class AdminRepository {
     for (const row of paymentAgg) {
       const { currency, status, isSandbox } = row._id;
       if (isSandbox) sandboxPaymentsCount += row.count;
-      if (status === "paid") {
+      if (status === "captured" || status === "paid" || status === "partially_refunded") {
         succeededRevenueByCurrency[currency] =
           (succeededRevenueByCurrency[currency] ?? 0) + row.totalAmount;
         if (!isSandbox) {
           liveSucceededRevenueByCurrency[currency] =
             (liveSucceededRevenueByCurrency[currency] ?? 0) + row.totalAmount;
         }
-      } else if (status === "pending") {
+      } else if (status === "pending" || status === "authorized") {
         pendingRevenueByCurrency[currency] =
           (pendingRevenueByCurrency[currency] ?? 0) + row.totalAmount;
       } else if (status === "refunded") {

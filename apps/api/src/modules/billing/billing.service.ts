@@ -1,21 +1,26 @@
 import crypto from "node:crypto";
-import type {
-  BillingPlanConfigDto,
-  CheckoutOrderPayloadDto,
-  CouponDto,
-  CourseCurrency,
-  InstitutionalInquiryDto,
-  InvoiceDto,
-  PaymentRecordDto,
-  SubscriptionDto,
-  TeacherEarningEntryDto,
-  TeacherEarningsSummaryDto,
-  TeacherPayoutDto,
+import {
+  isPaymentRefundableStatus,
+  isPaymentSettledStatus,
+  type BillingPlanConfigDto,
+  type CheckoutOrderPayloadDto,
+  type CouponDto,
+  type CourseCurrency,
+  type InstitutionalInquiryDto,
+  type InvoiceDto,
+  type PaymentRecordDto,
+  type PublicBillingGatewayConfigDto,
+  type RazorpayCheckoutSessionDto,
+  type SubscriptionDto,
+  type TeacherEarningEntryDto,
+  type TeacherEarningsSummaryDto,
+  type TeacherPayoutDto,
 } from "@skillsphere/shared-types";
 import type {
   CreateCheckoutOrderInput,
   CreateTeacherPayoutInput,
   InstitutionalInquiryInput,
+  RefundPaymentInput,
   UpdateBillingSettingsInput,
   VerifyPaymentCallbackInput,
 } from "@skillsphere/validation";
@@ -144,6 +149,10 @@ export class BillingService {
     };
   }
 
+  public getGatewayConfig(): PublicBillingGatewayConfigDto {
+    return this.paymentGateway.getPublicCheckoutConfig();
+  }
+
   public async getBillingPlans(): Promise<BillingPlanConfigDto> {
     const settings = await this.billingRepository.getBillingSettings();
     return this.buildPlansDto(settings);
@@ -180,6 +189,7 @@ export class BillingService {
     let courseId: string | null = null;
     let planCode: "pro_monthly" | "pro_annual" | null = null;
     let teacherId: string | null = null;
+    let originalAmount = 0;
     let baseAmount = 0;
     let discountAmount = 0;
     let appliedCouponCode: string | null = null;
@@ -188,6 +198,12 @@ export class BillingService {
     let teacherNetAmount = 0;
     let currency: CourseCurrency = input.currency;
     let commissionPercent = settings.platformCommissionPercent;
+    let itemTitle = "SkillSphere Pro Subscription";
+
+    const buyer = await this.authRepository.findUserById(userId);
+    if (!buyer || buyer.status !== "active") {
+      throw new AppError("Authenticated buyer account is required", 403, "ACCOUNT_INACTIVE");
+    }
 
     if (input.itemType === "course") {
       const course = await this.courseRepository.findCourseBySlugOrId(input.courseId!);
@@ -211,6 +227,8 @@ export class BillingService {
       courseId = course.id;
       teacherId = course.teacherId;
       currency = course.pricing.currency;
+      originalAmount = roundCurrency(course.pricing.amount);
+      itemTitle = course.title;
       const discountPercent = course.pricing.discountPercent ?? 0;
       baseAmount = roundCurrency(course.pricing.amount * (1 - discountPercent / 100));
       if (this.teacherCommissionProvider) {
@@ -222,11 +240,16 @@ export class BillingService {
     } else {
       itemType = "subscription";
       planCode = input.planCode!;
+      itemTitle =
+        planCode === "pro_annual"
+          ? "SkillSphere Learner Pro Annual"
+          : "SkillSphere Learner Pro Monthly";
       if (currency === "INR") {
         baseAmount = planCode === "pro_annual" ? settings.proAnnualInr : settings.proMonthlyInr;
       } else {
         baseAmount = planCode === "pro_annual" ? settings.proAnnualUsd : settings.proMonthlyUsd;
       }
+      originalAmount = roundCurrency(baseAmount);
     }
 
     if (input.couponCode && this.couponProvider) {
@@ -262,11 +285,15 @@ export class BillingService {
         coupon.discountType === "percent"
           ? roundCurrency((baseAmount * coupon.discountValue) / 100)
           : roundCurrency(coupon.discountValue);
-      discountAmount = Math.min(roundCurrency(Math.max(0, baseAmount - 1)), computedDiscount);
+      const couponDiscount = Math.min(roundCurrency(Math.max(0, baseAmount - 1)), computedDiscount);
+      discountAmount = couponDiscount;
       appliedCouponCode = coupon.code;
     }
 
+    originalAmount = roundCurrency(baseAmount);
     grossAmount = Math.max(1, roundCurrency(baseAmount - discountAmount));
+    const amountSubunits = Math.round(grossAmount * 100);
+
     if (itemType === "course_purchase") {
       platformFeeAmount = roundCurrency((grossAmount * commissionPercent) / 100);
       teacherNetAmount = roundCurrency(grossAmount - platformFeeAmount);
@@ -275,11 +302,59 @@ export class BillingService {
       teacherNetAmount = 0;
     }
 
+    const gatewayConfig = this.paymentGateway.getPublicCheckoutConfig();
+    const reusable = await this.billingRepository.findReusableOpenOrder({
+      userId,
+      itemType,
+      courseId,
+      planCode,
+      currency,
+      couponCode: appliedCouponCode,
+      grossAmount,
+      provider: gatewayConfig.provider,
+      mode: gatewayConfig.mode,
+    });
+
+    if (reusable) {
+      const enriched = await this.billingRepository.enrichPayment(reusable);
+      const razorpaySession = this.buildRazorpayCheckoutSession(
+        reusable,
+        itemTitle,
+        buyer.fullName,
+        buyer.email,
+        gatewayConfig.keyId,
+      );
+      const sandboxFields =
+        gatewayConfig.provider === "sandbox"
+          ? await this.buildSandboxFallback(reusable.providerOrderId)
+          : {};
+      return {
+        payment: enriched,
+        provider: reusable.provider,
+        mode: reusable.mode,
+        ...(razorpaySession ? { razorpay: razorpaySession } : {}),
+        ...sandboxFields,
+      };
+    }
+
+    await this.billingRepository.cancelStaleOpenOrders({
+      userId,
+      itemType,
+      courseId,
+      planCode,
+    });
+
     const gatewayOrder = await this.paymentGateway.createOrder({
       orderId: paymentId,
       amount: grossAmount,
       currency,
       receipt: invoiceNumber,
+      notes: {
+        userId,
+        itemType,
+        ...(courseId ? { courseId } : {}),
+        ...(planCode ? { planCode } : {}),
+      },
     });
 
     const created = await this.billingRepository.createPayment({
@@ -290,48 +365,105 @@ export class BillingService {
       courseId,
       planCode,
       teacherId,
+      originalAmount,
       grossAmount,
+      amountSubunits: gatewayOrder.amountSubunits ?? amountSubunits,
       discountAmount,
       couponCode: appliedCouponCode,
       platformFeeAmount,
       teacherNetAmount,
       currency,
       provider: gatewayOrder.providerName,
+      mode: gatewayOrder.mode,
       providerOrderId: gatewayOrder.providerOrderId,
     });
 
+    const enrichedCreated = await this.billingRepository.enrichPayment(created);
+    const razorpaySession = this.buildRazorpayCheckoutSession(
+      created,
+      itemTitle,
+      buyer.fullName,
+      buyer.email,
+      gatewayOrder.keyId ?? gatewayConfig.keyId,
+    );
+
     return {
-      payment: await this.billingRepository.enrichPayment(created),
+      payment: enrichedCreated,
       provider: gatewayOrder.providerName,
+      mode: gatewayOrder.mode,
+      ...(razorpaySession ? { razorpay: razorpaySession } : {}),
       ...(gatewayOrder.sandboxPaymentId ? { sandboxPaymentId: gatewayOrder.sandboxPaymentId } : {}),
       ...(gatewayOrder.sandboxSignature ? { sandboxSignature: gatewayOrder.sandboxSignature } : {}),
     };
   }
 
+  private buildRazorpayCheckoutSession(
+    payment: StoredPaymentRecord,
+    description: string,
+    buyerName: string,
+    buyerEmail: string,
+    keyId: string | null,
+  ): RazorpayCheckoutSessionDto | undefined {
+    if (payment.provider !== "razorpay" || !keyId) return undefined;
+    return {
+      keyId,
+      orderId: payment.providerOrderId,
+      amountSubunits: payment.amountSubunits || Math.round(payment.grossAmount * 100),
+      currency: payment.currency,
+      name: "SkillSphere AI",
+      description,
+      prefill: {
+        name: buyerName,
+        email: buyerEmail,
+      },
+      notes: {
+        internalPaymentId: payment.id,
+        invoiceNumber: payment.invoiceNumber,
+        itemType: payment.itemType,
+      },
+      mode: payment.mode === "live" ? "live" : "test",
+    };
+  }
+
+  private async buildSandboxFallback(_providerOrderId: string): Promise<{
+    sandboxPaymentId?: string;
+    sandboxSignature?: string;
+  }> {
+    // Reusing an open sandbox order creates a fresh gateway order on retry when needed;
+    // keep return type symmetrical with CheckoutOrderPayloadDto.
+    return {};
+  }
+
   private async finalizeCapturedPayment(
     payment: StoredPaymentRecord,
     providerPaymentId: string,
-    eventId?: string,
+    options?: {
+      eventId?: string;
+      paymentMethod?: string | null;
+    },
   ): Promise<{
     payment: PaymentRecordDto;
     subscription: SubscriptionDto | null;
     enrolledCourseSlug: string | null;
   }> {
-    const wasAlreadyPaid = payment.status === "paid";
+    const wasAlreadyPaid = isPaymentSettledStatus(payment.status);
     const updated =
-      (await this.billingRepository.markPaymentPaid({
+      (await this.billingRepository.markPaymentCaptured({
         paymentId: payment.id,
         providerPaymentId,
-        eventId,
+        paymentMethod: options?.paymentMethod ?? null,
+        eventId: options?.eventId,
       })) ?? payment;
 
     let subscription: SubscriptionDto | null = null;
     let enrolledCourseSlug: string | null = null;
+    let enrolledCourseTitle: string | null = null;
 
     if (updated.itemType === "course_purchase" && updated.courseId) {
       const course = await this.courseRepository.findCourseById(updated.courseId);
       if (course) {
         enrolledCourseSlug = course.slug;
+        enrolledCourseTitle = course.title;
         const existingEnrollment = await this.learningRepository.findEnrollment(
           updated.userId,
           course.id,
@@ -376,8 +508,45 @@ export class BillingService {
           grossAmount: updated.grossAmount,
           currency: updated.currency,
           provider: updated.provider,
+          mode: updated.mode,
+          providerOrderId: updated.providerOrderId,
+          providerPaymentId,
         },
       });
+
+      const notificationItems: Array<{
+        userId: string;
+        type: "billing";
+        title: string;
+        body: string;
+        link: string;
+      }> = [
+        {
+          userId: updated.userId,
+          type: "billing",
+          title:
+            updated.itemType === "course_purchase"
+              ? `Payment confirmed · ${enrolledCourseTitle ?? "Course unlocked"}`
+              : "SkillSphere Pro activated",
+          body: `Receipt ${updated.invoiceNumber} (${updated.currency} ${updated.grossAmount}) captured via ${updated.provider}.`,
+          link:
+            updated.itemType === "course_purchase" && enrolledCourseSlug
+              ? `/learn/${enrolledCourseSlug}`
+              : "/billing",
+        },
+      ];
+
+      if (updated.itemType === "course_purchase" && updated.teacherId) {
+        notificationItems.push({
+          userId: updated.teacherId,
+          type: "billing",
+          title: `New course enrollment · ${enrolledCourseTitle ?? "Course"}`,
+          body: `Net earnings ${updated.currency} ${updated.teacherNetAmount} credited (${updated.invoiceNumber}).`,
+          link: "/teacher/dashboard",
+        });
+      }
+
+      await this.notifications?.notifyUsers(notificationItems);
     }
 
     return {
@@ -406,7 +575,7 @@ export class BillingService {
       throw new AppError("Provider order mismatch", 400, "INVALID_PAYMENT_ORDER");
     }
 
-    if (payment.status === "paid") {
+    if (isPaymentSettledStatus(payment.status)) {
       const sub =
         payment.itemType === "subscription"
           ? await this.billingRepository.findSubscriptionByUserId(userId)
@@ -439,6 +608,16 @@ export class BillingService {
       providerSignature: input.providerSignature,
     });
     if (!signatureValid) {
+      await this.courseRepository.createAuditLog({
+        actorId: userId,
+        action: "security.payment_signature_invalid",
+        targetType: "payment",
+        targetId: payment.id,
+        metadata: {
+          provider: payment.provider,
+          providerOrderId: payment.providerOrderId,
+        },
+      });
       throw new AppError(
         "Invalid payment verification signature",
         400,
@@ -446,7 +625,137 @@ export class BillingService {
       );
     }
 
-    return this.finalizeCapturedPayment(payment, input.providerPaymentId);
+    let paymentMethod: string | null = null;
+    if (this.paymentGateway.providerName === "razorpay" && this.paymentGateway.fetchPaymentStatus) {
+      const remote = await this.paymentGateway.fetchPaymentStatus(input.providerPaymentId);
+      if (remote.providerOrderId && remote.providerOrderId !== payment.providerOrderId) {
+        throw new AppError(
+          "Payment does not belong to the expected Razorpay order",
+          400,
+          "INVALID_PAYMENT_ORDER",
+        );
+      }
+      if (remote.currency.toUpperCase() !== payment.currency.toUpperCase()) {
+        throw new AppError("Payment currency mismatch", 400, "PAYMENT_CURRENCY_MISMATCH");
+      }
+      const expectedSubunits = payment.amountSubunits || Math.round(payment.grossAmount * 100);
+      if (remote.amountSubunits !== expectedSubunits) {
+        throw new AppError("Payment amount mismatch", 400, "PAYMENT_AMOUNT_MISMATCH");
+      }
+      paymentMethod = remote.method;
+
+      if (remote.status === "failed") {
+        const failed = await this.billingRepository.markPaymentFailed({
+          paymentId: payment.id,
+          providerPaymentId: remote.providerPaymentId,
+          failureReason: remote.errorDescription ?? "Payment declined by Razorpay",
+        });
+        return {
+          payment: await this.billingRepository.enrichPayment(failed!),
+          subscription: null,
+          enrolledCourseSlug: null,
+        };
+      }
+
+      if (remote.status === "authorized") {
+        const authorized = await this.billingRepository.markPaymentState({
+          paymentId: payment.id,
+          status: "authorized",
+          providerPaymentId: remote.providerPaymentId,
+          paymentMethod,
+        });
+        return {
+          payment: await this.billingRepository.enrichPayment(authorized!),
+          subscription: null,
+          enrolledCourseSlug: null,
+        };
+      }
+
+      if (remote.status === "pending" || remote.status === "created") {
+        const pending = await this.billingRepository.markPaymentState({
+          paymentId: payment.id,
+          status: "pending",
+          providerPaymentId: remote.providerPaymentId,
+          paymentMethod,
+        });
+        return {
+          payment: await this.billingRepository.enrichPayment(pending!),
+          subscription: null,
+          enrolledCourseSlug: null,
+        };
+      }
+
+      if (remote.status !== "captured") {
+        throw new AppError(
+          `Payment is in state '${remote.status}' and has not been captured`,
+          400,
+          "PAYMENT_NOT_CAPTURED",
+        );
+      }
+    }
+
+    return this.finalizeCapturedPayment(payment, input.providerPaymentId, { paymentMethod });
+  }
+
+  public async cancelPayment(
+    userId: string,
+    paymentId: string,
+    reason: string,
+  ): Promise<PaymentRecordDto> {
+    const payment = await this.billingRepository.findPaymentById(paymentId);
+    if (!payment) {
+      throw new AppError("Payment order not found", 404, "PAYMENT_NOT_FOUND");
+    }
+    if (payment.userId !== userId) {
+      throw new AppError("You are not authorized to cancel this payment", 403, "FORBIDDEN");
+    }
+    if (
+      isPaymentSettledStatus(payment.status) ||
+      payment.status === "refunded" ||
+      payment.status === "partially_refunded"
+    ) {
+      throw new AppError(
+        "Completed payments cannot be cancelled; request a refund instead",
+        400,
+        "CANNOT_CANCEL_SETTLED_PAYMENT",
+      );
+    }
+    const updated =
+      (await this.billingRepository.markPaymentState({
+        paymentId: payment.id,
+        status: "cancelled",
+        failureReason: reason || "Checkout cancelled by student",
+      })) ?? payment;
+    return this.billingRepository.enrichPayment(updated);
+  }
+
+  public async retryPayment(userId: string, paymentId: string): Promise<CheckoutOrderPayloadDto> {
+    const previous = await this.billingRepository.findPaymentById(paymentId);
+    if (!previous) {
+      throw new AppError("Original payment order not found", 404, "PAYMENT_NOT_FOUND");
+    }
+    if (previous.userId !== userId) {
+      throw new AppError("You are not authorized to retry this payment", 403, "FORBIDDEN");
+    }
+    if (isPaymentSettledStatus(previous.status)) {
+      throw new AppError("This order has already been paid", 409, "PAYMENT_ALREADY_COMPLETED");
+    }
+
+    let couponCode: string | undefined = previous.couponCode ?? undefined;
+    if (couponCode && this.couponProvider) {
+      const coupon = await this.couponProvider.findActiveCouponByCode(couponCode);
+      if (!coupon) {
+        couponCode = undefined;
+      }
+    }
+
+    return this.createCheckoutOrder(userId, {
+      itemType: previous.itemType === "course_purchase" ? "course" : "subscription",
+      ...(previous.courseId ? { courseId: previous.courseId } : {}),
+      ...(previous.planCode ? { planCode: previous.planCode } : {}),
+      currency: previous.currency,
+      ...(couponCode ? { couponCode } : {}),
+    });
   }
 
   public async handlePaymentWebhook(
@@ -458,53 +767,141 @@ export class BillingService {
       providerOrderId?: string;
       providerPaymentId?: string;
       reason?: string;
+      event?: string;
+      payload?: {
+        payment?: {
+          entity?: {
+            id?: string;
+            order_id?: string | null;
+            amount?: number;
+            currency?: string;
+            method?: string | null;
+            status?: string;
+            error_description?: string | null;
+          };
+        };
+        order?: {
+          entity?: {
+            id?: string;
+            amount?: number;
+            amount_paid?: number;
+            currency?: string;
+          };
+        };
+        refund?: {
+          entity?: {
+            id?: string;
+            payment_id?: string;
+            amount?: number;
+            status?: string;
+            notes?: { reason?: string };
+          };
+        };
+      };
     },
+    eventIdHeader?: string,
   ): Promise<{ received: true; deduplicated: boolean }> {
     const valid = this.paymentGateway.verifyWebhookSignature(rawBody, signatureHeader);
     if (!valid) {
       throw new AppError("Invalid webhook signature", 401, "INVALID_WEBHOOK_SIGNATURE");
     }
 
-    const eventId = String(payload.eventId ?? "").trim();
-    const eventType = String(payload.eventType ?? "").trim();
-    if (!eventId || !eventType) {
+    const rzpPayment = payload.payload?.payment?.entity;
+    const rzpOrder = payload.payload?.order?.entity;
+    const rzpRefund = payload.payload?.refund?.entity;
+
+    const eventType = String(payload.eventType ?? payload.event ?? "").trim();
+    const rawEventId =
+      String(payload.eventId ?? eventIdHeader ?? "").trim() ||
+      (eventType
+        ? `wh_${crypto
+            .createHash("sha256")
+            .update(`${eventType}:${rawBody}`)
+            .digest("hex")
+            .slice(0, 24)}`
+        : "");
+
+    if (!rawEventId || !eventType) {
       throw new AppError("Webhook eventId and eventType are required", 400, "VALIDATION_ERROR");
     }
 
-    if (await this.billingRepository.hasProcessedEventId(eventId)) {
+    if (await this.billingRepository.hasProcessedEventId(rawEventId)) {
       return { received: true, deduplicated: true };
     }
 
+    const providerOrderId = String(
+      payload.providerOrderId ?? rzpPayment?.order_id ?? rzpOrder?.id ?? "",
+    ).trim();
+    const providerPaymentId = String(
+      payload.providerPaymentId ?? rzpPayment?.id ?? rzpRefund?.payment_id ?? "",
+    ).trim();
+    const reason = String(
+      payload.reason ?? rzpPayment?.error_description ?? rzpRefund?.notes?.reason ?? "",
+    ).trim();
+
     const payment =
-      (payload.providerOrderId
-        ? await this.billingRepository.findPaymentByProviderOrderId(payload.providerOrderId)
+      (providerOrderId
+        ? await this.billingRepository.findPaymentByProviderOrderId(providerOrderId)
         : null) ??
-      (payload.providerPaymentId
-        ? await this.billingRepository.findPaymentByProviderPaymentId(payload.providerPaymentId)
+      (providerPaymentId
+        ? await this.billingRepository.findPaymentByProviderPaymentId(providerPaymentId)
         : null);
 
     if (!payment) {
       return { received: true, deduplicated: false };
     }
 
-    if (eventType === "payment.captured" || eventType === "subscription.renewed") {
+    if (
+      eventType === "payment.captured" ||
+      eventType === "order.paid" ||
+      eventType === "subscription.renewed"
+    ) {
+      const entityAmount = rzpPayment?.amount ?? rzpOrder?.amount;
+      const entityCurrency = rzpPayment?.currency ?? rzpOrder?.currency;
+      const expectedSubunits = payment.amountSubunits || Math.round(payment.grossAmount * 100);
+      if (typeof entityAmount === "number" && entityAmount !== expectedSubunits) {
+        throw new AppError("Webhook payment amount mismatch", 400, "PAYMENT_AMOUNT_MISMATCH");
+      }
+      if (entityCurrency && entityCurrency.toUpperCase() !== payment.currency.toUpperCase()) {
+        throw new AppError("Webhook payment currency mismatch", 400, "PAYMENT_CURRENCY_MISMATCH");
+      }
+
       await this.finalizeCapturedPayment(
         payment,
-        payload.providerPaymentId || payment.providerPaymentId || `wh_${eventId}`,
-        eventId,
+        providerPaymentId || payment.providerPaymentId || `wh_${rawEventId}`,
+        {
+          eventId: rawEventId,
+          paymentMethod: rzpPayment?.method ?? null,
+        },
       );
+    } else if (eventType === "payment.authorized") {
+      await this.billingRepository.markPaymentState({
+        paymentId: payment.id,
+        status: "authorized",
+        providerPaymentId: providerPaymentId || payment.providerPaymentId,
+        paymentMethod: rzpPayment?.method ?? null,
+        eventId: rawEventId,
+      });
     } else if (eventType === "payment.failed") {
       await this.billingRepository.markPaymentFailed({
         paymentId: payment.id,
-        failureReason: payload.reason || "Payment failed via webhook",
-        eventId,
+        providerPaymentId: providerPaymentId || payment.providerPaymentId,
+        failureReason: reason || "Payment failed via webhook",
+        eventId: rawEventId,
       });
-    } else if (eventType === "refund.processed") {
+    } else if (eventType === "refund.processed" || eventType === "refund.created") {
+      const refundAmount =
+        typeof rzpRefund?.amount === "number" ? roundCurrency(rzpRefund.amount / 100) : undefined;
       await this.executeRefundInternal(
         payment,
         "webhook-system",
-        payload.reason || "Refund processed via webhook",
-        eventId,
+        reason || "Refund processed via webhook",
+        {
+          eventId: rawEventId,
+          refundId: rzpRefund?.id,
+          amount: refundAmount,
+          fromWebhook: true,
+        },
       );
     }
 
@@ -623,13 +1020,21 @@ export class BillingService {
         byCourse.set(p.courseId, entry);
       }
 
-      if (p.status === "paid") {
-        totalGrossRevenue = roundCurrency(totalGrossRevenue + p.grossAmount);
-        totalPlatformFees = roundCurrency(totalPlatformFees + p.platformFeeAmount);
-        totalNetEarnings = roundCurrency(totalNetEarnings + p.teacherNetAmount);
-        entry.grossRevenue = roundCurrency(entry.grossRevenue + p.grossAmount);
-        entry.platformFees = roundCurrency(entry.platformFees + p.platformFeeAmount);
-        entry.netEarnings = roundCurrency(entry.netEarnings + p.teacherNetAmount);
+      if (isPaymentSettledStatus(p.status) || p.status === "partially_refunded") {
+        const refundableRatio =
+          p.grossAmount > 0
+            ? Math.max(0, p.grossAmount - (p.refundedAmount ?? 0)) / p.grossAmount
+            : 1;
+        const effectiveGross = roundCurrency(p.grossAmount * refundableRatio);
+        const effectiveFee = roundCurrency(p.platformFeeAmount * refundableRatio);
+        const effectiveNet = roundCurrency(p.teacherNetAmount * refundableRatio);
+
+        totalGrossRevenue = roundCurrency(totalGrossRevenue + effectiveGross);
+        totalPlatformFees = roundCurrency(totalPlatformFees + effectiveFee);
+        totalNetEarnings = roundCurrency(totalNetEarnings + effectiveNet);
+        entry.grossRevenue = roundCurrency(entry.grossRevenue + effectiveGross);
+        entry.platformFees = roundCurrency(entry.platformFees + effectiveFee);
+        entry.netEarnings = roundCurrency(entry.netEarnings + effectiveNet);
         entry.paidOrdersCount += 1;
 
         const monthKey = (p.updatedAt ?? p.createdAt).toISOString().slice(0, 7);
@@ -639,8 +1044,8 @@ export class BillingService {
           netEarnings: 0,
           paidOrdersCount: 0,
         };
-        existingMonth.grossRevenue = roundCurrency(existingMonth.grossRevenue + p.grossAmount);
-        existingMonth.netEarnings = roundCurrency(existingMonth.netEarnings + p.teacherNetAmount);
+        existingMonth.grossRevenue = roundCurrency(existingMonth.grossRevenue + effectiveGross);
+        existingMonth.netEarnings = roundCurrency(existingMonth.netEarnings + effectiveNet);
         existingMonth.paidOrdersCount += 1;
         byMonth.set(monthKey, existingMonth);
       } else if (p.status === "refunded") {
@@ -692,43 +1097,110 @@ export class BillingService {
     payment: StoredPaymentRecord,
     actorId: string,
     reason: string,
-    eventId?: string,
+    options?: {
+      eventId?: string;
+      refundId?: string;
+      amount?: number;
+      fromWebhook?: boolean;
+    },
   ): Promise<PaymentRecordDto> {
     if (payment.status === "refunded") {
       return this.billingRepository.enrichPayment(payment);
     }
-    if (payment.status !== "paid") {
-      throw new AppError("Only captured paid orders can be refunded", 400, "CANNOT_REFUND");
+    if (!isPaymentRefundableStatus(payment.status)) {
+      throw new AppError(
+        "Only captured or partially refunded orders can be refunded",
+        400,
+        "CANNOT_REFUND",
+      );
     }
 
+    const remainingRefundable = roundCurrency(payment.grossAmount - (payment.refundedAmount ?? 0));
+    if (remainingRefundable <= 0) {
+      throw new AppError("This order has already been fully refunded", 400, "ALREADY_REFUNDED");
+    }
+
+    const requestedAmount =
+      typeof options?.amount === "number" ? roundCurrency(options.amount) : remainingRefundable;
+    if (requestedAmount <= 0 || requestedAmount > remainingRefundable) {
+      throw new AppError(
+        `Refund amount must be between 0.01 and ${remainingRefundable} ${payment.currency}`,
+        400,
+        "INVALID_REFUND_AMOUNT",
+      );
+    }
+
+    if (options?.refundId && payment.refunds.some((r) => r.refundId === options.refundId)) {
+      return this.billingRepository.enrichPayment(payment);
+    }
+
+    let gatewayRefundId = options?.refundId;
+    let refundStatus: "pending" | "processed" | "failed" = "processed";
+    if (!options?.fromWebhook && this.paymentGateway.createRefund && payment.providerPaymentId) {
+      const gatewayRes = await this.paymentGateway.createRefund({
+        providerPaymentId: payment.providerPaymentId,
+        amountSubunits: Math.round(requestedAmount * 100),
+        receipt: `${payment.invoiceNumber}-RF-${payment.refunds.length + 1}`,
+        notes: {
+          internalPaymentId: payment.id,
+          reason,
+        },
+      });
+      gatewayRefundId = gatewayRes.refundId;
+      refundStatus = gatewayRes.status;
+    }
+
+    const nextRefundedTotal = roundCurrency((payment.refundedAmount ?? 0) + requestedAmount);
+    const isFullRefund = nextRefundedTotal >= payment.grossAmount;
     const refunded = await this.billingRepository.markPaymentRefunded({
       paymentId: payment.id,
       reason,
-      eventId,
+      refundId: gatewayRefundId,
+      amount: requestedAmount,
+      nextStatus: isFullRefund ? "refunded" : "partially_refunded",
+      refundStatus,
+      eventId: options?.eventId,
     });
 
-    if (payment.itemType === "course_purchase" && payment.courseId) {
-      await this.learningRepository.revokeEnrollment(payment.userId, payment.courseId);
-      await this.learningRepository.revokeCertificatesForCourseUser(
-        payment.userId,
-        payment.courseId,
-      );
-    } else if (payment.itemType === "subscription") {
-      await this.billingRepository.updateSubscriptionStatus(payment.userId, "cancelled");
-      await this.authRepository.updateUserSubscriptionTier(payment.userId, "free");
+    if (isFullRefund) {
+      if (payment.itemType === "course_purchase" && payment.courseId) {
+        await this.learningRepository.revokeEnrollment(payment.userId, payment.courseId);
+        await this.learningRepository.revokeCertificatesForCourseUser(
+          payment.userId,
+          payment.courseId,
+        );
+      } else if (payment.itemType === "subscription") {
+        await this.billingRepository.updateSubscriptionStatus(payment.userId, "cancelled");
+        await this.authRepository.updateUserSubscriptionTier(payment.userId, "free");
+      }
     }
 
     await this.courseRepository.createAuditLog({
       actorId,
-      action: "payment.refunded",
+      action: isFullRefund ? "payment.refunded" : "payment.partially_refunded",
       targetType: "payment",
       targetId: payment.id,
       metadata: {
         invoiceNumber: payment.invoiceNumber,
         reason,
-        amount: payment.grossAmount,
+        refundAmount: requestedAmount,
+        totalRefundedAmount: nextRefundedTotal,
+        grossAmount: payment.grossAmount,
+        refundId: gatewayRefundId,
       },
     });
+
+    await this.notifications?.notifyUsers([
+      {
+        userId: payment.userId,
+        type: "billing",
+        title: isFullRefund
+          ? `Refund processed · ${payment.invoiceNumber}`
+          : `Partial refund issued · ${payment.invoiceNumber}`,
+        body: `Refund of ${payment.currency} ${requestedAmount} initiated (${reason}).`,
+        link: "/billing",
+      },
+    ]);
 
     return this.billingRepository.enrichPayment(refunded!);
   }
@@ -736,13 +1208,15 @@ export class BillingService {
   public async adminRefundPayment(
     adminId: string,
     paymentId: string,
-    reason: string,
+    input: RefundPaymentInput | string,
   ): Promise<PaymentRecordDto> {
     const payment = await this.billingRepository.findPaymentById(paymentId);
     if (!payment) {
       throw new AppError("Payment not found", 404, "PAYMENT_NOT_FOUND");
     }
-    return this.executeRefundInternal(payment, adminId, reason);
+    const reason = typeof input === "string" ? input : input.reason;
+    const amount = typeof input === "string" ? undefined : input.amount;
+    return this.executeRefundInternal(payment, adminId, reason, { amount });
   }
 
   public async adminListPayouts(): Promise<TeacherPayoutDto[]> {

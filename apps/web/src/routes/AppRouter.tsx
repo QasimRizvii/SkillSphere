@@ -92,6 +92,9 @@ const MessagesPage = lazy(() =>
 const BillingPage = lazy(() =>
   import("@/pages/learner/BillingPage").then((m) => ({ default: m.BillingPage })),
 );
+const PaymentResultPage = lazy(() =>
+  import("@/pages/learner/PaymentResultPage").then((m) => ({ default: m.PaymentResultPage })),
+);
 const AdminPortalPage = lazy(() =>
   import("@/pages/admin/AdminPortalPage").then((m) => ({
     default: m.AdminPortalPage,
@@ -281,6 +284,22 @@ export function AppRoutes() {
             element={
               <ProtectedRoute>
                 <BillingPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/payments/success"
+            element={
+              <ProtectedRoute>
+                <PaymentResultPage outcome="success" />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/payments/failure"
+            element={
+              <ProtectedRoute>
+                <PaymentResultPage outcome="failure" />
               </ProtectedRoute>
             }
           />

@@ -1,8 +1,11 @@
 import crypto from "node:crypto";
+import { COURSE_ENDPOINTS } from "@skillsphere/api-contracts";
 import type {
   CourseCurrency,
   InstitutionalInquiryDto,
+  PaymentGatewayMode,
   PaymentRecordDto,
+  PaymentRefundEntryDto,
   PaymentStatus,
   SubscriptionDto,
   SubscriptionStatus,
@@ -29,6 +32,14 @@ export interface StoredBillingSettingsRecord {
   updatedAt: Date;
 }
 
+export interface StoredPaymentRefundRecord {
+  refundId: string;
+  amount: number;
+  reason: string;
+  status: "pending" | "processed" | "failed";
+  createdAt: Date;
+}
+
 export interface StoredPaymentRecord {
   id: string;
   invoiceNumber: string;
@@ -37,19 +48,26 @@ export interface StoredPaymentRecord {
   courseId: string | null;
   planCode: "pro_monthly" | "pro_annual" | null;
   teacherId: string | null;
+  originalAmount: number;
   grossAmount: number;
+  amountSubunits: number;
   discountAmount: number;
   couponCode: string | null;
   platformFeeAmount: number;
   teacherNetAmount: number;
   currency: CourseCurrency;
   provider: string;
+  mode: PaymentGatewayMode;
   providerOrderId: string;
   providerPaymentId: string | null;
+  paymentMethod: string | null;
   status: PaymentStatus;
   failureReason: string | null;
   refundedAt: Date | null;
   refundReason: string | null;
+  refundedAmount: number;
+  refunds: StoredPaymentRefundRecord[];
+  cancelledAt: Date | null;
   processedEventIds: string[];
   createdAt: Date;
   updatedAt: Date;
@@ -86,15 +104,36 @@ export interface IBillingRepository {
     courseId: string | null;
     planCode: "pro_monthly" | "pro_annual" | null;
     teacherId: string | null;
+    originalAmount?: number;
     grossAmount: number;
+    amountSubunits?: number;
     discountAmount?: number;
     couponCode?: string | null;
     platformFeeAmount: number;
     teacherNetAmount: number;
     currency: CourseCurrency;
     provider: string;
+    mode?: PaymentGatewayMode;
     providerOrderId: string;
   }): Promise<StoredPaymentRecord>;
+  findReusableOpenOrder(input: {
+    userId: string;
+    itemType: "course_purchase" | "subscription";
+    courseId: string | null;
+    planCode: "pro_monthly" | "pro_annual" | null;
+    currency: CourseCurrency;
+    couponCode: string | null;
+    grossAmount: number;
+    provider: string;
+    mode: PaymentGatewayMode;
+  }): Promise<StoredPaymentRecord | null>;
+  cancelStaleOpenOrders(input: {
+    userId: string;
+    itemType: "course_purchase" | "subscription";
+    courseId: string | null;
+    planCode: "pro_monthly" | "pro_annual" | null;
+    excludePaymentId?: string;
+  }): Promise<void>;
   findPaymentById(paymentId: string): Promise<StoredPaymentRecord | null>;
   findPaymentByProviderOrderId(providerOrderId: string): Promise<StoredPaymentRecord | null>;
   findPaymentByProviderPaymentId(providerPaymentId: string): Promise<StoredPaymentRecord | null>;
@@ -102,19 +141,39 @@ export interface IBillingRepository {
   listTeacherPayments(teacherId: string): Promise<StoredPaymentRecord[]>;
   listAllPayments(): Promise<StoredPaymentRecord[]>;
   hasProcessedEventId(eventId: string): Promise<boolean>;
+  markPaymentCaptured(input: {
+    paymentId: string;
+    providerPaymentId: string;
+    paymentMethod?: string | null;
+    eventId?: string;
+  }): Promise<StoredPaymentRecord | null>;
   markPaymentPaid(input: {
     paymentId: string;
     providerPaymentId: string;
+    paymentMethod?: string | null;
+    eventId?: string;
+  }): Promise<StoredPaymentRecord | null>;
+  markPaymentState(input: {
+    paymentId: string;
+    status: "pending" | "authorized" | "cancelled";
+    providerPaymentId?: string | null;
+    paymentMethod?: string | null;
+    failureReason?: string | null;
     eventId?: string;
   }): Promise<StoredPaymentRecord | null>;
   markPaymentFailed(input: {
     paymentId: string;
     failureReason: string;
+    providerPaymentId?: string | null;
     eventId?: string;
   }): Promise<StoredPaymentRecord | null>;
   markPaymentRefunded(input: {
     paymentId: string;
     reason: string;
+    refundId?: string;
+    amount?: number;
+    nextStatus?: "refunded" | "partially_refunded";
+    refundStatus?: "pending" | "processed" | "failed";
     eventId?: string;
   }): Promise<StoredPaymentRecord | null>;
   enrichPayment(record: StoredPaymentRecord): Promise<PaymentRecordDto>;
@@ -253,19 +312,32 @@ export class MongoBillingRepository implements IBillingRepository {
     courseId: mongoose.Types.ObjectId | null;
     planCode: "pro_monthly" | "pro_annual" | null;
     teacherId: mongoose.Types.ObjectId | null;
+    originalAmount?: number;
     grossAmount: number;
+    amountSubunits?: number;
     discountAmount?: number;
     couponCode?: string | null;
     platformFeeAmount: number;
     teacherNetAmount: number;
     currency: CourseCurrency;
     provider: string;
+    mode?: PaymentGatewayMode;
     providerOrderId: string;
     providerPaymentId: string | null;
+    paymentMethod?: string | null;
     status: PaymentStatus;
     failureReason: string | null;
     refundedAt: Date | null;
     refundReason: string | null;
+    refundedAmount?: number;
+    refunds?: Array<{
+      refundId: string;
+      amount: number;
+      reason: string;
+      status: "pending" | "processed" | "failed";
+      createdAt: Date;
+    }>;
+    cancelledAt?: Date | null;
     processedEventIds: string[];
     createdAt: Date;
     updatedAt: Date;
@@ -278,19 +350,34 @@ export class MongoBillingRepository implements IBillingRepository {
       courseId: doc.courseId ? doc.courseId.toString() : null,
       planCode: doc.planCode,
       teacherId: doc.teacherId ? doc.teacherId.toString() : null,
+      originalAmount: doc.originalAmount ?? doc.grossAmount + (doc.discountAmount ?? 0),
       grossAmount: doc.grossAmount,
+      amountSubunits: doc.amountSubunits ?? Math.round(doc.grossAmount * 100),
       discountAmount: doc.discountAmount ?? 0,
       couponCode: doc.couponCode ?? null,
       platformFeeAmount: doc.platformFeeAmount,
       teacherNetAmount: doc.teacherNetAmount,
       currency: doc.currency,
       provider: doc.provider,
+      mode: doc.mode ?? (doc.provider === "sandbox" ? "sandbox" : "test"),
       providerOrderId: doc.providerOrderId,
       providerPaymentId: doc.providerPaymentId,
+      paymentMethod: doc.paymentMethod ?? null,
       status: doc.status,
       failureReason: doc.failureReason,
       refundedAt: doc.refundedAt,
       refundReason: doc.refundReason,
+      refundedAmount: doc.refundedAmount ?? 0,
+      refunds: Array.isArray(doc.refunds)
+        ? doc.refunds.map((r) => ({
+            refundId: r.refundId,
+            amount: r.amount,
+            reason: r.reason,
+            status: r.status ?? "processed",
+            createdAt: r.createdAt ?? new Date(),
+          }))
+        : [],
+      cancelledAt: doc.cancelledAt ?? null,
       processedEventIds: [...doc.processedEventIds],
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
@@ -305,13 +392,16 @@ export class MongoBillingRepository implements IBillingRepository {
     courseId: string | null;
     planCode: "pro_monthly" | "pro_annual" | null;
     teacherId: string | null;
+    originalAmount?: number;
     grossAmount: number;
+    amountSubunits?: number;
     discountAmount?: number;
     couponCode?: string | null;
     platformFeeAmount: number;
     teacherNetAmount: number;
     currency: CourseCurrency;
     provider: string;
+    mode?: PaymentGatewayMode;
     providerOrderId: string;
   }): Promise<StoredPaymentRecord> {
     const doc = await PaymentModel.create({
@@ -328,17 +418,84 @@ export class MongoBillingRepository implements IBillingRepository {
         input.teacherId && isObjectIdString(input.teacherId)
           ? new mongoose.Types.ObjectId(input.teacherId)
           : null,
+      originalAmount: input.originalAmount ?? input.grossAmount,
       grossAmount: input.grossAmount,
+      amountSubunits: input.amountSubunits ?? Math.round(input.grossAmount * 100),
       discountAmount: input.discountAmount ?? 0,
       couponCode: input.couponCode ?? null,
       platformFeeAmount: input.platformFeeAmount,
       teacherNetAmount: input.teacherNetAmount,
       currency: input.currency,
       provider: input.provider,
+      mode: input.mode ?? (input.provider === "sandbox" ? "sandbox" : "test"),
       providerOrderId: input.providerOrderId,
       status: "created",
     });
     return this.mapPayment(doc);
+  }
+
+  public async findReusableOpenOrder(input: {
+    userId: string;
+    itemType: "course_purchase" | "subscription";
+    courseId: string | null;
+    planCode: "pro_monthly" | "pro_annual" | null;
+    currency: CourseCurrency;
+    couponCode: string | null;
+    grossAmount: number;
+    provider: string;
+    mode: PaymentGatewayMode;
+  }): Promise<StoredPaymentRecord | null> {
+    if (!isObjectIdString(input.userId)) return null;
+    const thirtyMinsAgo = new Date(Date.now() - 30 * 60 * 1000);
+    const filter: Record<string, unknown> = {
+      userId: new mongoose.Types.ObjectId(input.userId),
+      itemType: input.itemType,
+      currency: input.currency,
+      couponCode: input.couponCode ?? null,
+      grossAmount: input.grossAmount,
+      provider: input.provider,
+      mode: input.mode,
+      status: "created",
+      createdAt: { $gte: thirtyMinsAgo },
+    };
+    if (input.courseId && isObjectIdString(input.courseId)) {
+      filter.courseId = new mongoose.Types.ObjectId(input.courseId);
+    } else {
+      filter.courseId = null;
+    }
+    filter.planCode = input.planCode ?? null;
+    const doc = await PaymentModel.findOne(filter).sort({ createdAt: -1 }).lean();
+    return doc ? this.mapPayment(doc) : null;
+  }
+
+  public async cancelStaleOpenOrders(input: {
+    userId: string;
+    itemType: "course_purchase" | "subscription";
+    courseId: string | null;
+    planCode: "pro_monthly" | "pro_annual" | null;
+    excludePaymentId?: string;
+  }): Promise<void> {
+    if (!isObjectIdString(input.userId)) return;
+    const filter: Record<string, unknown> = {
+      userId: new mongoose.Types.ObjectId(input.userId),
+      itemType: input.itemType,
+      status: "created",
+      courseId:
+        input.courseId && isObjectIdString(input.courseId)
+          ? new mongoose.Types.ObjectId(input.courseId)
+          : null,
+      planCode: input.planCode ?? null,
+    };
+    if (input.excludePaymentId && isObjectIdString(input.excludePaymentId)) {
+      filter._id = { $ne: new mongoose.Types.ObjectId(input.excludePaymentId) };
+    }
+    await PaymentModel.updateMany(filter, {
+      $set: {
+        status: "cancelled",
+        cancelledAt: new Date(),
+        failureReason: "Superseded by newer checkout attempt",
+      },
+    });
   }
 
   public async findPaymentById(paymentId: string): Promise<StoredPaymentRecord | null> {
@@ -389,9 +546,10 @@ export class MongoBillingRepository implements IBillingRepository {
     return Boolean(exists);
   }
 
-  public async markPaymentPaid(input: {
+  public async markPaymentCaptured(input: {
     paymentId: string;
     providerPaymentId: string;
+    paymentMethod?: string | null;
     eventId?: string;
   }): Promise<StoredPaymentRecord | null> {
     if (!isObjectIdString(input.paymentId)) return null;
@@ -399,10 +557,47 @@ export class MongoBillingRepository implements IBillingRepository {
       input.paymentId,
       {
         $set: {
-          status: "paid",
+          status: "captured",
           providerPaymentId: input.providerPaymentId,
+          ...(input.paymentMethod ? { paymentMethod: input.paymentMethod } : {}),
           failureReason: null,
         },
+        ...(input.eventId ? { $addToSet: { processedEventIds: input.eventId } } : {}),
+      },
+      { new: true },
+    ).lean();
+    return doc ? this.mapPayment(doc) : null;
+  }
+
+  public async markPaymentPaid(input: {
+    paymentId: string;
+    providerPaymentId: string;
+    paymentMethod?: string | null;
+    eventId?: string;
+  }): Promise<StoredPaymentRecord | null> {
+    return this.markPaymentCaptured(input);
+  }
+
+  public async markPaymentState(input: {
+    paymentId: string;
+    status: "pending" | "authorized" | "cancelled";
+    providerPaymentId?: string | null;
+    paymentMethod?: string | null;
+    failureReason?: string | null;
+    eventId?: string;
+  }): Promise<StoredPaymentRecord | null> {
+    if (!isObjectIdString(input.paymentId)) return null;
+    const updates: Record<string, unknown> = {
+      status: input.status,
+    };
+    if (input.providerPaymentId) updates.providerPaymentId = input.providerPaymentId;
+    if (input.paymentMethod) updates.paymentMethod = input.paymentMethod;
+    if (input.failureReason !== undefined) updates.failureReason = input.failureReason;
+    if (input.status === "cancelled") updates.cancelledAt = new Date();
+    const doc = await PaymentModel.findByIdAndUpdate(
+      input.paymentId,
+      {
+        $set: updates,
         ...(input.eventId ? { $addToSet: { processedEventIds: input.eventId } } : {}),
       },
       { new: true },
@@ -413,6 +608,7 @@ export class MongoBillingRepository implements IBillingRepository {
   public async markPaymentFailed(input: {
     paymentId: string;
     failureReason: string;
+    providerPaymentId?: string | null;
     eventId?: string;
   }): Promise<StoredPaymentRecord | null> {
     if (!isObjectIdString(input.paymentId)) return null;
@@ -422,6 +618,7 @@ export class MongoBillingRepository implements IBillingRepository {
         $set: {
           status: "failed",
           failureReason: input.failureReason,
+          ...(input.providerPaymentId ? { providerPaymentId: input.providerPaymentId } : {}),
         },
         ...(input.eventId ? { $addToSet: { processedEventIds: input.eventId } } : {}),
       },
@@ -433,17 +630,44 @@ export class MongoBillingRepository implements IBillingRepository {
   public async markPaymentRefunded(input: {
     paymentId: string;
     reason: string;
+    refundId?: string;
+    amount?: number;
+    nextStatus?: "refunded" | "partially_refunded";
+    refundStatus?: "pending" | "processed" | "failed";
     eventId?: string;
   }): Promise<StoredPaymentRecord | null> {
     if (!isObjectIdString(input.paymentId)) return null;
+    const existing = await this.findPaymentById(input.paymentId);
+    if (!existing) return null;
+    const refundAmount = Number(
+      (input.amount ?? existing.grossAmount - existing.refundedAmount).toFixed(2),
+    );
+    const nextRefundedAmount = Number(
+      Math.min(existing.grossAmount, existing.refundedAmount + Math.max(0, refundAmount)).toFixed(
+        2,
+      ),
+    );
+    const nextStatus =
+      input.nextStatus ??
+      (nextRefundedAmount >= existing.grossAmount ? "refunded" : "partially_refunded");
+    const refundEntry: StoredPaymentRefundRecord = {
+      refundId: input.refundId ?? `rfnd_${crypto.randomBytes(6).toString("hex")}`,
+      amount: Math.max(0, refundAmount),
+      reason: input.reason,
+      status: input.refundStatus ?? "processed",
+      createdAt: new Date(),
+    };
+
     const doc = await PaymentModel.findByIdAndUpdate(
       input.paymentId,
       {
         $set: {
-          status: "refunded",
+          status: nextStatus,
           refundedAt: new Date(),
           refundReason: input.reason,
+          refundedAmount: nextRefundedAmount,
         },
+        $push: { refunds: refundEntry },
         ...(input.eventId ? { $addToSet: { processedEventIds: input.eventId } } : {}),
       },
       { new: true },
@@ -452,29 +676,54 @@ export class MongoBillingRepository implements IBillingRepository {
   }
 
   public async enrichPayment(record: StoredPaymentRecord): Promise<PaymentRecordDto> {
-    const course = record.courseId ? await this.courseRepo.findCourseById(record.courseId) : null;
+    const [course, student] = await Promise.all([
+      record.courseId ? this.courseRepo.findCourseById(record.courseId) : Promise.resolve(null),
+      this.authRepo.findUserById(record.userId),
+    ]);
     return {
       id: record.id,
       invoiceNumber: record.invoiceNumber,
       userId: record.userId,
+      ...(student ? { studentName: student.fullName, studentEmail: student.email } : {}),
       itemType: record.itemType,
       courseId: record.courseId,
-      ...(course ? { courseTitle: course.title, courseSlug: course.slug } : {}),
+      ...(course
+        ? {
+            courseTitle: course.title,
+            courseSlug: course.slug,
+            courseThumbnailUrl: course.thumbnailStorageKey
+              ? COURSE_ENDPOINTS.thumbnail(course.thumbnailStorageKey)
+              : null,
+          }
+        : {}),
       planCode: record.planCode,
       teacherId: record.teacherId,
+      originalAmount: record.originalAmount,
       grossAmount: record.grossAmount,
+      amountSubunits: record.amountSubunits,
       discountAmount: record.discountAmount ?? 0,
       couponCode: record.couponCode ?? null,
       platformFeeAmount: record.platformFeeAmount,
       teacherNetAmount: record.teacherNetAmount,
       currency: record.currency,
       provider: record.provider,
+      mode: record.mode,
       providerOrderId: record.providerOrderId,
       providerPaymentId: record.providerPaymentId,
+      paymentMethod: record.paymentMethod,
       status: record.status,
       failureReason: record.failureReason,
       refundedAt: record.refundedAt ? record.refundedAt.toISOString() : null,
       refundReason: record.refundReason,
+      refundedAmount: record.refundedAmount,
+      refunds: record.refunds.map<PaymentRefundEntryDto>((r) => ({
+        refundId: r.refundId,
+        amount: r.amount,
+        reason: r.reason,
+        status: r.status,
+        createdAt: r.createdAt.toISOString(),
+      })),
+      cancelledAt: record.cancelledAt ? record.cancelledAt.toISOString() : null,
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
     };
@@ -763,13 +1012,16 @@ export class InMemoryBillingRepository implements IBillingRepository {
     courseId: string | null;
     planCode: "pro_monthly" | "pro_annual" | null;
     teacherId: string | null;
+    originalAmount?: number;
     grossAmount: number;
+    amountSubunits?: number;
     discountAmount?: number;
     couponCode?: string | null;
     platformFeeAmount: number;
     teacherNetAmount: number;
     currency: CourseCurrency;
     provider: string;
+    mode?: PaymentGatewayMode;
     providerOrderId: string;
   }): Promise<StoredPaymentRecord> {
     const now = new Date();
@@ -781,25 +1033,94 @@ export class InMemoryBillingRepository implements IBillingRepository {
       courseId: input.courseId,
       planCode: input.planCode,
       teacherId: input.teacherId,
+      originalAmount: input.originalAmount ?? input.grossAmount,
       grossAmount: input.grossAmount,
+      amountSubunits: input.amountSubunits ?? Math.round(input.grossAmount * 100),
       discountAmount: input.discountAmount ?? 0,
       couponCode: input.couponCode ?? null,
       platformFeeAmount: input.platformFeeAmount,
       teacherNetAmount: input.teacherNetAmount,
       currency: input.currency,
       provider: input.provider,
+      mode: input.mode ?? (input.provider === "sandbox" ? "sandbox" : "test"),
       providerOrderId: input.providerOrderId,
       providerPaymentId: null,
+      paymentMethod: null,
       status: "created",
       failureReason: null,
       refundedAt: null,
       refundReason: null,
+      refundedAmount: 0,
+      refunds: [],
+      cancelledAt: null,
       processedEventIds: [],
       createdAt: now,
       updatedAt: now,
     };
     this.payments.set(record.id, record);
-    return { ...record, processedEventIds: [] };
+    return { ...record, refunds: [], processedEventIds: [] };
+  }
+
+  public async findReusableOpenOrder(input: {
+    userId: string;
+    itemType: "course_purchase" | "subscription";
+    courseId: string | null;
+    planCode: "pro_monthly" | "pro_annual" | null;
+    currency: CourseCurrency;
+    couponCode: string | null;
+    grossAmount: number;
+    provider: string;
+    mode: PaymentGatewayMode;
+  }): Promise<StoredPaymentRecord | null> {
+    const cutoff = Date.now() - 30 * 60 * 1000;
+    const matches = [...this.payments.values()]
+      .filter(
+        (p) =>
+          p.userId === input.userId &&
+          p.itemType === input.itemType &&
+          p.courseId === input.courseId &&
+          p.planCode === input.planCode &&
+          p.currency === input.currency &&
+          (p.couponCode ?? null) === (input.couponCode ?? null) &&
+          p.grossAmount === input.grossAmount &&
+          p.provider === input.provider &&
+          p.mode === input.mode &&
+          p.status === "created" &&
+          p.createdAt.getTime() >= cutoff,
+      )
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return matches[0]
+      ? {
+          ...matches[0],
+          refunds: [...matches[0].refunds],
+          processedEventIds: [...matches[0].processedEventIds],
+        }
+      : null;
+  }
+
+  public async cancelStaleOpenOrders(input: {
+    userId: string;
+    itemType: "course_purchase" | "subscription";
+    courseId: string | null;
+    planCode: "pro_monthly" | "pro_annual" | null;
+    excludePaymentId?: string;
+  }): Promise<void> {
+    const now = new Date();
+    for (const p of this.payments.values()) {
+      if (
+        p.userId === input.userId &&
+        p.itemType === input.itemType &&
+        p.courseId === input.courseId &&
+        p.planCode === input.planCode &&
+        p.status === "created" &&
+        p.id !== input.excludePaymentId
+      ) {
+        p.status = "cancelled";
+        p.cancelledAt = now;
+        p.failureReason = "Superseded by newer checkout attempt";
+        p.updatedAt = now;
+      }
+    }
   }
 
   public async findPaymentById(paymentId: string): Promise<StoredPaymentRecord | null> {
@@ -854,80 +1175,178 @@ export class InMemoryBillingRepository implements IBillingRepository {
     return false;
   }
 
-  public async markPaymentPaid(input: {
+  public async markPaymentCaptured(input: {
     paymentId: string;
     providerPaymentId: string;
+    paymentMethod?: string | null;
     eventId?: string;
   }): Promise<StoredPaymentRecord | null> {
     const existing = this.payments.get(input.paymentId);
     if (!existing) return null;
-    existing.status = "paid";
+    existing.status = "captured";
     existing.providerPaymentId = input.providerPaymentId;
+    if (input.paymentMethod) existing.paymentMethod = input.paymentMethod;
     existing.failureReason = null;
     existing.updatedAt = new Date();
     if (input.eventId && !existing.processedEventIds.includes(input.eventId)) {
       existing.processedEventIds.push(input.eventId);
     }
-    return { ...existing, processedEventIds: [...existing.processedEventIds] };
+    return {
+      ...existing,
+      refunds: [...existing.refunds],
+      processedEventIds: [...existing.processedEventIds],
+    };
+  }
+
+  public async markPaymentPaid(input: {
+    paymentId: string;
+    providerPaymentId: string;
+    paymentMethod?: string | null;
+    eventId?: string;
+  }): Promise<StoredPaymentRecord | null> {
+    return this.markPaymentCaptured(input);
+  }
+
+  public async markPaymentState(input: {
+    paymentId: string;
+    status: "pending" | "authorized" | "cancelled";
+    providerPaymentId?: string | null;
+    paymentMethod?: string | null;
+    failureReason?: string | null;
+    eventId?: string;
+  }): Promise<StoredPaymentRecord | null> {
+    const existing = this.payments.get(input.paymentId);
+    if (!existing) return null;
+    existing.status = input.status;
+    if (input.providerPaymentId) existing.providerPaymentId = input.providerPaymentId;
+    if (input.paymentMethod) existing.paymentMethod = input.paymentMethod;
+    if (input.failureReason !== undefined) existing.failureReason = input.failureReason;
+    if (input.status === "cancelled") existing.cancelledAt = new Date();
+    existing.updatedAt = new Date();
+    if (input.eventId && !existing.processedEventIds.includes(input.eventId)) {
+      existing.processedEventIds.push(input.eventId);
+    }
+    return {
+      ...existing,
+      refunds: [...existing.refunds],
+      processedEventIds: [...existing.processedEventIds],
+    };
   }
 
   public async markPaymentFailed(input: {
     paymentId: string;
     failureReason: string;
+    providerPaymentId?: string | null;
     eventId?: string;
   }): Promise<StoredPaymentRecord | null> {
     const existing = this.payments.get(input.paymentId);
     if (!existing) return null;
     existing.status = "failed";
     existing.failureReason = input.failureReason;
+    if (input.providerPaymentId) existing.providerPaymentId = input.providerPaymentId;
     existing.updatedAt = new Date();
     if (input.eventId && !existing.processedEventIds.includes(input.eventId)) {
       existing.processedEventIds.push(input.eventId);
     }
-    return { ...existing, processedEventIds: [...existing.processedEventIds] };
+    return {
+      ...existing,
+      refunds: [...existing.refunds],
+      processedEventIds: [...existing.processedEventIds],
+    };
   }
 
   public async markPaymentRefunded(input: {
     paymentId: string;
     reason: string;
+    refundId?: string;
+    amount?: number;
+    nextStatus?: "refunded" | "partially_refunded";
+    refundStatus?: "pending" | "processed" | "failed";
     eventId?: string;
   }): Promise<StoredPaymentRecord | null> {
     const existing = this.payments.get(input.paymentId);
     if (!existing) return null;
-    existing.status = "refunded";
+    const refundAmount = Number(
+      (input.amount ?? existing.grossAmount - existing.refundedAmount).toFixed(2),
+    );
+    const nextRefundedAmount = Number(
+      Math.min(existing.grossAmount, existing.refundedAmount + Math.max(0, refundAmount)).toFixed(
+        2,
+      ),
+    );
+    existing.refundedAmount = nextRefundedAmount;
+    existing.status =
+      input.nextStatus ??
+      (nextRefundedAmount >= existing.grossAmount ? "refunded" : "partially_refunded");
     existing.refundedAt = new Date();
     existing.refundReason = input.reason;
+    existing.refunds.push({
+      refundId: input.refundId ?? `rfnd_${crypto.randomBytes(6).toString("hex")}`,
+      amount: Math.max(0, refundAmount),
+      reason: input.reason,
+      status: input.refundStatus ?? "processed",
+      createdAt: new Date(),
+    });
     existing.updatedAt = new Date();
     if (input.eventId && !existing.processedEventIds.includes(input.eventId)) {
       existing.processedEventIds.push(input.eventId);
     }
-    return { ...existing, processedEventIds: [...existing.processedEventIds] };
+    return {
+      ...existing,
+      refunds: [...existing.refunds],
+      processedEventIds: [...existing.processedEventIds],
+    };
   }
 
   public async enrichPayment(record: StoredPaymentRecord): Promise<PaymentRecordDto> {
-    const course = record.courseId ? await this.courseRepo.findCourseById(record.courseId) : null;
+    const [course, student] = await Promise.all([
+      record.courseId ? this.courseRepo.findCourseById(record.courseId) : Promise.resolve(null),
+      this.authRepo.findUserById(record.userId),
+    ]);
     return {
       id: record.id,
       invoiceNumber: record.invoiceNumber,
       userId: record.userId,
+      ...(student ? { studentName: student.fullName, studentEmail: student.email } : {}),
       itemType: record.itemType,
       courseId: record.courseId,
-      ...(course ? { courseTitle: course.title, courseSlug: course.slug } : {}),
+      ...(course
+        ? {
+            courseTitle: course.title,
+            courseSlug: course.slug,
+            courseThumbnailUrl: course.thumbnailStorageKey
+              ? COURSE_ENDPOINTS.thumbnail(course.thumbnailStorageKey)
+              : null,
+          }
+        : {}),
       planCode: record.planCode,
       teacherId: record.teacherId,
+      originalAmount: record.originalAmount,
       grossAmount: record.grossAmount,
+      amountSubunits: record.amountSubunits,
       discountAmount: record.discountAmount ?? 0,
       couponCode: record.couponCode ?? null,
       platformFeeAmount: record.platformFeeAmount,
       teacherNetAmount: record.teacherNetAmount,
       currency: record.currency,
       provider: record.provider,
+      mode: record.mode,
       providerOrderId: record.providerOrderId,
       providerPaymentId: record.providerPaymentId,
+      paymentMethod: record.paymentMethod,
       status: record.status,
       failureReason: record.failureReason,
       refundedAt: record.refundedAt ? record.refundedAt.toISOString() : null,
       refundReason: record.refundReason,
+      refundedAmount: record.refundedAmount,
+      refunds: record.refunds.map<PaymentRefundEntryDto>((r) => ({
+        refundId: r.refundId,
+        amount: r.amount,
+        reason: r.reason,
+        status: r.status,
+        createdAt: r.createdAt.toISOString(),
+      })),
+      cancelledAt: record.cancelledAt ? record.cancelledAt.toISOString() : null,
       createdAt: record.createdAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
     };

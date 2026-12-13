@@ -1,5 +1,6 @@
-import { isPrivilegedAdminRole } from "@skillsphere/shared-types";
+import { isPaymentSettledStatus, isPrivilegedAdminRole } from "@skillsphere/shared-types";
 import {
+  cancelPaymentSchema,
   cancelSubscriptionSchema,
   createCheckoutOrderSchema,
   createTeacherPayoutSchema,
@@ -15,6 +16,15 @@ import type { BillingService } from "./billing.service.js";
 
 export class BillingController {
   constructor(private readonly billingService: BillingService) {}
+
+  public getGatewayConfig = async (_req: Request, res: Response): Promise<void> => {
+    const gateway = this.billingService.getGatewayConfig();
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "Payment gateway configuration retrieved",
+      data: { gateway },
+    });
+  };
 
   public getPlans = async (_req: Request, res: Response): Promise<void> => {
     const config = await this.billingService.getBillingPlans();
@@ -50,31 +60,52 @@ export class BillingController {
     const result = await this.billingService.verifyPaymentCallback(req.auth!.userId, input);
     sendSuccess(res, {
       statusCode: 200,
-      message:
-        result.payment.status === "paid"
-          ? "Payment verified and access granted"
-          : "Payment verification recorded",
+      message: isPaymentSettledStatus(result.payment.status)
+        ? "Payment verified and access granted"
+        : "Payment verification recorded",
       data: result,
+    });
+  };
+
+  public cancelPayment = async (req: Request, res: Response): Promise<void> => {
+    const paymentId = String(req.params.paymentId ?? "").trim();
+    if (!paymentId) throw new AppError("Payment ID is required", 400, "VALIDATION_ERROR");
+    const input = cancelPaymentSchema.parse(req.body ?? {});
+    const payment = await this.billingService.cancelPayment(
+      req.auth!.userId,
+      paymentId,
+      input.reason,
+    );
+    sendSuccess(res, {
+      statusCode: 200,
+      message: "Checkout order cancelled",
+      data: { payment },
+    });
+  };
+
+  public retryPayment = async (req: Request, res: Response): Promise<void> => {
+    const paymentId = String(req.params.paymentId ?? "").trim();
+    if (!paymentId) throw new AppError("Payment ID is required", 400, "VALIDATION_ERROR");
+    const order = await this.billingService.retryPayment(req.auth!.userId, paymentId);
+    sendSuccess(res, {
+      statusCode: 201,
+      message: "Retry checkout order created",
+      data: order,
     });
   };
 
   public handlePaymentWebhook = async (req: Request, res: Response): Promise<void> => {
     const signatureHeader = String(
-      req.header("x-payment-signature") ?? req.header("x-razorpay-signature") ?? "",
+      req.header("x-razorpay-signature") ?? req.header("x-payment-signature") ?? "",
     );
+    const eventIdHeader = String(req.header("x-razorpay-event-id") ?? "").trim();
     const rawBody =
       (req as Request & { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
-    const bodyObj = (req.body ?? {}) as {
-      eventId?: string;
-      eventType?: string;
-      providerOrderId?: string;
-      providerPaymentId?: string;
-      reason?: string;
-    };
     const result = await this.billingService.handlePaymentWebhook(
       rawBody,
       signatureHeader,
-      bodyObj,
+      (req.body ?? {}) as Record<string, unknown>,
+      eventIdHeader,
     );
     sendSuccess(res, {
       statusCode: 200,
@@ -165,11 +196,14 @@ export class BillingController {
     const payment = await this.billingService.adminRefundPayment(
       req.auth!.userId,
       paymentId,
-      input.reason,
+      input,
     );
     sendSuccess(res, {
       statusCode: 200,
-      message: "Payment refunded and entitlements reversed",
+      message:
+        payment.status === "partially_refunded"
+          ? "Partial refund processed"
+          : "Payment refunded and entitlements reversed",
       data: { payment },
     });
   };

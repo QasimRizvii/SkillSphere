@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import type { InvoiceDto, PaymentRecordDto, SubscriptionDto } from "@skillsphere/shared-types";
-import { CreditCard, FileText, Printer, Sparkles } from "lucide-react";
+import {
+  isPaymentRefundableStatus,
+  isPaymentSettledStatus,
+  type InvoiceDto,
+  type PaymentRecordDto,
+  type SubscriptionDto,
+} from "@skillsphere/shared-types";
+import { CreditCard, FileText, Printer, RefreshCw, Sparkles } from "lucide-react";
+import { CheckoutModal, type CheckoutTarget } from "@/components/billing/CheckoutModal";
 import { PageMeta } from "@/components/common/PageMeta";
 import { Badge } from "@/components/ui/Badge";
 import { Button, LinkButton } from "@/components/ui/Button";
@@ -19,11 +26,27 @@ import { useAuthStore } from "@/store/authStore";
 import { formatDateOnly } from "@/utils/dateTime";
 
 const PAYMENT_TONE: Record<PaymentRecordDto["status"], "teal" | "blue" | "amber" | "neutral"> = {
+  captured: "teal",
   paid: "teal",
   created: "blue",
   pending: "blue",
+  authorized: "blue",
   failed: "amber",
+  cancelled: "amber",
+  partially_refunded: "amber",
   refunded: "neutral",
+};
+
+const PAYMENT_LABEL: Record<PaymentRecordDto["status"], string> = {
+  captured: "Captured",
+  paid: "Paid",
+  created: "Created",
+  pending: "Pending",
+  authorized: "Authorized",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  partially_refunded: "Partially Refunded",
+  refunded: "Refunded",
 };
 
 export function BillingPage() {
@@ -32,6 +55,7 @@ export function BillingPage() {
   const [subscription, setSubscription] = useState<SubscriptionDto | null>(null);
   const [payments, setPayments] = useState<PaymentRecordDto[]>([]);
   const [invoice, setInvoice] = useState<InvoiceDto | null>(null);
+  const [retryTarget, setRetryTarget] = useState<CheckoutTarget | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [busySub, setBusySub] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -203,7 +227,14 @@ export function BillingPage() {
                                 ? "Learner Pro Annual"
                                 : "Learner Pro Monthly"}
                           </strong>
-                          <Badge tone={PAYMENT_TONE[payment.status]}>{payment.status}</Badge>
+                          <Badge tone={PAYMENT_TONE[payment.status]}>
+                            {PAYMENT_LABEL[payment.status]}
+                          </Badge>
+                          {payment.provider === "razorpay" ? (
+                            <Badge tone="neutral">
+                              Razorpay {payment.mode === "live" ? "Live" : "Test"}
+                            </Badge>
+                          ) : null}
                         </div>
                         <p className="mt-1 text-text-secondary">
                           {payment.invoiceNumber} •{" "}
@@ -212,23 +243,75 @@ export function BillingPage() {
                             language: user?.preferredLanguage,
                           })}{" "}
                           • {payment.currency} {payment.grossAmount}
+                          {payment.paymentMethod
+                            ? ` • via ${payment.paymentMethod.toUpperCase()}`
+                            : ""}
                         </p>
+                        {payment.providerOrderId ? (
+                          <p className="mt-0.5 text-[11px] text-text-secondary">
+                            Order: <span className="font-mono">{payment.providerOrderId}</span>
+                            {payment.providerPaymentId
+                              ? ` • Payment: ${payment.providerPaymentId}`
+                              : ""}
+                          </p>
+                        ) : null}
+                        {payment.failureReason ? (
+                          <p className="mt-0.5 text-[11px] text-red-600 dark:text-red-400">
+                            {payment.failureReason}
+                          </p>
+                        ) : null}
+                        {payment.refundedAmount && payment.refundedAmount > 0 ? (
+                          <p className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-300">
+                            Refunded: {payment.currency} {payment.refundedAmount}
+                            {payment.refundReason ? ` (${payment.refundReason})` : ""}
+                          </p>
+                        ) : null}
                       </div>
-                      {payment.status === "paid" || payment.status === "refunded" ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => void handleViewInvoice(payment.id)}
-                        >
-                          <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                          View Invoice
-                        </Button>
-                      ) : (
-                        <span className="text-[11px] font-medium text-text-secondary">
-                          Invoice pending completion
-                        </span>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isPaymentSettledStatus(payment.status) ||
+                        payment.status === "partially_refunded" ||
+                        payment.status === "refunded" ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void handleViewInvoice(payment.id)}
+                          >
+                            <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                            View Invoice
+                          </Button>
+                        ) : null}
+                        {!isPaymentSettledStatus(payment.status) &&
+                        !isPaymentRefundableStatus(payment.status) &&
+                        payment.status !== "refunded" ? (
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="sm"
+                            onClick={() =>
+                              setRetryTarget({
+                                itemType:
+                                  payment.itemType === "course_purchase"
+                                    ? "course"
+                                    : "subscription",
+                                title:
+                                  payment.courseTitle ??
+                                  (payment.planCode === "pro_annual"
+                                    ? "Learner Pro Annual"
+                                    : "Learner Pro Monthly"),
+                                ...(payment.courseId ? { courseId: payment.courseId } : {}),
+                                ...(payment.planCode ? { planCode: payment.planCode } : {}),
+                                currency: payment.currency,
+                                thumbnailUrl: payment.courseThumbnailUrl ?? null,
+                                retryPaymentId: payment.id,
+                              })
+                            }
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                            Retry Payment
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -237,6 +320,16 @@ export function BillingPage() {
           </Card>
         </Container>
       </section>
+
+      <CheckoutModal
+        target={retryTarget}
+        onClose={() => setRetryTarget(null)}
+        onSuccess={() => {
+          setRetryTarget(null);
+          setNotice("Payment confirmed and access unlocked.");
+          void loadBilling();
+        }}
+      />
 
       <Modal
         open={Boolean(invoice)}

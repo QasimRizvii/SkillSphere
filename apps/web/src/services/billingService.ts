@@ -2,6 +2,7 @@ import type {
   AdminPaymentsApiResponse,
   AdminPayoutCreateApiResponse,
   AdminPayoutsApiResponse,
+  BillingGatewayConfigApiResponse,
   BillingPlansApiResponse,
   CheckoutOrderApiResponse,
   InstitutionalInquiryApiResponse,
@@ -17,6 +18,7 @@ import type {
   InstitutionalInquiryDto,
   InvoiceDto,
   PaymentRecordDto,
+  PublicBillingGatewayConfigDto,
   SubscriptionDto,
   TeacherEarningsSummaryDto,
   TeacherPayoutDto,
@@ -29,6 +31,14 @@ import type {
   VerifyPaymentCallbackInput,
 } from "@skillsphere/validation";
 import { apiClient } from "@/services/apiClient";
+
+export async function getBillingGatewayConfig(): Promise<PublicBillingGatewayConfigDto> {
+  const response = await apiClient.get<BillingGatewayConfigApiResponse>("/billing/config");
+  if (!response.data.data?.gateway) {
+    throw new Error("Payment gateway config response was empty");
+  }
+  return response.data.data.gateway;
+}
 
 export async function getBillingPlans(): Promise<BillingPlanConfigDto> {
   const response = await apiClient.get<BillingPlansApiResponse>("/billing/plans");
@@ -69,6 +79,29 @@ export async function verifyPaymentCallback(input: VerifyPaymentCallbackInput): 
   const response = await apiClient.post<VerifyPaymentApiResponse>("/payments/verify", input);
   if (!response.data.data) {
     throw new Error("Payment verification response was empty");
+  }
+  return response.data.data;
+}
+
+export async function cancelPaymentOrder(
+  paymentId: string,
+  reason?: string,
+): Promise<PaymentRecordDto> {
+  const response = await apiClient.post<{
+    success: boolean;
+    message: string;
+    data: { payment: PaymentRecordDto } | null;
+  }>(`/payments/${paymentId}/cancel`, { ...(reason ? { reason } : {}) });
+  if (!response.data.data?.payment) {
+    throw new Error("Cancel payment response was empty");
+  }
+  return response.data.data.payment;
+}
+
+export async function retryPaymentOrder(paymentId: string): Promise<CheckoutOrderPayloadDto> {
+  const response = await apiClient.post<CheckoutOrderApiResponse>(`/payments/${paymentId}/retry`);
+  if (!response.data.data) {
+    throw new Error("Retry payment response was empty");
   }
   return response.data.data;
 }
@@ -136,12 +169,16 @@ export async function listAdminPayments(): Promise<PaymentRecordDto[]> {
 export async function refundAdminPayment(
   paymentId: string,
   reason: string,
+  amount?: number,
 ): Promise<PaymentRecordDto> {
   const response = await apiClient.post<{
     success: boolean;
     message: string;
     data: { payment: PaymentRecordDto } | null;
-  }>(`/admin/payments/${paymentId}/refund`, { reason });
+  }>(`/admin/payments/${paymentId}/refund`, {
+    reason,
+    ...(typeof amount === "number" && amount > 0 ? { amount } : {}),
+  });
   if (!response.data.data?.payment) {
     throw new Error("Refund response was empty");
   }

@@ -1,16 +1,18 @@
 import { useState } from "react";
-import type {
-  AdminBroadcastNotificationSummaryDto,
-  BillingPlanConfigDto,
-  CouponDto,
-  CourseCurrency,
-  InstitutionalInquiryDto,
-  MarketingCampaignChannel,
-  MarketingCampaignDto,
-  MarketingCampaignStatus,
-  NotificationBroadcastTarget,
-  PaymentRecordDto,
-  TeacherPayoutDto,
+import {
+  isPaymentRefundableStatus,
+  isPaymentSettledStatus,
+  type AdminBroadcastNotificationSummaryDto,
+  type BillingPlanConfigDto,
+  type CouponDto,
+  type CourseCurrency,
+  type InstitutionalInquiryDto,
+  type MarketingCampaignChannel,
+  type MarketingCampaignDto,
+  type MarketingCampaignStatus,
+  type NotificationBroadcastTarget,
+  type PaymentRecordDto,
+  type TeacherPayoutDto,
 } from "@skillsphere/shared-types";
 import { Banknote, Megaphone, Plus, RefreshCw, Send, Tag, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
@@ -32,7 +34,7 @@ interface AdminFinancePanelProps {
     proAnnualUsd: number;
     platformCommissionPercent: number;
   }) => Promise<void>;
-  onRefundPayment: (paymentId: string, reason: string) => void;
+  onRefundPayment: (paymentId: string, reason: string, amount?: number) => void;
   onCreatePayout: (input: {
     teacherId: string;
     amount: number;
@@ -82,6 +84,7 @@ export function AdminFinancePanel({
   );
 
   const [refundReason, setRefundReason] = useState("Customer refund requested");
+  const [partialRefundAmount, setPartialRefundAmount] = useState("");
   const [payoutTeacherId, setPayoutTeacherId] = useState("");
   const [payoutAmount, setPayoutAmount] = useState("");
   const [payoutCurrency, setPayoutCurrency] = useState<CourseCurrency>("INR");
@@ -119,56 +122,101 @@ export function AdminFinancePanel({
       {subTab === "transactions" ? (
         <Card>
           <CardContent className="space-y-3 p-4 text-xs">
-            <Input
-              label="Refund Reason (applied when clicking Refund)"
-              value={refundReason}
-              onChange={(e) => setRefundReason(e.target.value)}
-            />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Input
+                label="Refund Reason (applied when clicking Refund)"
+                value={refundReason}
+                onChange={(e) => setRefundReason(e.target.value)}
+              />
+              <Input
+                label="Optional Partial Refund Amount (leave blank for full refund)"
+                type="number"
+                min="1"
+                step="0.01"
+                placeholder="Full remaining balance"
+                value={partialRefundAmount}
+                onChange={(e) => setPartialRefundAmount(e.target.value)}
+              />
+            </div>
             {payments.length === 0 ? (
               <p className="py-4 text-text-secondary">No transactions recorded yet.</p>
             ) : (
               <div className="space-y-2">
-                {payments.map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-bg p-3"
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <strong className="text-text-main">{p.invoiceNumber}</strong>
-                        <Badge
-                          tone={
-                            p.status === "paid"
-                              ? "teal"
-                              : p.status === "refunded"
-                                ? "amber"
-                                : "neutral"
-                          }
-                        >
-                          {p.status}
-                        </Badge>
-                        {p.couponCode ? <Badge tone="violet">{p.couponCode}</Badge> : null}
+                {payments.map((p) => {
+                  const refunded = p.refundedAmount ?? 0;
+                  const remaining = Number(Math.max(0, p.grossAmount - refunded).toFixed(2));
+                  const customAmt = Number(partialRefundAmount);
+                  const requestedAmt =
+                    partialRefundAmount.trim() !== "" && Number.isFinite(customAmt) && customAmt > 0
+                      ? customAmt
+                      : undefined;
+                  return (
+                    <div
+                      key={p.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-bg p-3"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <strong className="text-text-main">{p.invoiceNumber}</strong>
+                          <Badge
+                            tone={
+                              isPaymentSettledStatus(p.status)
+                                ? "teal"
+                                : p.status === "refunded" || p.status === "partially_refunded"
+                                  ? "amber"
+                                  : "neutral"
+                            }
+                          >
+                            {p.status}
+                          </Badge>
+                          <Badge tone="neutral">
+                            {p.provider}
+                            {p.mode && p.provider === "razorpay" ? ` (${p.mode})` : ""}
+                          </Badge>
+                          {p.couponCode ? <Badge tone="violet">{p.couponCode}</Badge> : null}
+                        </div>
+                        <p className="text-text-secondary">
+                          {p.studentName
+                            ? `${p.studentName}${p.studentEmail ? ` (${p.studentEmail})` : ""} • `
+                            : ""}
+                          {p.courseTitle ?? p.planCode ?? p.itemType}
+                        </p>
+                        <p className="text-text-secondary">
+                          Gross: {p.currency === "USD" ? "$" : "₹"}
+                          {p.grossAmount}
+                          {p.discountAmount && p.discountAmount > 0
+                            ? ` (Discount ${p.currency === "USD" ? "$" : "₹"}${p.discountAmount})`
+                            : ""}{" "}
+                          • Fee {p.platformFeeAmount} / Teacher Net {p.teacherNetAmount} •{" "}
+                          {new Date(p.createdAt).toLocaleString()}
+                        </p>
+                        <p className="font-mono text-[11px] text-text-secondary">
+                          Payment ID: {p.providerPaymentId ?? p.id} • Order ID: {p.providerOrderId}
+                        </p>
+                        {refunded > 0 ? (
+                          <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                            Refunded {p.currency === "USD" ? "$" : "₹"}
+                            {refunded} of {p.grossAmount}
+                            {p.refundReason ? ` • ${p.refundReason}` : ""}
+                          </p>
+                        ) : null}
                       </div>
-                      <p className="text-text-secondary">
-                        {p.courseTitle ?? p.planCode ?? p.itemType} •{" "}
-                        {p.currency === "USD" ? "$" : "₹"}
-                        {p.grossAmount} (Fee {p.platformFeeAmount} / Teacher Net{" "}
-                        {p.teacherNetAmount}) • {new Date(p.createdAt).toLocaleString()}
-                      </p>
+                      {isPaymentRefundableStatus(p.status) && remaining > 0 ? (
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => onRefundPayment(p.id, refundReason, requestedAmt)}
+                          >
+                            {requestedAmt ? `Refund ${requestedAmt}` : "Full Refund"}
+                          </Button>
+                        </div>
+                      ) : null}
                     </div>
-                    {p.status === "paid" ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => onRefundPayment(p.id, refundReason)}
-                      >
-                        Refund
-                      </Button>
-                    ) : null}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </CardContent>

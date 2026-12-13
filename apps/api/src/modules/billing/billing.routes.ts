@@ -1,4 +1,5 @@
 import {
+  cancelPaymentSchema,
   cancelSubscriptionSchema,
   createCheckoutOrderSchema,
   createTeacherPayoutSchema,
@@ -14,6 +15,7 @@ import type { BillingController } from "./billing.controller.js";
 
 export function createBillingRouter(options: { controller: BillingController }): ExpressRouter {
   const router: ExpressRouter = Router();
+  router.get("/config", options.controller.getGatewayConfig);
   router.get("/plans", options.controller.getPlans);
   router.post(
     "/institutional-inquiries",
@@ -40,6 +42,13 @@ export function createPaymentsRouter(options: {
     validateRequest({ body: verifyPaymentCallbackSchema }),
     options.controller.verifyPaymentCallback,
   );
+  router.post(
+    "/:paymentId/cancel",
+    options.requireAuth,
+    validateRequest({ body: cancelPaymentSchema }),
+    options.controller.cancelPayment,
+  );
+  router.post("/:paymentId/retry", options.requireAuth, options.controller.retryPayment);
   router.get("/me", options.requireAuth, options.controller.listMyPayments);
   router.get("/me/:paymentId/invoice", options.requireAuth, options.controller.getPaymentInvoice);
   return router;
@@ -63,6 +72,7 @@ export function createSubscriptionsRouter(options: {
 export function createWebhooksRouter(options: { controller: BillingController }): ExpressRouter {
   const router: ExpressRouter = Router();
   router.post("/payments", options.controller.handlePaymentWebhook);
+  router.post("/razorpay", options.controller.handlePaymentWebhook);
   return router;
 }
 

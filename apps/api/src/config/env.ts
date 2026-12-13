@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { nonEmptyStringSchema } from "@skillsphere/validation";
 import dotenv from "dotenv";
 import { z } from "zod";
+import { resolveAndValidateRazorpayConfig } from "../integrations/payments/razorpayConfig.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -55,6 +56,15 @@ const envSchema = z.object({
     .trim()
     .min(16)
     .default("dev_only_live_video_room_signing_secret_32"),
+  RAZORPAY_ENABLED: z
+    .enum(["true", "false"])
+    .optional()
+    .default("false")
+    .transform((value) => value === "true"),
+  RAZORPAY_MODE: z.enum(["test", "live"]).optional().default("test"),
+  RAZORPAY_KEY_ID: z.string().trim().optional().default(""),
+  RAZORPAY_KEY_SECRET: z.string().trim().optional().default(""),
+  RAZORPAY_WEBHOOK_SECRET: z.string().trim().optional().default(""),
   PAYMENT_PROVIDER: z.enum(["sandbox", "razorpay", "stripe"]).default("sandbox"),
   PAYMENT_KEY_ID: z.string().trim().default("sandbox_key_id"),
   PAYMENT_KEY_SECRET: z
@@ -118,6 +128,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
       "Invalid environment configuration: CORS_ORIGINS must specify at least one explicit origin in production",
     );
   }
+
+  resolveAndValidateRazorpayConfig(parsed.data);
 
   return parsed.data;
 }

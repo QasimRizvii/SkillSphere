@@ -918,6 +918,7 @@ export function CourseDetailPage() {
                         title: course.title,
                         courseId: course.id,
                         currency: course.pricing.currency,
+                        thumbnailUrl: course.thumbnailUrl,
                       })
                     }
                   >

@@ -388,4 +388,140 @@ describe("SkillSphere M8 Monetization: Pricing Checkout, Course Purchase, Billin
     await user.click(screen.getByRole("button", { name: /Save Pricing & Commission/i }));
     expect(updateSpy).toHaveBeenCalled();
   });
+
+  it("opens Razorpay Standard Checkout when Razorpay session is returned and verifies callback", async () => {
+    const user = userEvent.setup();
+
+    useAuthStore.setState({
+      accessToken: "mock-token",
+      user: makeUser(),
+      isInitialized: true,
+    });
+
+    vi.spyOn(courseService, "getPublicCourseDetail").mockResolvedValue(PAID_COURSE);
+    vi.spyOn(learningService, "listMyEnrollments").mockResolvedValue([]);
+
+    const razorpayOrder: CheckoutOrderPayloadDto = {
+      payment: {
+        id: "pay-rzp-ui-1",
+        invoiceNumber: "INV-2026-RZP01",
+        userId: "user-1",
+        itemType: "course_purchase",
+        courseId: "course-paid-1",
+        courseTitle: "Production Payments & Ledgers",
+        courseSlug: "production-payments",
+        planCode: null,
+        teacherId: "teacher-1",
+        originalAmount: 500,
+        grossAmount: 500,
+        amountSubunits: 50000,
+        discountAmount: 0,
+        couponCode: null,
+        platformFeeAmount: 100,
+        teacherNetAmount: 400,
+        currency: "INR",
+        provider: "razorpay",
+        mode: "test",
+        providerOrderId: "order_RzpUi001",
+        providerPaymentId: null,
+        status: "created",
+        failureReason: null,
+        refundedAt: null,
+        refundReason: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      provider: "razorpay",
+      mode: "test",
+      razorpay: {
+        keyId: "rzp_test_uiKey123",
+        orderId: "order_RzpUi001",
+        amountSubunits: 50000,
+        currency: "INR",
+        name: "SkillSphere AI",
+        description: "Production Payments & Ledgers",
+        prefill: { name: "Amina Learner", email: "amina@example.com" },
+        notes: { internalPaymentId: "pay-rzp-ui-1" },
+        mode: "test",
+      },
+    };
+
+    vi.spyOn(billingService, "createCheckoutOrder").mockResolvedValue(razorpayOrder);
+    const verifySpy = vi.spyOn(billingService, "verifyPaymentCallback").mockResolvedValue({
+      payment: {
+        ...razorpayOrder.payment,
+        providerPaymentId: "pay_RzpUiSuccess1",
+        status: "captured",
+      },
+      enrolledCourseSlug: "production-payments",
+    });
+
+    vi.spyOn(learningService, "getCoursePlayer").mockResolvedValue({
+      course: PAID_COURSE,
+      enrollment: {
+        id: "enr-1",
+        userId: "user-1",
+        courseId: "course-paid-1",
+        status: "active",
+        enrolledAt: new Date().toISOString(),
+        lastAccessedAt: new Date().toISOString(),
+        lastLessonId: "les-1",
+        progressPercent: 0,
+        completedLessonsCount: 0,
+        totalLessonsSnapshot: 1,
+        completedAt: null,
+        certificateId: null,
+        certificateNumber: null,
+      },
+      lessonProgress: [],
+    });
+
+    (
+      window as Window & {
+        Razorpay?: new (options: {
+          handler?: (payload: {
+            razorpay_payment_id: string;
+            razorpay_order_id: string;
+            razorpay_signature: string;
+          }) => void;
+        }) => { open: () => void; on: () => void };
+      }
+    ).Razorpay = class MockRazorpay {
+      constructor(
+        private readonly opts: {
+          handler?: (p: {
+            razorpay_payment_id: string;
+            razorpay_order_id: string;
+            razorpay_signature: string;
+          }) => void;
+        },
+      ) {}
+      public on() {}
+      public open() {
+        this.opts.handler?.({
+          razorpay_payment_id: "pay_RzpUiSuccess1",
+          razorpay_order_id: "order_RzpUi001",
+          razorpay_signature: "sig_rzp_ui_valid",
+        });
+      }
+    };
+
+    renderAt("/courses/production-payments");
+
+    await user.click(await screen.findByRole("button", { name: /Buy Course & Enroll/i }));
+    expect(await screen.findByText(/RAZORPAY TEST MODE/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Proceed to Payment/i }));
+
+    expect(verifySpy).toHaveBeenCalledWith({
+      orderId: "pay-rzp-ui-1",
+      providerOrderId: "order_RzpUi001",
+      providerPaymentId: "pay_RzpUiSuccess1",
+      providerSignature: "sig_rzp_ui_valid",
+      simulateFailure: false,
+      failureReason: "",
+    });
+    expect(await screen.findByText(/HMAC Signatures/i)).toBeInTheDocument();
+
+    delete (window as { Razorpay?: unknown }).Razorpay;
+  });
 });

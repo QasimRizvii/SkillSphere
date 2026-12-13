@@ -4,7 +4,58 @@ export type BillingPlanCode = "free" | "pro_monthly" | "pro_annual" | "instituti
 
 export type PaymentOrderType = "course_purchase" | "subscription" | "institutional_inquiry";
 
-export type PaymentStatus = "created" | "pending" | "paid" | "failed" | "refunded";
+export type PaymentGatewayMode = "sandbox" | "test" | "live";
+
+export type PaymentStatus =
+  | "created"
+  | "pending"
+  | "authorized"
+  | "captured"
+  | "paid"
+  | "failed"
+  | "cancelled"
+  | "refunded"
+  | "partially_refunded";
+
+export function isPaymentSettledStatus(status: PaymentStatus): boolean {
+  return status === "captured" || status === "paid";
+}
+
+export function isPaymentRefundableStatus(status: PaymentStatus): boolean {
+  return status === "captured" || status === "paid" || status === "partially_refunded";
+}
+
+export interface PaymentRefundEntryDto {
+  refundId: string;
+  amount: number;
+  reason: string;
+  status: "pending" | "processed" | "failed";
+  createdAt: string;
+}
+
+export interface PublicBillingGatewayConfigDto {
+  enabled: boolean;
+  provider: string;
+  mode: PaymentGatewayMode;
+  keyId: string | null;
+  checkoutScriptUrl: string | null;
+}
+
+export interface RazorpayCheckoutSessionDto {
+  keyId: string;
+  orderId: string;
+  amountSubunits: number;
+  currency: CourseCurrency;
+  name: string;
+  description: string;
+  image?: string | null;
+  prefill: {
+    name: string;
+    email: string;
+  };
+  notes: Record<string, string>;
+  mode: "test" | "live";
+}
 
 export type SubscriptionStatus = "active" | "past_due" | "cancelled" | "expired";
 
@@ -35,25 +86,35 @@ export interface PaymentRecordDto {
   id: string;
   invoiceNumber: string;
   userId: string;
+  studentName?: string;
+  studentEmail?: string;
   itemType: "course_purchase" | "subscription";
   courseId: string | null;
   courseTitle?: string;
   courseSlug?: string;
+  courseThumbnailUrl?: string | null;
   planCode: "pro_monthly" | "pro_annual" | null;
   teacherId: string | null;
+  originalAmount?: number;
   grossAmount: number;
+  amountSubunits?: number;
   discountAmount?: number;
   couponCode?: string | null;
   platformFeeAmount: number;
   teacherNetAmount: number;
   currency: CourseCurrency;
   provider: string;
+  mode?: PaymentGatewayMode;
   providerOrderId: string;
   providerPaymentId: string | null;
+  paymentMethod?: string | null;
   status: PaymentStatus;
   failureReason: string | null;
   refundedAt: string | null;
   refundReason: string | null;
+  refundedAmount?: number;
+  refunds?: PaymentRefundEntryDto[];
+  cancelledAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -61,6 +122,8 @@ export interface PaymentRecordDto {
 export interface CheckoutOrderPayloadDto {
   payment: PaymentRecordDto;
   provider: string;
+  mode?: PaymentGatewayMode;
+  razorpay?: RazorpayCheckoutSessionDto;
   sandboxPaymentId?: string;
   sandboxSignature?: string;
 }

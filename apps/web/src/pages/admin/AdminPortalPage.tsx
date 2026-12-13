@@ -985,16 +985,23 @@ export function AdminPortalPage({ initialSection }: { initialSection?: AdminSect
                   setBillingConfig(await updateAdminBillingSettings(input));
                 }, "Billing plans & commission settings saved.");
               }}
-              onRefundPayment={(paymentId, reason) =>
+              onRefundPayment={(paymentId, reason, amount) =>
                 setPendingConfirm({
-                  title: "Issue Payment Refund?",
-                  body: "Refunding reverses learner course/Pro access and cannot be undone automatically.",
+                  title: amount
+                    ? `Issue Partial Refund (${amount})?`
+                    : "Issue Full Payment Refund?",
+                  body: amount
+                    ? "Issues a partial gateway refund for this transaction while keeping audit history intact."
+                    : "Full refund reverses learner course/Pro access and cannot be undone automatically.",
                   confirmLabel: "Confirm Refund",
                   onConfirm: async () => {
-                    await runAction(async () => {
-                      await refundAdminPayment(paymentId, reason);
-                      await loadSectionData("finance");
-                    }, "Payment refunded and access revoked.");
+                    await runAction(
+                      async () => {
+                        await refundAdminPayment(paymentId, reason, amount);
+                        await loadSectionData("finance");
+                      },
+                      amount ? "Partial refund processed." : "Payment refunded and access revoked.",
+                    );
                   },
                 })
               }

@@ -45,9 +45,16 @@ export const updateBillingSettingsSchema = z
   })
   .strict();
 
+export const cancelPaymentSchema = z
+  .object({
+    reason: z.string().trim().max(240).optional().default("Checkout cancelled by student"),
+  })
+  .strict();
+
 export const refundPaymentSchema = z
   .object({
     reason: z.string().trim().min(4, "Provide a refund reason").max(300),
+    amount: z.coerce.number().positive("Refund amount must be positive").max(10_000_000).optional(),
   })
   .strict();
 
@@ -82,6 +89,7 @@ export type CreateCheckoutOrderInput = z.infer<typeof createCheckoutOrderSchema>
 export type VerifyPaymentCallbackInput = z.infer<typeof verifyPaymentCallbackSchema>;
 export type CancelSubscriptionInput = z.infer<typeof cancelSubscriptionSchema>;
 export type UpdateBillingSettingsInput = z.infer<typeof updateBillingSettingsSchema>;
+export type CancelPaymentInput = z.infer<typeof cancelPaymentSchema>;
 export type RefundPaymentInput = z.infer<typeof refundPaymentSchema>;
 export type CreateTeacherPayoutInput = z.infer<typeof createTeacherPayoutSchema>;
 export type InstitutionalInquiryInput = z.infer<typeof institutionalInquirySchema>;
