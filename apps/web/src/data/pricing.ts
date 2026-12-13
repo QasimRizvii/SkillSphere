@@ -41,25 +41,6 @@ export const PRICING_TIERS: PricingTier[] = [
     ],
   },
   {
-    id: "educator-studio",
-    name: "Educator Studio",
-    audience: "Verified Teachers & Creators",
-    badge: "80% Revenue Share",
-    monthlyPriceInr: 0,
-    annualMonthlyPriceInr: 0,
-    description:
-      "Publish free or paid courses and host scheduled live classes with zero monthly subscription fee—you retain 80% of paid course revenue after a 20% platform commission.",
-    ctaLabel: "Apply to Teach",
-    ctaTo: "/teach",
-    features: [
-      "Use one unified account for learning & teaching",
-      "Publish unlimited free and paid courses after admin approval",
-      "Schedule open or enrolled-only live classes",
-      "Generate draft multiple-choice quizzes with AI assistance",
-      "Live earnings dashboard, commission split & payout tracking",
-    ],
-  },
-  {
     id: "institutional",
     name: "Institutions & Teams",
     audience: "Universities, Bootcamps & Enterprises",
@@ -79,34 +60,3 @@ export const PRICING_TIERS: PricingTier[] = [
     ],
   },
 ];
-
-export const PRICING_COMPARISON_ROWS = [
-  {
-    capability: "Free published courses",
-    starter: "Included",
-    pro: "Included",
-    educator: "Publish unlimited",
-    institution: "Included + Cohort Tracks",
-  },
-  {
-    capability: "Paid courses & revenue split",
-    starter: "Pay per course",
-    pro: "Pay per course",
-    educator: "80% teacher / 20% platform",
-    institution: "Custom seat quote",
-  },
-  {
-    capability: "AI Tutor, Roadmaps & Insights",
-    starter: "10 req/day (120/mo)",
-    pro: "60 req/day (1,200/mo)",
-    educator: "AI Quiz Draft Studio",
-    institution: "Pro quota per seat",
-  },
-  {
-    capability: "Verified completion certificates",
-    starter: "Included on completion",
-    pro: "Included on completion",
-    educator: "Auto-issued to learners",
-    institution: "Public verification IDs",
-  },
-] as const;

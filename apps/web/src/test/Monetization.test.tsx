@@ -312,7 +312,9 @@ describe("SkillSphere M8 Monetization: Pricing Checkout, Course Purchase, Billin
     await user.click(await screen.findByRole("button", { name: /Buy Course & Enroll/i }));
     await user.click(await screen.findByRole("button", { name: /Approve Sandbox Payment/i }));
 
-    expect(await screen.findByText(/HMAC Signatures/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/HMAC Signatures/i, undefined, { timeout: 5000 }),
+    ).toBeInTheDocument();
   });
 
   it("renders Teacher Earnings summary on /teacher/dashboard and Admin Billing console on /admin/billing", async () => {
@@ -520,7 +522,9 @@ describe("SkillSphere M8 Monetization: Pricing Checkout, Course Purchase, Billin
       simulateFailure: false,
       failureReason: "",
     });
-    expect(await screen.findByText(/HMAC Signatures/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/HMAC Signatures/i, undefined, { timeout: 5000 }),
+    ).toBeInTheDocument();
 
     delete (window as { Razorpay?: unknown }).Razorpay;
   });

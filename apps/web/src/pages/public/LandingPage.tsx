@@ -19,7 +19,6 @@ import {
   PlayCircle,
   PlaySquare,
   Quote,
-  ShieldCheck,
   Star,
   UserCheck,
   Users,
@@ -297,40 +296,6 @@ export function LandingPage() {
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-y-0 left-0 hidden w-24 bg-gradient-to-r from-[#F8F7FC]/75 to-transparent dark:from-surface-card/70 lg:block"
                 />
-              </div>
-
-              <div className="mt-3 flex justify-end sm:mt-0">
-                <div className="sm:absolute sm:right-5 sm:top-5 sm:rounded-2xl sm:border sm:border-border-subtle sm:bg-white/95 sm:px-4 sm:py-3 sm:shadow-xl sm:backdrop-blur-md dark:sm:bg-surface-card/95">
-                  <div className="flex items-center gap-3">
-                    <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#5422A8]/10 text-[#5422A8] dark:bg-violet-500/20 dark:text-violet-300">
-                      <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-                    </span>
-                    <div>
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-text-secondary">
-                        SkillSphere AI Community
-                      </p>
-                      <p className="text-sm font-extrabold text-text-main">
-                        {totalStudents > 0
-                          ? `${totalStudents.toLocaleString()} Active Learners`
-                          : `${totalPublishedCourses} Published Courses`}
-                      </p>
-                      <div className="mt-0.5 flex items-center gap-1">
-                        {Array.from({ length: 5 }).map((_, i) => (
-                          <Star
-                            key={i}
-                            className="h-3 w-3 fill-amber-400 text-amber-400"
-                            aria-hidden="true"
-                          />
-                        ))}
-                        <span className="ml-1 text-[10px] font-medium text-text-secondary">
-                          {totalReviews > 0
-                            ? `${totalReviews} Verified Reviews`
-                            : "AI Study Tutor Enabled"}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
               </div>
             </div>
           </div>

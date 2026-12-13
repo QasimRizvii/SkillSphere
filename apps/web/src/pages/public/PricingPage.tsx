@@ -12,7 +12,7 @@ import { Container } from "@/components/ui/Container";
 import { Input, Textarea } from "@/components/ui/FormControls";
 import { Modal } from "@/components/ui/Modal";
 import { SectionHeading } from "@/components/ui/SectionHeading";
-import { PRICING_COMPARISON_ROWS, PRICING_TIERS } from "@/data/pricing";
+import { PRICING_TIERS } from "@/data/pricing";
 import { ApiClientError } from "@/services/apiClient";
 import { getBillingPlans, submitInstitutionalInquiry } from "@/services/billingService";
 import { useAuthStore } from "@/store/authStore";
@@ -103,7 +103,7 @@ export function PricingPage() {
     <>
       <PageMeta
         title="Pricing & Plans"
-        description={`Explore transparent SkillSphere pricing—free community courses, ₹${proAnnualMonthlyPrice}–₹${proMonthlyPrice}/month Learner Pro AI subscription, zero-fee Educator Studio, and institutional options.`}
+        description={`Explore transparent SkillSphere pricing—free community courses, ₹${proAnnualMonthlyPrice}–₹${proMonthlyPrice}/month Learner Pro AI subscription, and institutional options.`}
       />
 
       <section className="border-b border-border-subtle bg-surface-card py-14 sm:py-20">
@@ -114,7 +114,7 @@ export function PricingPage() {
             eyebrow="Transparent Pricing"
             eyebrowTone="violet"
             title="Start free. Upgrade only for what accelerates your growth."
-            description={`Enroll in free community courses at ₹0, unlock expanded Learner Pro AI capacity from ₹${proAnnualMonthlyPrice}–${proMonthlyPrice}/month, or teach globally with zero monthly educator fee.`}
+            description={`Enroll in free community courses at ₹0, unlock expanded Learner Pro AI capacity from ₹${proAnnualMonthlyPrice}–${proMonthlyPrice}/month, or request an institutional plan.`}
           />
 
           <div className="mt-8 flex justify-center">
@@ -175,7 +175,7 @@ export function PricingPage() {
 
       <section className="py-14 sm:py-20">
         <Container>
-          <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
             {PRICING_TIERS.map((tier) => {
               const activePrice =
                 tier.id === "learner-pro"
@@ -220,11 +220,7 @@ export function PricingPage() {
                       ) : activePrice === 0 ? (
                         <>
                           <span className="text-3xl font-extrabold text-text-main">₹0</span>
-                          <span className="text-xs text-text-secondary">
-                            {tier.id === "educator-studio"
-                              ? "/ monthly platform fee"
-                              : "free forever"}
-                          </span>
+                          <span className="text-xs text-text-secondary">free forever</span>
                         </>
                       ) : (
                         <>
@@ -314,53 +310,6 @@ export function PricingPage() {
                 </Card>
               );
             })}
-          </div>
-
-          {/* Comparison Table */}
-          <div className="mt-16 overflow-hidden rounded-2xl border border-border-subtle bg-surface-card shadow-xs">
-            <div className="border-b border-border-subtle px-6 py-5">
-              <h2 className="text-lg font-bold text-text-main">Plan Capability Comparison</h2>
-              <p className="mt-1 text-sm text-text-secondary">
-                Side-by-side breakdown of free Starter access, Learner Pro (₹99/mo billed annually
-                or ₹149/mo monthly), Educator Studio, and Institutional options.
-              </p>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-sm">
-                <thead className="bg-surface-bg text-xs font-semibold uppercase tracking-wider text-text-secondary">
-                  <tr>
-                    <th scope="col" className="px-6 py-3.5">
-                      Capability
-                    </th>
-                    <th scope="col" className="px-6 py-3.5">
-                      Starter
-                    </th>
-                    <th scope="col" className="px-6 py-3.5 text-brand-primary">
-                      Learner Pro
-                    </th>
-                    <th scope="col" className="px-6 py-3.5">
-                      Educator Studio
-                    </th>
-                    <th scope="col" className="px-6 py-3.5">
-                      Institutions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-subtle">
-                  {PRICING_COMPARISON_ROWS.map((row) => (
-                    <tr key={row.capability}>
-                      <th scope="row" className="px-6 py-4 font-medium text-text-main">
-                        {row.capability}
-                      </th>
-                      <td className="px-6 py-4 text-text-secondary">{row.starter}</td>
-                      <td className="px-6 py-4 font-medium text-brand-primary">{row.pro}</td>
-                      <td className="px-6 py-4 text-text-secondary">{row.educator}</td>
-                      <td className="px-6 py-4 text-text-secondary">{row.institution}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
           </div>
         </Container>
       </section>
