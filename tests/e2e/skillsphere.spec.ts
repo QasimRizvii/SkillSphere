@@ -52,18 +52,20 @@ test.describe("SkillSphere M9 End-to-End Critical User Journeys", () => {
 
     await page.goto("/");
     await expect(
-      page.getByRole("heading", { level: 1, name: /Learn skills\. Build your future\./i }),
+      page.getByRole("heading", {
+        level: 1,
+        name: /Upgrade Your Skills\.\s*Advance Your Future\./i,
+      }),
     ).toBeVisible();
 
-    await expect(page.getByRole("banner").getByRole("link", { name: /^Log In$/i })).toBeVisible();
     await expect(
-      page.getByRole("banner").getByRole("link", { name: /^Sign Up Free$/i }),
+      page.getByRole("banner").getByRole("link", { name: /Login \/ Sign Up/i }),
     ).toBeVisible();
 
     const footerBg = await page
       .getByRole("contentinfo")
       .evaluate((el) => window.getComputedStyle(el).backgroundColor);
-    expect(footerBg).toBe("rgb(11, 11, 11)");
+    expect(footerBg).toBe("rgb(23, 17, 43)");
 
     const publicRoutes = ["/", "/how-it-works", "/teach", "/pricing", "/about", "/faq", "/contact"];
     for (const route of publicRoutes) {

@@ -119,15 +119,17 @@ export class AdminService {
   }
 
   public async getPublicPlatformConfig(): Promise<PublicPlatformConfigDto> {
-    const [settings, cmsState, featureFlags] = await Promise.all([
+    const [settings, cmsState, featureFlags, stats] = await Promise.all([
       this.adminRepo.getSettings(),
       this.adminRepo.getCmsState(),
       this.adminRepo.getPublicFeatureFlags(),
+      this.adminRepo.getPublicStats(),
     ]);
     return {
       settings,
       cms: cmsState.published,
       featureFlags,
+      stats,
     };
   }
 

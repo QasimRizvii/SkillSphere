@@ -26,6 +26,7 @@ import {
   type PlatformCmsContentDto,
   type PlatformCmsStateDto,
   type PlatformSettingsDto,
+  type PublicPlatformStatsDto,
 } from "@skillsphere/shared-types";
 import type {
   CreateContactSubmissionInput,
@@ -352,6 +353,63 @@ export class AdminRepository {
       published: cloneCmsContent(doc.published),
       publishedAt: doc.publishedAt ? doc.publishedAt.toISOString() : null,
       updatedAt: doc.updatedAt.toISOString(),
+    };
+  }
+
+  public async getPublicStats(): Promise<PublicPlatformStatsDto> {
+    if (!this.isMongoReady()) {
+      const users =
+        this.authRepo instanceof InMemoryAuthRepository ? [...this.authRepo.users.values()] : [];
+      const courses =
+        this.courseRepo instanceof InMemoryCourseRepository
+          ? [...this.courseRepo.courses.values()]
+          : [];
+      const published = courses.filter((c) => c.status === "published");
+      const totalReviews = published.reduce((sum, c) => sum + c.ratingCount, 0);
+      const weightedRating = published.reduce((sum, c) => sum + c.ratingAverage * c.ratingCount, 0);
+      return {
+        totalStudents: users.filter((u) => u.status === "active" && u.adminRole === "none").length,
+        totalPublishedCourses: published.length,
+        totalInstructors: users.filter(
+          (u) => u.status === "active" && u.capabilities.teacher && u.teacherStatus === "approved",
+        ).length,
+        totalReviews,
+        satisfactionPercent:
+          totalReviews > 0 ? Math.round((weightedRating / totalReviews / 5) * 100) : null,
+      };
+    }
+
+    const [totalStudents, totalPublishedCourses, totalInstructors, ratingAgg] = await Promise.all([
+      UserModel.countDocuments({ status: "active", adminRole: "none" }),
+      CourseModel.countDocuments({ status: "published" }),
+      UserModel.countDocuments({
+        status: "active",
+        "capabilities.teacher": true,
+        teacherStatus: "approved",
+      }),
+      CourseModel.aggregate<{ totalReviews: number; weightedSum: number }>([
+        { $match: { status: "published", ratingCount: { $gt: 0 } } },
+        {
+          $group: {
+            _id: null,
+            totalReviews: { $sum: "$ratingCount" },
+            weightedSum: { $sum: { $multiply: ["$ratingAverage", "$ratingCount"] } },
+          },
+        },
+      ]),
+    ]);
+
+    const agg = ratingAgg[0];
+    const totalReviews = agg?.totalReviews ?? 0;
+    const satisfactionPercent =
+      totalReviews > 0 && agg ? Math.round((agg.weightedSum / totalReviews / 5) * 100) : null;
+
+    return {
+      totalStudents,
+      totalPublishedCourses,
+      totalInstructors,
+      totalReviews,
+      satisfactionPercent,
     };
   }
 

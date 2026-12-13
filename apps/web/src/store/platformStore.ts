@@ -3,6 +3,7 @@ import type {
   FeatureFlagSettingDto,
   PlatformCmsContentDto,
   PlatformSettingsDto,
+  PublicPlatformStatsDto,
   PublicUserDto,
 } from "@skillsphere/shared-types";
 import { isPrivilegedAdminRole } from "@skillsphere/shared-types";
@@ -13,6 +14,7 @@ interface PlatformState {
   settings: PlatformSettingsDto | null;
   cms: PlatformCmsContentDto | null;
   featureFlags: FeatureFlagSettingDto[];
+  stats: PublicPlatformStatsDto | null;
   loaded: boolean;
   loadPlatformConfig: () => Promise<void>;
   refreshPlatformConfig: () => Promise<void>;
@@ -24,6 +26,7 @@ export const usePlatformStore = create<PlatformState>((set, get) => ({
   settings: null,
   cms: null,
   featureFlags: [],
+  stats: null,
   loaded: false,
 
   loadPlatformConfig: async () => {
@@ -35,6 +38,7 @@ export const usePlatformStore = create<PlatformState>((set, get) => ({
             settings: data.settings,
             cms: data.cms,
             featureFlags: data.featureFlags ?? [],
+            stats: data.stats ?? null,
             loaded: true,
           });
         })
@@ -55,6 +59,7 @@ export const usePlatformStore = create<PlatformState>((set, get) => ({
         settings: data.settings,
         cms: data.cms,
         featureFlags: data.featureFlags ?? [],
+        stats: data.stats ?? null,
         loaded: true,
       });
     } catch {

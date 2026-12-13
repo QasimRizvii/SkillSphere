@@ -5,48 +5,39 @@ export interface NavItem {
 
 export const PRIMARY_NAV_ITEMS: NavItem[] = [
   { label: "Home", to: "/" },
-  { label: "Explore Courses", to: "/courses" },
-  { label: "Learning Paths", to: "/#learning-paths" },
-  { label: "AI Learning", to: "/ai-hub" },
+  { label: "Courses", to: "/courses" },
+  { label: "Categories", to: "/#categories" },
+  { label: "About Us", to: "/about" },
+  { label: "Instructors", to: "/#instructors" },
+  { label: "Blog", to: "/#blog" },
+  { label: "Contact", to: "/contact" },
+];
+
+export const FOOTER_QUICK_LINKS: NavItem[] = [
+  { label: "About Us", to: "/about" },
+  { label: "Courses", to: "/courses" },
+  { label: "Instructors", to: "/#instructors" },
+  { label: "Pricing", to: "/pricing" },
+  { label: "Blog", to: "/#blog" },
+  { label: "Contact Us", to: "/contact" },
+];
+
+export const FOOTER_SUPPORT_LINKS: NavItem[] = [
+  { label: "Help Center", to: "/how-it-works" },
+  { label: "FAQ", to: "/faq" },
+  { label: "Terms & Conditions", to: "/terms" },
+  { label: "Privacy Policy", to: "/privacy" },
+  { label: "Refund Policy", to: "/refund-policy" },
+  { label: "Contact Support", to: "/contact" },
 ];
 
 export const FOOTER_COLUMNS = [
   {
-    title: "Platform",
-    links: [
-      { label: "Course Discovery", to: "/courses" },
-      { label: "How It Works", to: "/how-it-works" },
-      { label: "Live Classes", to: "/live-classes" },
-      { label: "Pricing & Learner Pro", to: "/pricing" },
-      { label: "Institutional Plans", to: "/institutional" },
-    ],
+    title: "Quick Links",
+    links: FOOTER_QUICK_LINKS,
   },
   {
-    title: "Learning & Teaching",
-    links: [
-      { label: "AI & Machine Learning", to: "/courses?category=ai-ml" },
-      { label: "Software Engineering", to: "/courses?category=software-engineering" },
-      { label: "Product & UI Design", to: "/courses?category=product-design" },
-      { label: "Teacher Sign In", to: "/login?role=teacher" },
-      { label: "Verify Certificate", to: "/verify" },
-    ],
-  },
-  {
-    title: "Company & Support",
-    links: [
-      { label: "About SkillSphere", to: "/about" },
-      { label: "Frequently Asked Questions", to: "/faq" },
-      { label: "Contact & Support", to: "/contact" },
-    ],
-  },
-  {
-    title: "Legal",
-    links: [
-      { label: "Terms of Service", to: "/terms" },
-      { label: "Privacy Policy", to: "/privacy" },
-      { label: "Refund Policy", to: "/refund-policy" },
-      { label: "Teacher Agreement", to: "/teacher-agreement" },
-      { label: "Copyright & DMCA", to: "/copyright-policy" },
-    ],
+    title: "Support",
+    links: FOOTER_SUPPORT_LINKS,
   },
 ] as const;

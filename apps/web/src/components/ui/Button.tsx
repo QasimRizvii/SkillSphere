@@ -7,7 +7,7 @@ type ButtonSize = "sm" | "md" | "lg";
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-brand-primary text-white shadow-[0_1px_2px_rgba(124,58,237,0.35)] hover:bg-brand-primary-hover active:scale-[0.99] focus:ring-brand-primary/30",
+    "bg-brand-primary text-white shadow-[0_2px_8px_rgba(84,34,168,0.28)] hover:bg-brand-primary-hover active:scale-[0.99] focus:ring-brand-primary/30",
   secondary:
     "bg-brand-secondary text-white shadow-[0_1px_2px_rgba(37,99,235,0.28)] hover:bg-blue-700 active:scale-[0.99] focus:ring-brand-secondary/30",
   outline:

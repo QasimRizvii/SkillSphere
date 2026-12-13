@@ -1,29 +1,36 @@
 import { useId } from "react";
 import type { DemoCourse } from "@/types/app";
+import { cn } from "@/utils/cn";
 
 const THEME_PALETTES: Record<
   DemoCourse["thumbnailTheme"],
   { start: string; end: string; accent: string }
 > = {
-  violet: { start: "#7C3AED", end: "#2563EB", accent: "#14B8A6" },
-  blue: { start: "#2563EB", end: "#0EA5E9", accent: "#7C3AED" },
+  violet: { start: "#5422A8", end: "#7138C8", accent: "#14B8A6" },
+  blue: { start: "#2563EB", end: "#0EA5E9", accent: "#7138C8" },
   teal: { start: "#0D9488", end: "#2563EB", accent: "#A855F7" },
-  indigo: { start: "#4F46E5", end: "#7C3AED", accent: "#14B8A6" },
+  indigo: { start: "#4F46E5", end: "#5422A8", accent: "#14B8A6" },
 };
 
 interface CourseThumbnailProps {
   title: string;
   categoryName: string;
   theme: DemoCourse["thumbnailTheme"];
+  className?: string;
 }
 
-export function CourseThumbnail({ title, categoryName, theme }: CourseThumbnailProps) {
+export function CourseThumbnail({ title, categoryName, theme, className }: CourseThumbnailProps) {
   const palette = THEME_PALETTES[theme];
   const uniqueId = useId();
   const gradientId = `course-grad-${uniqueId}`;
 
   return (
-    <div className="relative aspect-[16/9] w-full overflow-hidden rounded-t-2xl border-b border-border-subtle">
+    <div
+      className={cn(
+        "relative aspect-[16/9] w-full overflow-hidden rounded-t-2xl border-b border-border-subtle",
+        className,
+      )}
+    >
       <svg
         viewBox="0 0 640 360"
         className="h-full w-full object-cover"

@@ -110,10 +110,19 @@ export interface FeatureFlagSettingDto {
   scheduledEndAt: string | null;
 }
 
+export interface PublicPlatformStatsDto {
+  totalStudents: number;
+  totalPublishedCourses: number;
+  totalInstructors: number;
+  totalReviews: number;
+  satisfactionPercent: number | null;
+}
+
 export interface PublicPlatformConfigDto {
   settings: PlatformSettingsDto;
   cms: PlatformCmsContentDto;
   featureFlags?: FeatureFlagSettingDto[];
+  stats?: PublicPlatformStatsDto;
 }
 
 export interface AdminAuditLogDto {

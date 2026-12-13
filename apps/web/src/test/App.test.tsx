@@ -67,7 +67,7 @@ describe("SkillSphere Public Website & Navigation", () => {
     render(<App />);
     const heading = screen.getByRole("heading", {
       level: 1,
-      name: /Learn skills\. Build your future\./i,
+      name: /Upgrade Your Skills\.\s*Advance Your Future\./i,
     });
     expect(heading).toBeInTheDocument();
     expect(
@@ -78,28 +78,72 @@ describe("SkillSphere Public Website & Navigation", () => {
     const primaryNav = screen.getByRole("navigation", { name: /Primary navigation/i });
     expect(primaryNav).toBeInTheDocument();
     expect(within(primaryNav).getByRole("link", { name: /^Home$/i })).toHaveAttribute("href", "/");
-    expect(within(primaryNav).getByRole("link", { name: /^Explore Courses$/i })).toHaveAttribute(
+    expect(within(primaryNav).getByRole("button", { name: /^Courses$/i })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole("button", { name: /^Categories$/i })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole("link", { name: /^About Us$/i })).toHaveAttribute(
       "href",
-      "/courses",
+      "/about",
     );
-    expect(within(primaryNav).getByRole("link", { name: /^AI Learning$/i })).toHaveAttribute(
+    expect(within(primaryNav).getByRole("link", { name: /^Instructors$/i })).toHaveAttribute(
       "href",
-      "/ai-hub",
+      "/#instructors",
     );
-    expect(within(primaryNav).queryByRole("link", { name: /^Teachers$/i })).not.toBeInTheDocument();
+    expect(within(primaryNav).getByRole("link", { name: /^Blog$/i })).toHaveAttribute(
+      "href",
+      "/#blog",
+    );
+    expect(within(primaryNav).getByRole("link", { name: /^Contact$/i })).toHaveAttribute(
+      "href",
+      "/contact",
+    );
     expect(
       within(primaryNav).queryByRole("link", { name: /^Become a Teacher$/i }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /^Log In$/i })).toHaveAttribute("href", "/login");
-    expect(screen.getByRole("link", { name: /^Sign Up Free$/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Login \/ Sign Up/i })).toHaveAttribute(
       "href",
-      "/register",
+      "/login",
     );
 
     const footer = screen.getByRole("contentinfo");
-    expect(footer.className).toContain("bg-[#0B0B0B]");
+    expect(footer.className).toContain("bg-[#17112B]");
     expect(footer).toHaveTextContent(/Privacy Policy/i);
     expect(footer).toHaveTextContent(/Terms of Service/i);
+    expect(footer).toHaveTextContent(/Newsletter/i);
+    expect(screen.getByText(/30-Day Money-Back Guarantee/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: /Browse Top Categories/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: /Popular Courses/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: /Learn Smarter\. Achieve More\./i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: /What Our Students Say/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: /Latest From Our Blog/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens Courses and Categories header dropdowns and validates newsletter email", async () => {
+    const user = userEvent.setup();
+    renderRoute("/");
+
+    const primaryNav = screen.getByRole("navigation", { name: /Primary navigation/i });
+    await user.click(within(primaryNav).getByRole("button", { name: /^Courses$/i }));
+    expect(screen.getByRole("menuitem", { name: /Free Courses/i })).toBeInTheDocument();
+
+    await user.click(within(primaryNav).getByRole("button", { name: /^Categories$/i }));
+    expect(screen.getByRole("menuitem", { name: /Browse All Categories/i })).toBeInTheDocument();
+
+    // Open a blog article modal
+    const readMoreBtns = screen.getAllByRole("button", { name: /Read More/i });
+    await user.click(readMoreBtns[0]!);
+    expect(screen.getByRole("link", { name: /Explore Related Courses/i })).toBeInTheDocument();
+
+    // Newsletter validation check
+    await user.click(screen.getByRole("button", { name: /^Subscribe$/i }));
+    expect(await screen.findByText(/Please enter a valid email address\./i)).toBeInTheDocument();
   });
 
   it("navigates across all M1 public pages with exactly one h1 per route", async () => {
